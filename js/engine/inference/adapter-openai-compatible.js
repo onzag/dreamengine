@@ -1067,7 +1067,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @returns {Promise<OpenAIModelEntry[]>}
      */
     async _fetchModels(baseUrl, headers) {
-        for (const endpoint of ['/de-models', '/v1/models']) {
+        for (const endpoint of ['/de/models', '/v1/models']) {
             try {
                 const response = await fetch(`${baseUrl}${endpoint}`, { headers });
                 if (!response.ok) throw new Error(`Server at ${baseUrl} returned HTTP ${response.status} from ${endpoint}`);
@@ -1077,6 +1077,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 return models.map((/** @type {any} */ model) => this._parseModel(model));
             } catch (error) {
                 if (endpoint === '/v1/models') throw error;
+                if (endpoint === "/de/models") console.warn(`Failed to fetch models from ${endpoint}, this server must be an OpenAI default type, falling back to /v1/models:`, error);
             }
         }
         throw new Error('Unable to fetch models');
