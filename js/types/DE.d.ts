@@ -235,7 +235,7 @@ declare interface DEActionPromptInjection<TemplateType> {
      * 
      * You can also return "" to not execute any action at all and make it be silently discarded
      * 
-     * You will know if they are interrupted and by whom they were interrupted by the cycles and interrupters parameters of the action, narrativeEffect and narrativeAction functions
+     * You will know if they are interrupted and by whom they were interrupted by info.cycles and info.interrupters in the action, narrativeEffect and narrativeAction templates
      * 
      * Say that another character has a tension trigger and they have an action "try to calm down everyone"
      * And that action executes first, then the action of punching the other character in the face will be interrupted and not executed
@@ -248,10 +248,10 @@ declare interface DEActionPromptInjection<TemplateType> {
      * 
      * If you don't care and want to fullfill the action, no mather what just ignore cycles and interrupters and send the same regardless
      * 
-     * @param cycles The number of inference cycles that have passed since the action was first triggered, this can be used to determine how long the action has been active and how many interruptions have occurred
-     * @param interrupters The list of character ids that have interrupted the action, this can be used to determine how many interruptions have occurred and who has interrupted the action
+     * @param info.cycles The number of inference cycles that have passed since the action was first triggered, this can be used to determine how long the action has been active and how many interruptions have occurred
+     * @param info.interrupters The list of character ids that have interrupted the action, this can be used to determine how many interruptions have occurred and who has interrupted the action
      */
-    action?: (cycles: number, interrupters: string[]) => TemplateType;
+    action?: TemplateType;
     /**
      * The action can only be executed through dialogue, narration, or any
      */
@@ -270,10 +270,10 @@ declare interface DEActionPromptInjection<TemplateType> {
      * 
      * Narrative effects should be subtle
      * 
-     * @param cycles The number of inference cycles that have passed since the action was first triggered, this can be used to determine how long the action has been active and how many interruptions have occurred
-     * @param interrupters The list of character ids that have interrupted the action, this can be used to determine how many interruptions have occurred and who has interrupted the action
+     * @param info.cycles The number of inference cycles that have passed since the action was first triggered, this can be used to determine how long the action has been active and how many interruptions have occurred
+     * @param info.interrupters The list of character ids that have interrupted the action, this can be used to determine how many interruptions have occurred and who has interrupted the action
      */
-    narrativeEffect?: (cycles: number, interrupters: string[]) => TemplateType;
+    narrativeEffect?: TemplateType;
     /**
      * A number from 0 to 1 that represents how much the narrative effect will bias towards making more narration
      * instead of dialogue, a value of 1 will cause the narrative effect to turn the whole thing into narration
@@ -294,10 +294,10 @@ declare interface DEActionPromptInjection<TemplateType> {
      * 
      * Describe {{char}}'s tears flowing down their face and their body shaking as they cry
      * 
-     * @param cycles The number of inference cycles that have passed since the action was first triggered, this can be used to determine how long the action has been active and how many interruptions have occurred
-     * @param interrupters The list of character ids that have interrupted the action, this can be used to determine how many interruptions have occurred and who has interrupted the action
+     * @param info.cycles The number of inference cycles that have passed since the action was first triggered, this can be used to determine how long the action has been active and how many interruptions have occurred
+     * @param info.interrupters The list of character ids that have interrupted the action, this can be used to determine how many interruptions have occurred and who has interrupted the action
      */
-    narrativeAction?: (cycles: number, interrupters: string[]) => TemplateType;
+    narrativeAction?: TemplateType;
     /**
      * The probability (0 to 1) that the action will be even checked for execution, if say
      * the probability is only 0.5 then the action will only be considered for execution half the time
@@ -486,7 +486,7 @@ declare interface DECharacterStateDefinition {
      * Return an empty string from the action template to skip the injection for that cycle.
      * Intensity levels allow different instructions at different severities.
      */
-    actionPromptInjection: DEActionPromptInjection<DEStringTemplateCharAndCauses>[];
+    actionPromptInjection: DEActionPromptInjection<DEStringTemplateCharAndCausesForAction>[];
     /**
      * Description of the state, used for reasoning about the state
      */
@@ -517,7 +517,7 @@ declare interface DECharacterStateDefinition {
      * 
      * Check the actionPromptInjection description for an example use case
      */
-    relievingActionPromptInjection?: DEActionPromptInjection<DEStringTemplateCharAndCauses>[];
+    relievingActionPromptInjection?: DEActionPromptInjection<DEStringTemplateCharAndCausesForAction>[];
     /**
      * Whether this state triggers a dead end that causes the character to be permanently removed from the story
      * use this for the description of the dead end scenario
@@ -1385,7 +1385,7 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
      * }]
      * ```
      */
-    actionPromptInjection: DEActionPromptInjection<DEStringTemplateCharOnly>[];
+    actionPromptInjection: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>[];
 
     /**
      * Just the general description of the character and the base of the system prompt.
@@ -3759,6 +3759,17 @@ declare interface DEStringTemplateInfoCharOnly {
     char: DECompleteCharacterReference,
 }
 
+declare interface DEStringTemplateInfoCharOnlyForAction extends DEStringTemplateInfoCharOnly {
+    /**
+     * The ids of the characters that interrupted the action, this is useful for determining how many interruptions have occurred and who caused them
+     */
+    interrupters: string[],
+    /**
+     * The number of inference cycles that have passed since the action was first triggered, this can be used to determine how long the action has been active and how many interruptions have occurred
+     */
+    cycles: number,
+}
+
 declare interface DEStringTemplateInfoCharOnlyAllowsNull {
     /**
      * Available the character invoking the template
@@ -3840,6 +3851,17 @@ declare interface DEStringTemplateInfoCharAndCauses {
     causes: DEStateCause[] | null,
 }
 
+declare interface DEStringTemplateInfoCharAndCausesForAction extends DEStringTemplateInfoCharAndCauses {
+    /**
+     * The ids of the characters that interrupted the action, this is useful for determining how many interruptions have occurred and who caused them
+     */
+    interrupters: string[],
+    /**
+     * The number of inference cycles that have passed since the action was first triggered, this can be used to determine how long the action has been active and how many interruptions have occurred
+     */
+    cycles: number,
+}
+
 declare interface DEStringTemplateInfoManyChars {
     /**
      * Only available in likes and dislikes description templates
@@ -3853,6 +3875,10 @@ declare type DEStringTemplateCharOnlyWithEmotion = string | ((
 
 declare type DEStringTemplateCharOnly = string | ((
     info: DEStringTemplateInfoCharOnly
+) => Promise<string> | string);
+
+declare type DEStringTemplateCharOnlyForAction = string | ((
+    info: DEStringTemplateInfoCharOnlyForAction
 ) => Promise<string> | string);
 
 declare type DEStringTemplateCharOnlyAllowsNull = string | ((
@@ -3873,6 +3899,10 @@ declare type DEStringTemplateCharAndItem = string | ((
 
 declare type DEStringTemplateCharAndCauses = string | ((
     info: DEStringTemplateInfoCharAndCauses
+) => Promise<string> | string);
+
+declare type DEStringTemplateCharAndCausesForAction = string | ((
+    info: DEStringTemplateInfoCharAndCausesForAction
 ) => Promise<string> | string);
 
 declare type DEStringTemplateManyChars = string | ((
@@ -3904,7 +3934,7 @@ declare interface DEScene {
      * this is useful for scenes where the characters start by talking rather than
      * the user starting the interaction
      */
-    charactersStart: boolean;
+    whoStarts: "characters" | "user" | "natural";
     /**
      * The initial time when the scene starts
      * it must be a date in the future, otherwise it will be ignored
@@ -5447,7 +5477,7 @@ declare interface DEUtils {
          * part of the active conversation that is currently executing when the triggers were called or otherwise
          * it will merely be ignored
          */
-        triggerActionNext(action: DEActionPromptInjection, characterId: string): void;
+        triggerActionNext(action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>, characterId: string): void;
         accumulateInCharacter(character: string | DECompleteCharacterReference, accumulatorName: string, amount: number): number;
         getAccumulatedValueInCharacter(character: string | DECompleteCharacterReference, accumulatorName: string): number;
     };
@@ -5665,7 +5695,7 @@ declare interface DEInternalDescriptionOfCharacterActiveState {
     /**
      * The action prompt injection associated with this state, if it passed the dominance threshold or ignores it with ignoreDominanceForActionPromptInjectionAndAlwaysInject, otherwise null
      */
-    actions: DEActionPromptInjection<DEStringTemplateCharAndCauses>[] | null;
+    actions: DEActionPromptInjection<DEStringTemplateCharAndCausesForAction>[] | null;
 }
 
 declare interface DEInternalDescriptionOfCharacter {
@@ -5701,7 +5731,7 @@ declare interface DEInternalDescriptionOfCharacter {
     /**
      * Action prompt injections from the character's base definition
      */
-    actions: DEActionPromptInjection<DEStringTemplateCharOnly>[];
+    actions: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>[];
 
     /**
      * Resolved display strings for each of the character's likes.

@@ -162,10 +162,10 @@ export const INFERENCE_ADAPTERS = {
             },
             advancedVLLMLLAMA: {
                 label: "Advanced Model Configuration",
-                description: "Overrides to use for specific models. This is an advanced feature and should only be used if you know what you're doing. The format is a JSON object where keys are model IDs and values are objects with the following optional properties: `thinkingTags` (array of strings), `reasoningField` (string), and `nativeReasoning` (boolean).",
+                description: "Overrides to use for specific models. This is an advanced feature and should only be used if you know what you're doing. The format is a JSON object where keys are model IDs and values are objects with the following optional properties: `thinkingTags` (array of strings), `reasoningField` (string), `nativeReasoning` (boolean), `supportedLanguages` (array of language codes; use * for all languages), and `default`, `defaultAnalysis`, `defaultEmbedding` (booleans). These override metadata from /de-models (falling back to /v1/models). Multiple defaults can serve different languages.",
                 default: "",
                 type: "string",
-                placeholder: "Enter manual thinking tags, or leave blank for auto-detection",
+                placeholder: "Enter model metadata overrides as JSON, or leave blank to use server metadata",
             },
             useExperimentalTestMode: await gbnfDetectionPromise.then(() => (gbnfAvailable ? {
                 label: "Use Experimental Test Mode",

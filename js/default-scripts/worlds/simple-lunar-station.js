@@ -654,6 +654,7 @@ engine.exports = {
         DE.world.scenes["Default Scene"] = /** @type {DEScene} */ ({
             location: lunarStation.id,
             locationSlot: commonAreaSlotId,
+            whoStarts: "characters",
             time: {
                 dayOfMonth: 17,
                 dayOfWeek: 1,
@@ -694,7 +695,6 @@ engine.exports = {
 
                 return `${DE.utils.templates.formatCharacterName(info.char)} is a visitor to the Lunar Station, eager to explore this small outpost in space, yet ${visitors.length === 1 ? "another visitor" : "other visitors"} ${DE.utils.templates.formatVerbToBe(visitors)} also visiting the station at this time, and they find themselves gathered in the common area near the airlock.`;
             },
-            charactersStart: true,
             engagedCharacters: () => DE.utils.world.allWorldCharactersButUser(),
         });
 

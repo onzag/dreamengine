@@ -968,7 +968,7 @@ export class DEngine {
      *       microInjections: string[],
      *       microVoices: DEVoiceDescription[],
      *       injectedActions: Array<{
-     *          action: DEActionPromptInjection<DEStringTemplateCharOnly>,
+     *          action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
      *          cycle: number,
      *       }>,
      *    }>,
@@ -1005,7 +1005,7 @@ export class DEngine {
          *     internalState: DEInternalDescriptionOfCharacter,
          *     injectedActions: Array<{
          *         resolvedAction: DEResolvedActionPromptInjection,
-         *         action: DEActionPromptInjection<DEStringTemplateCharOnly>,
+         *         action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
          *         cycle: number,
          *         fromInternalState: boolean,
          *      }>,
@@ -1048,7 +1048,7 @@ export class DEngine {
          * 
          * @param {DECompleteCharacterReference} character 
          * @param {{
-         *    action: DEActionPromptInjection<DEStringTemplateCharOnly>,
+         *    action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
          *    cycle: number,
          *    fromInternalState?: boolean,
          * }} injectedAction 
@@ -1097,7 +1097,6 @@ export class DEngine {
                 ...injectedAction,
                 resolvedAction,
                 cycle: modifiedCycle !== null ? modifiedCycle : injectedAction.cycle,
-                // @ts-ignore this will exist in the internal state ones
                 fromInternalState: !!injectedAction.fromInternalState,
             };
         };
@@ -1253,7 +1252,7 @@ export class DEngine {
          *    characterId: string,
          *    resolvedAction: DEResolvedActionPromptInjection,
          *    indexOrigin: number,
-         *    originalAction: DEActionPromptInjection<DEStringTemplateCharOnly>,
+         *    originalAction: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
          *  }>}
          */
         let foundPotentiallyCombinableActions = [];
@@ -1418,15 +1417,36 @@ export class DEngine {
                 ...winnerFollowup.injectedActions.map(entry => ({ action: { ...entry.resolvedAction }, cycle: currentCycle })),
             ],
         };
-        // TODO run side effects
-        // TODO run follow up again until exhausted
+
+        const sideEffectsFollowUp = await this.calculateSideEffects({ moveTimeForwards: true }, nextCycle, nextInterrupters, winner);
+        
+        for (const charId of Object.keys(sideEffectsFollowUp.followup)) {
+            if (!sideEffectsFollowUp.followup[charId]) {
+                nextFollowup.followup[charId] = sideEffectsFollowUp.followup[charId];
+            } else {
+                nextFollowup.followup[charId] = {
+                    injectedActions: [
+                        ...(nextFollowup.followup[charId]?.injectedActions || []),
+                        ...(sideEffectsFollowUp.followup[charId].injectedActions || []),
+                    ],
+                    microInjections: [
+                        ...(nextFollowup.followup[charId]?.microInjections || []),
+                        ...(sideEffectsFollowUp.followup[charId].microInjections || []),
+                    ],
+                    microVoices: [
+                        ...(nextFollowup.followup[charId]?.microVoices || []),
+                        ...(sideEffectsFollowUp.followup[charId].microVoices || []),
+                    ],
+                }
+            }
+        }
 
         return await this.runFollowUpInteractions(nextFollowup, internalStateActions, nextExecutedActions, nextCycle, nextInterrupters, nextCharactersToForceTalk);
     }
 
     /**
      * 
-     * @param {DEActionPromptInjection<DEStringTemplateCharOnly>} action
+     * @param {DEActionPromptInjection<DEStringTemplateCharOnlyForAction>} action
      * @param {DECompleteCharacterReference} character
      * @param {number} cycles
      * @param {string[]} interrupters
@@ -1442,25 +1462,27 @@ export class DEngine {
             return null;
         }
 
-        const resolvedAction = action.action ? action.action(cycles, interrupters) : null;
-        const resolvedNarrativeAction = action.narrativeAction ? action.narrativeAction(cycles, interrupters) : null;
-        const resolvedNarrativeEffect = action.narrativeEffect ? action.narrativeEffect(cycles, interrupters) : null;
-
-        const stringResolvedAction = resolvedAction ? (
-            typeof resolvedAction === "string" ? resolvedAction : await resolvedAction({
+        const stringResolvedAction = action.action ? (
+            typeof action.action === "string" ? action.action : await action.action({
                 char: character,
+                cycles,
+                interrupters,
             })
         ) : "";
 
-        const stringResolvedNarrativeAction = resolvedNarrativeAction ? (
-            typeof resolvedNarrativeAction === "string" ? resolvedNarrativeAction : await resolvedNarrativeAction({
+        const stringResolvedNarrativeAction = action.narrativeAction ? (
+            typeof action.narrativeAction === "string" ? action.narrativeAction : await action.narrativeAction({
                 char: character,
+                cycles,
+                interrupters,
             })
         ) : "";
 
-        const stringResolvedNarrativeEffect = resolvedNarrativeEffect ? (
-            typeof resolvedNarrativeEffect === "string" ? resolvedNarrativeEffect : await resolvedNarrativeEffect({
+        const stringResolvedNarrativeEffect = action.narrativeEffect ? (
+            typeof action.narrativeEffect === "string" ? action.narrativeEffect : await action.narrativeEffect({
                 char: character,
+                cycles,
+                interrupters,
             })
         ) : "";
 
@@ -1518,7 +1540,7 @@ export class DEngine {
          *       microInjections: string[],
          *       microVoices: DEVoiceDescription[],
          *       injectedActions: Array<{
-         *          action: DEActionPromptInjection<DEStringTemplateCharOnly>,
+         *          action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
          *          cycle: number,
          *       }>
          *    }>
@@ -1565,7 +1587,7 @@ export class DEngine {
             delete this.deObject.internalState.NEXT_ACTIONS;
 
             /**
-             * @type {Array<{characterId: string, action: DEActionPromptInjection<DEStringTemplateCharOnly>}>}
+             * @type {Array<{characterId: string, action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>}>}
              */
             const allNextActions = [...nextActionsProduced];
 
@@ -1794,10 +1816,15 @@ export class DEngine {
 
             await this.informDEObjectUpdated();
 
-            if (Object.values(nextFollowUpInfo.followup).some(followup => followup.injectedActions.length) || sceneObject.charactersStart) {
-                const baseList = sceneObject.charactersStart ? ([...(typeof sceneObject.engagedCharacters === "function" ? sceneObject.engagedCharacters() : sceneObject.engagedCharacters)]) : [];
-                const baseListNoDuplicatesOnlyIds = Array.from(new Set(baseList.map(v => typeof v === "string" ? v : v.id)));
-                await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], baseListNoDuplicatesOnlyIds);
+            const charactersStart = sceneObject.whoStarts === "characters";
+
+            if (Object.values(nextFollowUpInfo.followup).some(followup => followup.injectedActions.length) || charactersStart) {
+                await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], expectedParticipants);
+            } else if (sceneObject.whoStarts === "user") {
+                // user starts, nothing to do, just wait for user input
+            } else {
+                // natural, none to force to talk, let them talk naturally
+                await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], []);
             }
 
             this.informThinking(false, null, true);

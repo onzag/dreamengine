@@ -32,6 +32,10 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      *     thinkingTags?: string[] | null;
      *     reasoningField?: string | null;
      *     nativeReasoning?: boolean | null;
+     *     supportedLanguages?: string[];
+     *     default?: boolean;
+     *     defaultAnalysis?: boolean;
+     *     defaultEmbedding?: boolean;
      *   }>;
      * }} options
      */
@@ -260,7 +264,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      * using the same streaming inference path as normal requests. A distinctive
      * forced literal detects ignored grammars; nonempty thoughts confirm that
      * reasoning is available separately from the constrained answer. Checks
-     * each distinct main, analysis, and gear override model once.
+     * each distinct selected main and analysis model once.
      *
      * @returns {Promise<void>}
      */
@@ -287,11 +291,8 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
             throw new Error(msg);
         }
 
-        const modelIds = new Set([this.selectedModel.id]);
-        const allModels = Object.values(this.gearModels).concat(Object.values(this.analysisGearModels)).concat([this.analysisModel]).concat([this.selectedModel]);
-        if (this.analysisModel) modelIds.add(this.analysisModel.id);
-        for (const model of Object.values(this.gearModels)) modelIds.add(model.id);
-        for (const model of Object.values(this.analysisGearModels)) modelIds.add(model.id);
+        const allModels = [this.selectedModel, this.analysisModel];
+        const modelIds = new Set(allModels.map(model => model.id));
 
         const forcedLiteral = 'GRAMMAR_OK';
         for (const modelId of modelIds) {
@@ -302,14 +303,14 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
                 `If thinking is embedded in content, use ${taggedExample} and replace the tags with the model's actual opening and closing delimiters (for MiniMax-M3, "<mm:think>" and "</mm:think>").`;
             const modelRelevant = allModels.find(m => m.id === modelId);
             if (!modelRelevant) {
-                const msg = `Model "${modelId}" not found in gear or analysis models; cannot verify grammar-constrained decoding and reasoning.`;
+                const msg = `Model "${modelId}" not found in selected models; cannot verify grammar-constrained decoding and reasoning.`;
                 this.reason = msg;
                 this.triggerOnConnectionStatusChange(false, msg);
                 throw new Error(msg);
             }
 
             if (modelRelevant.nativeReasoning === null) {
-                const msg = `Model "${modelId}" has no nativeReasoning tag; cannot verify grammar-constrained decoding and reasoning. ${reasoningConfigHelp}`;
+                const msg = `Model "${modelId}" has no nativeReasoning metadata; cannot verify grammar-constrained decoding and reasoning. ${reasoningConfigHelp}`;
                 this.reason = msg;
                 this.triggerOnConnectionStatusChange(false, msg);
                 throw new Error(msg);

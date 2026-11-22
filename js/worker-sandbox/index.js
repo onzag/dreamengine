@@ -244,6 +244,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             if (!adapter) {
                 throw new Error("No inference adapter found on engine");
             }
+            adapter.setLanguage(lang);
             await adapter.ensureInitialized();
             const supportedLanguages = adapter.getSupportedLanguages();
             let warning = null;

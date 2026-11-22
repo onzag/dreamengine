@@ -206,17 +206,15 @@ function replaceMultipleNewLines(text) {
 /**
  * @typedef {{
  *   id: string;
- *   tags: Array<string>;
+ *   supportedLanguages: string[];
+ *   default: boolean;
+ *   defaultAnalysis: boolean;
+ *   defaultEmbedding: boolean;
  *   thinkingTags: Array<string> | null;
  *   reasoningField: string | null;
  *   nativeReasoning: boolean | null;
  *   maxModelLen?: number;
  * }} OpenAIModelEntry
- */
-
-/**
- * @typedef {Object<string, OpenAIModelEntry>} GearModelMap
- * Map of gear name to the sub-model designated for that gear.
  */
 
 /** @param {string} grammar @param {string[]} tags @param {boolean} useUnderscores */
@@ -290,6 +288,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *    thinkingTags?: string[] | null;
      *    reasoningField?: string | null;
      *    nativeReasoning?: boolean | null;
+     *    supportedLanguages?: string[];
+     *    default?: boolean;
+     *    defaultAnalysis?: boolean;
+     *    defaultEmbedding?: boolean;
      *   }>
      * }} options
      */
@@ -334,15 +336,15 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
         /**
          * The model used for analysis / questioning agent calls. Resolved during
-         * initialization from the `analysisModel` option, the `default-analysis`
-         * tag, or the main selected model as a fallback.
+         * initialization from the `analysisModel` option, language-specific
+         * defaultAnalysis metadata, or the main selected model as a fallback.
          * @type {OpenAIModelEntry | null}
          */
         this.analysisModel = null;
 
         /**
          * The model used for embeddings. Resolved during initialization from the
-         * `embeddingModel` option or the `default-embedding` tag on the embedding
+         * `embeddingModel` option or defaultEmbedding metadata on the embedding
          * host. May remain null if no embedding model is configured/available.
          * @type {OpenAIModelEntry | null}
          */
@@ -356,26 +358,14 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         this.embeddingBaseUrl = null;
 
         /**
-         * Languages supported by the selected model, derived from its two-letter
-         * language tags. Populated during initialize().
+         * Languages supported by the available main and analysis defaults.
+         * Populated during initialize().
          * @type {Array<string>}
          */
         this.supportedLanguages = [];
 
-        /**
-         * Per-gear sub-model overrides, derived from `gear:[model-id]` tags on
-         * the selected model. Populated during initialize().
-         * @type {GearModelMap}
-         */
-        this.gearModels = {};
-
-        /**
-         * Per-gear sub-model overrides for analysis, derived from
-         * `gear-[gear-name]:[model-id]` tags on the analysis model. Populated
-         * during initialize().
-         * @type {GearModelMap}
-         */
-        this.analysisGearModels = {};
+        /** @type {string | null} */
+        this.language = null;
 
         /**
          * In-flight initialize() promise, used by ensureInitialized() to
@@ -967,199 +957,32 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             headers['Authorization'] = `Bearer ${this.options.apiKey}`;
         }
 
-        // ── Step 1: fetch model list ──
-        let modelsJson;
         try {
-            const modelsResponse = await fetch(`${baseUrl}/v1/models`, { headers });
-            if (!modelsResponse.ok) {
-                const msg = `Server at ${baseUrl} returned HTTP ${modelsResponse.status} from /v1/models`;
-                this.reason = msg;
-                this.triggerOnConnectionStatusChange(false, msg);
-                throw new Error(msg);
+            const models = await this._fetchModels(baseUrl, headers);
+            this.availableModels = models;
+            this.selectedModel = this._selectModel(models, this.options.model, 'default');
+            this.analysisModel = this._selectModel(models, this.options.analysisModel, 'defaultAnalysis', this.selectedModel);
+            const mainCandidates = this._defaultCandidates(models, this.options.model, 'default');
+            const analysisCandidates = this._defaultCandidates(models, this.options.analysisModel, 'defaultAnalysis');
+            this.supportedLanguages = this._intersectLanguages(
+                this._modelLanguages(mainCandidates),
+                this._modelLanguages(this.options.analysisModel?.trim()
+                    ? analysisCandidates : [...analysisCandidates, ...mainCandidates]),
+            );
+            const embeddingBaseUrl = (this.options.embeddingHost?.trim() || baseUrl).replace(/\/$/, '');
+            this.embeddingBaseUrl = embeddingBaseUrl;
+            let embeddingModels = models;
+            if (embeddingBaseUrl !== baseUrl) {
+                const embeddingHeaders = /** @type {Record<string, string>} */ ({});
+                const embeddingKey = this.options.embeddingApiKey?.trim() || this.options.apiKey;
+                if (embeddingKey) embeddingHeaders.Authorization = `Bearer ${embeddingKey}`;
+                embeddingModels = await this._fetchModels(embeddingBaseUrl, embeddingHeaders);
             }
-            modelsJson = await modelsResponse.json();
-        } catch (e) {
-            const err = e instanceof Error ? e : new Error(String(e));
-            if (!this.reason) {
-                this.reason = err.message;
-                this.triggerOnConnectionStatusChange(false, err.message);
-            }
-            throw err;
-        }
-
-        // ── Step 2: parse models, preserving tags ──
-        /** @type {Array<OpenAIModelEntry>} */
-        const models = (modelsJson?.data ?? []).map((/** @type {any} */ m) => {
-            /**
-             * @type {Array<string>}
-             */
-            const tags = Array.isArray(m.tags) ? m.tags.map(String) : [];
-
-            const hasNativeReasoningTag = tags.some((t) => t === 'native-reasoning:true');
-            const hasNonNativeReasoningTag = tags.some((t) => t === 'native-reasoning:false');
-
-            /** @type {OpenAIModelEntry} */
-            const result = {
-                id: String(m.id),
-                tags: Array.isArray(m.tags) ? m.tags.map(String) : [],
-                maxModelLen: typeof m.max_model_len === 'number' ? m.max_model_len : undefined,
-                nativeReasoning: hasNativeReasoningTag ? true : hasNonNativeReasoningTag ? false : null,
-                reasoningField: tags?.find((t) => t.startsWith('reasoning-field:'))?.slice('reasoning-field:'.length) || null,
-                thinkingTags: tags?.filter((t) => t.startsWith('thinking-tags:')).map((t) => t.slice('thinking-tags:'.length).split(',').map((s) => s.trim())).flat() || null,
-            };
-
-            const advancedHasInfo = this.options.advanced[result.id];
-            if (advancedHasInfo) {
-                if (advancedHasInfo.thinkingTags != null && Array.isArray(advancedHasInfo.thinkingTags)) {
-                    console.warn(`InferenceServerOpenAICompatible: Model "${result.id}" has thinkingTags overridden by advanced config: ${JSON.stringify(advancedHasInfo.thinkingTags)}`);
-                    result.thinkingTags = advancedHasInfo.thinkingTags;
-                }
-                if (advancedHasInfo.reasoningField != null && typeof advancedHasInfo.reasoningField === 'string') {
-                    console.warn(`InferenceServerOpenAICompatible: Model "${result.id}" has reasoningField overridden by advanced config: ${JSON.stringify(advancedHasInfo.reasoningField)}`);
-                    result.reasoningField = advancedHasInfo.reasoningField;
-                }
-                if (advancedHasInfo.nativeReasoning != null && typeof advancedHasInfo.nativeReasoning === 'boolean') {
-                    console.warn(`InferenceServerOpenAICompatible: Model "${result.id}" has nativeReasoning overridden by advanced config: ${JSON.stringify(advancedHasInfo.nativeReasoning)}`);
-                    result.nativeReasoning = advancedHasInfo.nativeReasoning;
-                }
-            }
-
-            return result;
-        });
-
-        this.availableModels = models;
-
-        // ── Step 3: select model ──
-        const requestedId = this.options.model?.trim();
-        /** @type {OpenAIModelEntry | undefined} */
-        let chosen;
-
-        if (requestedId) {
-            chosen = models.find(m => m.id === requestedId);
-            if (!chosen) {
-                const available = models.map(m => m.id).join(', ') || '(none)';
-                const msg = `Requested model "${requestedId}" was not found on the server. Available models: ${available}`;
-                this.reason = msg;
-                this.triggerOnConnectionStatusChange(false, msg);
-                throw new Error(msg);
-            }
-        } else {
-            chosen = models.find(m => m.tags.includes('default'));
-
-            if (models.length === 1) {
-                console.warn
-                chosen = models[0];
-            }
-
-            if (!chosen) {
-                const msg = `No model was specified and no model with the "default" tag was found on the server.`;
-                this.reason = msg;
-                this.triggerOnConnectionStatusChange(false, msg);
-                throw new Error(msg);
-            }
-        }
-
-        this.selectedModel = chosen;
-
-        // ── Step 4: derive supported languages from two-letter tags ──
-        const mainLanguages = this._deriveSupportedLanguages(chosen);
-        console.log(`InferenceServerOpenAICompatible: Selected model "${chosen.id}", supported languages: [${mainLanguages.join(', ') || 'none detected'}]`);
-
-        // ── Step 5: resolve gear→model overrides from gear-[gear-name]:[model-id] tags ──
-        const gearModels = this._resolveGearModels(chosen, models);
-        this.gearModels = gearModels;
-
-        if (Object.keys(gearModels).length > 0) {
-            console.log(`InferenceServerOpenAICompatible: Gear model overrides: ${Object.entries(gearModels).map(([g, m]) => `${g}→${m.id}`).join(', ')}`);
-        }
-
-        // ── Resolve the analysis model ──
-        // An explicit `analysisModel` option wins (and must exist). Otherwise the
-        // model tagged "default-analysis" is used, falling back to the main
-        // selected model when no such tag is present.
-        const requestedAnalysisId = this.options.analysisModel?.trim();
-        if (requestedAnalysisId) {
-            const analysisModel = models.find(m => m.id === requestedAnalysisId);
-            if (!analysisModel) {
-                const available = models.map(m => m.id).join(', ') || '(none)';
-                const msg = `Requested analysis model "${requestedAnalysisId}" was not found on the server. Available models: ${available}`;
-                this.reason = msg;
-                this.triggerOnConnectionStatusChange(false, msg);
-                throw new Error(msg);
-            }
-            this.analysisModel = analysisModel;
-        } else {
-            this.analysisModel = models.find(m => m.tags.includes('default-analysis')) || chosen;
-        }
-
-        // The analysis model has its own gear overrides and is subject to the
-        // same language check. The adapter's reported supported languages are
-        // the intersection of the main and analysis model languages, so a story
-        // language is only offered when both models can handle it.
-        const analysisLanguages = this.analysisModel === chosen
-            ? mainLanguages
-            : this._deriveSupportedLanguages(this.analysisModel);
-        this.supportedLanguages = this._intersectLanguages(mainLanguages, analysisLanguages);
-
-        this.analysisGearModels = this.analysisModel === chosen
-            ? gearModels
-            : this._resolveGearModels(this.analysisModel, models);
-
-        console.log(`InferenceServerOpenAICompatible: Analysis model "${this.analysisModel.id}", supported languages: [${analysisLanguages.join(', ') || 'none detected'}]`);
-        if (this.analysisModel !== chosen && Object.keys(this.analysisGearModels).length > 0) {
-            console.log(`InferenceServerOpenAICompatible: Analysis gear model overrides: ${Object.entries(this.analysisGearModels).map(([g, m]) => `${g}→${m.id}`).join(', ')}`);
-        }
-        console.log(`InferenceServerOpenAICompatible: Effective supported languages: [${this.supportedLanguages.join(', ') || 'none detected'}]`);
-
-        // ── Resolve the embedding model ──
-        // The embedding model list is fetched from `embeddingHost` when provided,
-        // otherwise from the main host. An explicit `embeddingModel` option wins
-        // (and must exist); otherwise the model tagged "default-embedding" is used
-        // if present. Embedding generation itself is not implemented yet, only the
-        // model/host wiring is resolved here.
-        const embeddingBaseUrl = (this.options.embeddingHost?.trim() || this.options.host || 'http://127.0.0.1:8765').replace(/\/$/, '');
-        this.embeddingBaseUrl = embeddingBaseUrl;
-
-        /** @type {Array<OpenAIModelEntry>} */
-        let embeddingModels = models;
-        if (embeddingBaseUrl !== baseUrl) {
-            const embeddingHeaders = /** @type {Record<string, string>} */ ({});
-            const embKey = this.options.embeddingApiKey?.trim() || this.options.apiKey;
-            if (embKey) embeddingHeaders['Authorization'] = `Bearer ${embKey}`;
-            try {
-                const r = await fetch(`${embeddingBaseUrl}/v1/models`, { headers: embeddingHeaders });
-                if (r.ok) {
-                    const j = await r.json();
-                    embeddingModels = (j?.data ?? []).map((/** @type {any} */ m) => ({
-                        id: String(m.id),
-                        tags: Array.isArray(m.tags) ? m.tags.map(String) : [],
-                        maxModelLen: typeof m.max_model_len === 'number' ? m.max_model_len : undefined,
-                    }));
-                } else {
-                    embeddingModels = [];
-                }
-            } catch {
-                embeddingModels = [];
-            }
-        }
-
-        const requestedEmbeddingId = this.options.embeddingModel?.trim();
-        if (requestedEmbeddingId) {
-            const embeddingModel = embeddingModels.find(m => m.id === requestedEmbeddingId);
-            if (!embeddingModel) {
-                const available = embeddingModels.map(m => m.id).join(', ') || '(none)';
-                const msg = `Requested embedding model "${requestedEmbeddingId}" was not found on the embedding server (${embeddingBaseUrl}). Available models: ${available}`;
-                this.reason = msg;
-                this.triggerOnConnectionStatusChange(false, msg);
-                throw new Error(msg);
-            }
-            this.embeddingModel = embeddingModel;
-        } else {
-            this.embeddingModel = embeddingModels.find(m => m.tags.includes('default-embedding')) || null;
-        }
-
-        if (this.embeddingModel) {
-            console.log(`InferenceServerOpenAICompatible: Embedding model "${this.embeddingModel.id}" (${embeddingBaseUrl})`);
+            this.embeddingModel = this._selectModel(embeddingModels, this.options.embeddingModel, 'defaultEmbedding', null, false);
+        } catch (error) {
+            this.reason = error instanceof Error ? error.message : String(error);
+            this.triggerOnConnectionStatusChange(false, this.reason);
+            throw error;
         }
 
         // ── Step 5: detect server flavour ──
@@ -1229,22 +1052,88 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         return 'unknown';
     }
 
+    /** @param {string} language */
+    setLanguage(language) {
+        if (this.language === language) return;
+        this.language = language;
+        this.connected = false;
+    }
+
     /**
-     * Derives the list of supported languages for a model from its two-letter
-     * language tags (plus the "*" universal wildcard). Returns ["*"] when no
-     * language tags are present.
-     *
-     * @param {OpenAIModelEntry} model
-     * @returns {Array<string>}
+     * /de-models accepts an array or an OpenAI-style {data: [...]} list.
+     * Overrides supply metadata without adding unavailable models.
+     * @param {string} baseUrl
+     * @param {Record<string, string>} headers
+     * @returns {Promise<OpenAIModelEntry[]>}
      */
-    _deriveSupportedLanguages(model) {
-        const langPattern = /^[a-z]{2}$/;
-        const languages = model.tags.filter(t => langPattern.test(t) || t === "*");
-        if (languages.length === 0) {
-            console.warn(`InferenceServerOpenAICompatible: No two-letter language tags found on model "${model.id}". Assuming universal support.`);
-            return ["*"];
+    async _fetchModels(baseUrl, headers) {
+        for (const endpoint of ['/de-models', '/v1/models']) {
+            try {
+                const response = await fetch(`${baseUrl}${endpoint}`, { headers });
+                if (!response.ok) throw new Error(`Server at ${baseUrl} returned HTTP ${response.status} from ${endpoint}`);
+                const json = await response.json();
+                const models = Array.isArray(json) ? json : json?.data;
+                if (!Array.isArray(models)) throw new Error(`Invalid model list from ${endpoint}`);
+                return models.map((/** @type {any} */ model) => this._parseModel(model));
+            } catch (error) {
+                if (endpoint === '/v1/models') throw error;
+            }
         }
-        return languages;
+        throw new Error('Unable to fetch models');
+    }
+
+    /** @param {any} model @returns {OpenAIModelEntry} */
+    _parseModel(model) {
+        const metadata = { ...model, ...this.options.advanced?.[model.id] };
+        return {
+            id: String(model.id),
+            nativeReasoning: typeof metadata.nativeReasoning === 'boolean' ? metadata.nativeReasoning : null,
+            reasoningField: typeof metadata.reasoningField === 'string' ? metadata.reasoningField : null,
+            thinkingTags: Array.isArray(metadata.thinkingTags) ? metadata.thinkingTags.map(String) : null,
+            supportedLanguages: Array.isArray(metadata.supportedLanguages) ? metadata.supportedLanguages.map(String) : ['*'],
+            default: metadata.default === true,
+            defaultAnalysis: metadata.defaultAnalysis === true,
+            defaultEmbedding: metadata.defaultEmbedding === true,
+            maxModelLen: typeof model.max_model_len === 'number' ? model.max_model_len : undefined,
+        };
+    }
+
+    /** @param {OpenAIModelEntry[]} models @param {string | undefined} requested @param {'default' | 'defaultAnalysis' | 'defaultEmbedding'} role */
+    _defaultCandidates(models, requested, role) {
+        if (requested?.trim()) return models.filter(model => model.id === requested.trim());
+        const defaults = models.filter(model => model[role]);
+        return defaults.length ? defaults : role === 'default' && models.length === 1 ? models : [];
+    }
+
+    /**
+     * @param {OpenAIModelEntry[]} models
+     * @param {string | undefined} requested
+     * @param {'default' | 'defaultAnalysis' | 'defaultEmbedding'} role
+     * @param {OpenAIModelEntry | null} fallback
+     * @param {boolean} required
+     * @returns {OpenAIModelEntry | null}
+     */
+    _selectModel(models, requested, role, fallback = null, required = true) {
+        const candidates = this._defaultCandidates(models, requested, role);
+        if (requested?.trim()) {
+            if (candidates.length) return candidates[0];
+            throw new Error(`Requested ${role} model "${requested.trim()}" was not found on the server. Available models: ${models.map(model => model.id).join(', ') || '(none)'}`);
+        }
+        const language = this.language;
+        const selected = language
+            ? candidates.find(model => model.supportedLanguages.includes(language))
+                || candidates.find(model => model.supportedLanguages.includes('*'))
+            : candidates[0];
+        if (selected) return selected;
+        if (fallback) return fallback;
+        if (!required) return null;
+        throw new Error(`No ${role} model found${language ? ` for language "${language}"` : ''}. Select a model or set ${role}: true in Advanced Model Configuration.`);
+    }
+
+    /** @param {OpenAIModelEntry[]} models @returns {string[]} */
+    _modelLanguages(models) {
+        const languages = [...new Set(models.flatMap(model => model.supportedLanguages))];
+        return languages.includes('*') ? ['*'] : languages;
     }
 
     /**
@@ -1263,56 +1152,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         if (bUniversal) return a.slice();
         const bSet = new Set(b);
         return a.filter(lang => bSet.has(lang));
-    }
-
-    /**
-     * Resolves gear→model overrides from `gear-[gear-name]:[model-id]` tags on
-     * the given model. Throws if a referenced model id is not present on the
-     * server.
-     *
-     * @param {OpenAIModelEntry} model
-     * @param {Array<OpenAIModelEntry>} models
-     * @returns {GearModelMap}
-     */
-    _resolveGearModels(model, models) {
-        const gearPrefix = 'gear-';
-        /** @type {GearModelMap} */
-        const gearModels = {};
-        for (const tag of model.tags) {
-            if (!tag.startsWith(gearPrefix)) continue;
-            const colonIdx = tag.indexOf(':');
-            if (colonIdx === -1) continue;
-            const gearName = tag.slice(gearPrefix.length, colonIdx);
-            const gearModelId = tag.slice(colonIdx + 1);
-            if (!gearName || !gearModelId) continue;
-            const gearModel = models.find(m => m.id === gearModelId);
-            if (!gearModel) {
-                const msg = `Model "${model.id}" has tag "${tag}" but model "${gearModelId}" was not found on the server.`;
-                this.reason = msg;
-                this.triggerOnConnectionStatusChange(false, msg);
-                throw new Error(msg);
-            }
-            gearModels[gearName] = gearModel;
-        }
-        return gearModels;
-    }
-
-    /**
-     * Resolves the model id to use for a given gear, falling back to a provided
-     * model entry (e.g. the analysis model) and ultimately the main selected
-     * model when no gear-specific override exists.
-     *
-     * @param {string} gear
-     * @param {OpenAIModelEntry | null} [fallback]
-     * @param {GearModelMap} [gearModels]
-     * @returns {string}
-     */
-    _modelForGear(gear, fallback = null, gearModels = this.gearModels) {
-        const override = gearModels[gear];
-        if (override) return override.id;
-        if (fallback) return fallback.id;
-        if (this.selectedModel) return this.selectedModel.id;
-        throw new Error("Adapter is not initialized, no model selected");
     }
 
     /**
@@ -1377,7 +1216,8 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     async inferNextStoryFragmentFor(DE, character, options) {
         await this.ensureInitialized();
 
-        const model = this._modelForGear('talk');
+        const model = this.selectedModel?.id;
+        if (!model) throw new Error('Adapter is not initialized, no model selected');
 
         const includeThirdPersonBeat = options.type === "dialogue" && Math.random() >= 0.5;
         const nextMessageInstructions = buildNextMessageInstructions(DE, character, options, includeThirdPersonBeat);
@@ -1503,7 +1343,8 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     async inferNextStoryFragmentForStoryMasterNarration(DE, options) {
         await this.ensureInitialized();
 
-        const model = this._modelForGear('talk');
+        const model = this.selectedModel?.id;
+        if (!model) throw new Error('Adapter is not initialized, no model selected');
 
         const grammarInfo = generateNarrativeGrammar(options.paragraphs);
         const narrativeGrammar = grammarInfo;
@@ -1583,7 +1424,8 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
         await this.ensureInitialized();
 
-        const model = this._modelForGear(gear, this.analysisModel, this.analysisGearModels);
+        const model = this.analysisModel?.id;
+        if (!model) throw new Error('Adapter is not initialized, no analysis model selected');
         const standardOpenAIOptions = this._analysisOpenAIOptions();
 
         const before = (contextInfoBefore || "") + (contextInfoBefore ? "\n" : "");

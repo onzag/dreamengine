@@ -94,6 +94,11 @@ export class BaseInferenceAdapter {
         throw new Error("Method 'getSupportedLanguages()' must be implemented.");
     }
 
+    /** @param {string} language */
+    setLanguage(language) {
+        // Adapters with language-specific defaults can override this hook.
+    }
+
     /**
      * Infers the next message for a character narrative purposes
      * 
