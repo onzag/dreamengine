@@ -20,6 +20,15 @@ const ATTRIBS = {
     },
 };
 
+const HONORABLE_MENTIONS = {
+    "Aes Sedai": {
+        "for": "Support with Resources for testing and development",
+    },
+    "Beaver AI Community": {
+        "for": "Models and Inspiration for the AI Engine",
+    },
+};
+
 class OtherAttributions extends HTMLElement {
     constructor() {
         super();
@@ -52,6 +61,13 @@ class OtherAttributions extends HTMLElement {
             </div>
         `).join('');
 
+        const honorableMentionItems = Object.entries(HONORABLE_MENTIONS).map(([name, info]) => `
+            <div class="attrib-item">
+                <p tabindex="0" data-de-aria-text="true"><strong>${name}</strong></p>
+                <p tabindex="0" data-de-aria-text="true">${info.for}</p>
+            </div>
+        `).join('');
+
         this.root.innerHTML = `
         <style>
             .profile-image-spacer {
@@ -80,6 +96,13 @@ class OtherAttributions extends HTMLElement {
                 font-style: italic;
                 opacity: 0.7;
             }
+            .honorable-mentions {
+                font-size: 0.8em;
+            }
+            .honorable-mentions h2 {
+                font-size: 1.1em;
+                margin: 0 0 0.75em;
+            }
             strong {
                position: relative;
             }
@@ -87,6 +110,10 @@ class OtherAttributions extends HTMLElement {
         <app-dark-overlay overlay-title="Other Attributions" confirm-text="Close">
             <div class="attrib-content">
                 ${attribItems}
+                <section class="honorable-mentions" aria-labelledby="honorable-mentions-title">
+                    <h2 id="honorable-mentions-title" tabindex="0" data-de-aria-text="true">Honorable Mentions</h2>
+                    ${honorableMentionItems}
+                </section>
             </div>
         </app-dark-overlay>`;
     }

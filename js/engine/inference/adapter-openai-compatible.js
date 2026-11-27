@@ -13,7 +13,7 @@ import { parseDialogue, parseNarration } from '../util/narration-and-dialogue.js
 import { whatIsWeatherLikeForCharacter } from '../util/character-info.js';
 import { makeTimestamp } from '../util/messages.js';
 import { getWeatherSystemForLocationAndWeather } from '../util/world.js';
-import { debug } from '../debug.js';
+import { getToolsForPerspective, nextStepTool } from './tools.js';
 
 const DUMMY_SENTENCES = [
     "The wind carried whispers of forgotten names across the empty plaza.",
@@ -106,7 +106,7 @@ function formatVoiceTags(tags) {
 /**
  * @param {DEObject} DE
  * @param {DECompleteCharacterReference} character
- * @param {{type: "narration" | "dialogue" | "thought"; availableModes: string[]; availableSounds: string[]; forcedMode: string|null; forcedSounds: string[], primaryEmotion: string, emotionalRange: string[]}} options
+ * @param {import('./base.js').StoryFragmentStep & {primaryEmotion: string, emotionalRange: string[]}} options
  * @param {boolean} includeThirdPersonBeat
  * @returns {string}
  */
@@ -221,6 +221,50 @@ function replaceMultipleNewLines(text) {
  * }} OpenAIModelEntry
  */
 
+/**
+ * Messages in the local conversation history. Only assistant turns carry reasoning.
+ * @typedef {{ role: "system" | "user", content: string }} PromptMessage
+ * @typedef {{ role: "tool", tool_call_id: string, content: string }} ToolResultMessage
+ * @typedef {PromptMessage | AssistantReply | ToolResultMessage} ChatMessage
+ */
+
+/**
+ * @typedef {object} ToolCall
+ * @property {string} id Used to associate this call with its tool result.
+ * @property {"function"} type
+ * @property {{ name: string, arguments: string }} function Arguments are JSON text until dispatch.
+ */
+
+/**
+ * @typedef {object} AssistantReply
+ * @property {"assistant"} role
+ * @property {string} content Visible answer after reasoning extraction and step cutoffs.
+ * @property {string[]} thoughts Reasoning blocks in arrival order.
+ * @property {string} [_raw] Original content for replaying inline tags, if the stream was not clipped.
+ * @property {ToolCall[]} [tool_calls] Completed calls from a tool lookup turn.
+ */
+
+/**
+ * The API accepts a model-specific reasoning field on outgoing assistant messages.
+ * @typedef {Omit<AssistantReply, "thoughts" | "_raw"> & Record<string, unknown>} ApiAssistantMessage
+ * @typedef {PromptMessage | ToolResultMessage | ApiAssistantMessage} ApiChatMessage
+ */
+
+/**
+ * Shared across all lookup and answer requests in one run.
+ * @typedef {{
+ *   temperature?: number,
+ *   topP?: number,
+ *   topK?: number,
+ *   repetitionPenalty?: number,
+ *   maxTokens?: number,
+ *   reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
+ *   maxSafetyCharacters?: number,
+ *   gear?: string,
+ * }} InferenceOptions
+ * @typedef {import('./tools.js').ResponseConstraints & {instruction?: string, tools?: DEInferenceTools}} InferenceStep
+ */
+
 /** @param {string} grammar @param {string[]} tags @param {boolean} useUnderscores */
 function wrapThinkingGrammar(grammar, [open, close], useUnderscores) {
     if (!open || !close) throw new Error("Thinking grammar requires nonempty opening and closing tags.");
@@ -264,6 +308,46 @@ function wrapThinkingGrammar(grammar, [open, close], useUnderscores) {
         rules.push(`${state(i)} ::= ${choices.join(" | ")}`);
     }
     return rules.join("\n");
+}
+
+/** @param {string} text @param {import('./tools.js').ResponseConstraints} step @param {number} maxSafetyCharacters */
+function responseCutoff(text, step, maxSafetyCharacters) {
+    let cutoff = Infinity;
+    for (const stop of step.stopAt || []) {
+        const index = stop ? text.indexOf(stop) : -1;
+        if (index !== -1) cutoff = Math.min(cutoff, index);
+    }
+    for (const stop of step.stopAfter || []) {
+        const index = stop ? text.indexOf(stop) : -1;
+        if (index !== -1) cutoff = Math.min(cutoff, index + stop.length);
+    }
+    const maxParagraphs = step.maxParagraphs || 0;
+    if (maxParagraphs > 0) {
+        let boundary = -2;
+        for (let count = 0; count < maxParagraphs; count++) {
+            boundary = text.indexOf("\n\n", boundary + 2);
+            if (boundary === -1) break;
+        }
+        if (boundary >= 0) cutoff = Math.min(cutoff, boundary);
+    }
+    const maxCharacters = step.maxCharacters || 0;
+    if (maxCharacters > 0 && text.length >= maxCharacters) {
+        const boundary = text.slice(maxCharacters).search(step.maxCharactersCutOnDot ? /[.\n]/ : /\n/);
+        if (boundary !== -1) {
+            const index = maxCharacters + boundary;
+            cutoff = Math.min(cutoff, index + (text[index] === "." ? 1 : 0));
+        }
+    }
+    if (maxSafetyCharacters > 0 && text.length >= maxSafetyCharacters) {
+        cutoff = Math.min(cutoff, maxSafetyCharacters);
+    }
+    return Number.isFinite(cutoff) ? cutoff : null;
+}
+
+/** @template T @param {AsyncIterable<T>} results @returns {Promise<T>} */
+export async function firstInferenceResult(results) {
+    for await (const result of results) return result;
+    throw new Error("Inference ended without producing a result.");
 }
 
 export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
@@ -432,145 +516,167 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     }
 
     /**
-     * 
-     * @param {Array<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string}>} messages
+     * Serialize the local transcript for the selected model's chat template.
+     * Tool calls and results keep their matching IDs across requests.
+     * @param {readonly ChatMessage[]} messages
      * @param {OpenAIModelEntry} modelEntry
-     * @returns {*}
+     * @returns {ApiChatMessage[]}
      */
     processMessagesByModel(messages, modelEntry) {
-        return messages.map(msg => {
-            /**
-             * @type {*}
-             */
-            const copy = { ...msg };
-            if (msg.thoughts?.length) {
+        return messages.map(message => {
+            if (message.role === "tool") return { ...message };
+            if (message.role !== "assistant") return { role: message.role, content: message.content };
+
+            const { thoughts, _raw, ...fields } = message;
+            /** @type {ApiAssistantMessage} */
+            const assistant = fields;
+            if (thoughts?.length) {
                 if (modelEntry.nativeReasoning) {
-                    copy[modelEntry.reasoningField || "reasoning_content"] = msg.thoughts.join("\n");
+                    assistant[modelEntry.reasoningField || "reasoning_content"] = thoughts.join("\n");
                 } else {
-                    if (copy._raw) {
-                        copy.content = copy._raw;
-                    } else {
-                        const thinkingTags = modelEntry.thinkingTags || ["<think>", "</think>"];
-                        copy.content = msg.thoughts.map(t => `${thinkingTags[0]}${t}${thinkingTags[1]}`).join("\n") + msg.content;
-                    }
+                    const [open, close] = modelEntry.thinkingTags || ["<think>", "</think>"];
+                    assistant.content = _raw || thoughts.map(thought => open + thought + close).join("\n") + message.content;
                 }
             }
-            delete copy._raw;
-            delete copy.thoughts;
-            return copy;
+            return assistant;
         });
     }
 
     /**
-     * Fetches a complete reply.
+     * Each step produces one visible assistant answer. All HTTP requests for the run
+     * share a local transcript. A tool-enabled step first gathers context into that
+     * transcript, then sends a separate request with the step's answer grammar.
+     * Yielding here lets the caller stop before any requests for the next step.
      * 
      * @param {string} model
-     * @param {Array<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string;}>} messages
-     * @param {{
-     *   temperature?: number,
-     *   topP?: number,
-     *   topK?: number,
-     *   repetitionPenalty?: number,
-     *   maxTokens?: number,
-     *   reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
-     * }} standardOpenAIOptions
-     * @param {{
-     *   maxParagraphs?: number,
-     *   maxCharacters?: number,
-     *   maxSafetyCharacters?: number,
-     *   maxCharactersCutOnDot?: boolean,
-     *   stopAt?: string[],
-     *   stopAfter?: string[],
-     *   grammar?: string,
-     *   gear?: string,
-     *   thinkingEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
-     * }} deServerOptions
-     * @param {boolean} [falseRun]
-     * @returns {Promise<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string;}>}
+     * @param {ChatMessage[]} messages
+     * @param {InferenceOptions} options
+     * @param {readonly InferenceStep[]} steps
+     * @returns {AsyncGenerator<AssistantReply, void>}
      */
-    async runInference(model, messages, standardOpenAIOptions, deServerOptions, falseRun = false) {
-        if (deServerOptions.grammar && !deServerOptions.grammar.startsWith("root ::=")) {
-            throw new Error("Grammar must start with 'root ::= ...', it is a limitation of the non-native modes so it is always enforced");
-        }
-        if (deServerOptions.grammar && /^[^\S\r\n]*_/m.test(deServerOptions.grammar)) {
-            throw new Error("Grammar lines cannot start with '_' after indentation. This prefix is reserved for generated rules.");
-        }
-        if (this.useExperimentalTestMode) return this.runInferenceInTestMode(deServerOptions);
+    async *runInference(model, messages, options, steps) {
+        const history = messages.slice();
+        const effort = options.reasoningEffort ?? "medium";
+        for (const [index, step] of steps.entries()) {
+            if (step.grammar && !step.grammar.startsWith("root ::=")) {
+                throw new Error("Grammar must start with 'root ::= ...', it is a limitation of the non-native modes so it is always enforced");
+            }
+            if (step.grammar && /^[^\S\r\n]*_/m.test(step.grammar)) {
+                throw new Error("Grammar lines cannot start with '_' after indentation. This prefix is reserved for generated rules.");
+            }
+            if (this.useExperimentalTestMode) {
+                yield await this.runInferenceInTestMode({ ...step, gear: options.gear, maxSafetyCharacters: options.maxSafetyCharacters });
+                continue;
+            }
 
+            const { modelEntry, payload, mappedEffort } = this.buildInferenceRequest(model, options);
+
+            // Lookup requests must allow function calls before the answer grammar takes effect.
+            if (step.instruction !== undefined) {
+                if (index > 0) history.push({
+                    role: "user",
+                    content: `Step ${index + 1} is ready. Call get_next_step once when you are ready to write this reply.`,
+                });
+                const lookup = { ...payload };
+                this.addExtraOptions(lookup, options);
+                const id = await this.requestStepInstruction(lookup, modelEntry, history, step.tools ?? {});
+                history.push({ role: "tool", tool_call_id: id, content: step.instruction });
+            }
+
+            // Inline reasoning shares the content stream with the answer, so its tags
+            // need a grammar rule. Native reasoning arrives in its own field.
+            let grammar = step.grammar;
+            if (grammar && effort !== "none" && mappedEffort !== "none" && modelEntry.nativeReasoning === false) {
+                grammar = wrapThinkingGrammar(grammar, modelEntry.thinkingTags ?? ["<think>", "</think>"], this.serverType === "vllm");
+            }
+            this.addExtraOptions(payload, { ...options, grammar });
+            payload.messages = this.processMessagesByModel(history, modelEntry);
+            const reply = await this._chatCompletion(payload, modelEntry, text => responseCutoff(text, step, options.maxSafetyCharacters ?? 0));
+            console.log({
+                reply,
+                payload,
+                step,
+                options,
+            });
+            history.push(reply);
+            yield reply;
+        }
+    }
+
+    /** @param {string} model @param {InferenceOptions} options */
+    buildInferenceRequest(model, options) {
+        const effort = options.reasoningEffort ?? "medium";
         const modelEntry = this.availableModels.find(m => m.id === model);
-
-        if (!modelEntry) {
-            throw new Error(`Model "${model}" not found`);
-        }
-
-        const finalMessages = messages.slice();
+        if (!modelEntry) throw new Error(`Model "${model}" not found`);
         /** @type {Record<string, any>} */
-        const payload = { model, messages: this.processMessagesByModel(finalMessages, modelEntry), stream: true };
-        if (standardOpenAIOptions.temperature != null) payload.temperature = standardOpenAIOptions.temperature;
-        if (standardOpenAIOptions.topP != null) payload.top_p = standardOpenAIOptions.topP;
-        if (standardOpenAIOptions.topK != null) payload.top_k = standardOpenAIOptions.topK;
-        if (standardOpenAIOptions.repetitionPenalty != null) payload.repetition_penalty = standardOpenAIOptions.repetitionPenalty;
-        if (standardOpenAIOptions.maxTokens != null) payload.max_tokens = standardOpenAIOptions.maxTokens;
+        const payload = { model, stream: true };
+        if (options.temperature != null) payload.temperature = options.temperature;
+        if (options.topP != null) payload.top_p = options.topP;
+        if (options.topK != null) payload.top_k = options.topK;
+        if (options.repetitionPenalty != null) payload.repetition_penalty = options.repetitionPenalty;
+        if (options.maxTokens != null) payload.max_tokens = options.maxTokens;
+        const mappedEffort = modelEntry.reasoningEffortMap?.[effort] ?? effort;
+        this.setReasoningEffort(payload, mappedEffort);
+        return { modelEntry, payload, mappedEffort };
+    }
 
-        let reasoningEffortToUse = standardOpenAIOptions.reasoningEffort || "medium";
-
-        if (deServerOptions.thinkingEffort) {
-            reasoningEffortToUse = deServerOptions.thinkingEffort;
-        }
-
-        const mappedReasoningEffort = modelEntry.reasoningEffortMap?.[reasoningEffortToUse] ?? reasoningEffortToUse;
-        this.setReasoningEffort(payload, mappedReasoningEffort);
-
-        const { grammar } = deServerOptions;
-        if (grammar && reasoningEffortToUse !== "none" && mappedReasoningEffort !== "none" && modelEntry.nativeReasoning === false) {
-            const inlineTags = modelEntry.thinkingTags ?? ["<think>", "</think>"];
-            this.addExtraOptions(payload, { ...deServerOptions, grammar: wrapThinkingGrammar(grammar, inlineTags, this.serverType === "vllm") });
-        } else {
-            // Match stops locally: even native models may emit inline thoughts.
-            this.addExtraOptions(payload, deServerOptions);
-        }
-
-        if (falseRun) {
-            console.log({ payload, deServerOptions });
-            return { role: "assistant", content: "This is a false run. No server request was made.", thoughts: [], _raw: "This is a false run. No server request was made." };
-        }
-
-        // Inspect incoming text so generation stops before the server finishes.
-        const reply = await this._chatCompletion(payload, modelEntry, (text) => {
-            let cutoff = Infinity;
-            for (const stop of deServerOptions.stopAt || []) {
-                const index = stop ? text.indexOf(stop) : -1;
-                if (index !== -1) cutoff = Math.min(cutoff, index);
-            }
-            for (const stop of deServerOptions.stopAfter || []) {
-                const index = stop ? text.indexOf(stop) : -1;
-                if (index !== -1) cutoff = Math.min(cutoff, index + stop.length);
-            }
-            const maxParagraphs = deServerOptions.maxParagraphs || 0;
-            if (maxParagraphs > 0) {
-                let boundary = -2;
-                for (let count = 0; count < maxParagraphs; count++) {
-                    boundary = text.indexOf("\n\n", boundary + 2);
-                    if (boundary === -1) break;
+    /**
+     * Append each assistant call and its matching tool result to the transcript.
+     * Perspective lookups execute immediately. Return the pending get_next_step ID
+     * so the caller can supply its instruction before asking for a constrained answer.
+     * @param {Record<string, any>} lookup
+     * @param {OpenAIModelEntry} modelEntry
+     * @param {ChatMessage[]} history
+     * @param {DEInferenceTools} tools
+     */
+    async requestStepInstruction(lookup, modelEntry, history, tools) {
+        lookup.tools = Object.entries(tools).map(([name, tool]) => ({
+            type: "function",
+            function: { name, description: tool.description, parameters: {
+                type: "object", properties: tool.parameters, required: tool.requiredParameters,
+                additionalProperties: false,
+            } },
+        }));
+        lookup.tools.push({ type: "function", function: nextStepTool });
+        lookup.tool_choice = "required";
+        lookup.parallel_tool_calls = false;
+        while (true) {
+            lookup.messages = this.processMessagesByModel(history, modelEntry);
+            const assistant = await this._chatCompletion(lookup, modelEntry);
+            const calls = assistant.tool_calls;
+            if (!calls?.length) throw new Error("Expected a tool call while preparing the next step.");
+            history.push(assistant);
+            let pendingStepId;
+            for (const call of calls) {
+                const name = call.function.name;
+                if (name === nextStepTool.name) {
+                    if (pendingStepId) throw new Error("Duplicate get_next_step call.");
+                    const args = JSON.parse(call.function.arguments);
+                    if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length) {
+                        throw new Error("get_next_step expects an empty arguments object.");
+                    }
+                    pendingStepId = call.id;
+                    continue;
                 }
-                if (boundary >= 0) cutoff = Math.min(cutoff, boundary);
-            }
-            const maxCharacters = deServerOptions.maxCharacters || 0;
-            if (maxCharacters > 0 && text.length >= maxCharacters) {
-                const boundary = text.slice(maxCharacters).search(deServerOptions.maxCharactersCutOnDot ? /[.\n]/ : /\n/);
-                if (boundary !== -1) {
-                    const index = maxCharacters + boundary;
-                    cutoff = Math.min(cutoff, index + (text[index] === "." ? 1 : 0));
+                if (!Object.prototype.hasOwnProperty.call(tools, name)) throw new Error("Unknown inference tool: " + name);
+                const args = JSON.parse(call.function.arguments);
+                const tool = tools[name];
+                if (!args || typeof args !== "object" || Array.isArray(args) ||
+                    tool.requiredParameters.some(key => !Object.prototype.hasOwnProperty.call(args, key))) {
+                    throw new Error("Invalid arguments for inference tool: " + name);
                 }
+                for (const [key, value] of Object.entries(args)) {
+                    const parameter = tool.parameters[key];
+                    const valid = parameter?.type === "array"
+                        ? Array.isArray(value) && value.every(item => typeof item === parameter.items.type)
+                        : typeof value === parameter?.type;
+                    if (!valid) throw new Error("Invalid argument " + key + " for inference tool: " + name);
+                }
+                const content = await tool.fn(args);
+                history.push({ role: "tool", tool_call_id: call.id, content });
             }
-            const maxSafetyCharacters = deServerOptions.maxSafetyCharacters || 0;
-            if (maxSafetyCharacters > 0 && text.length >= maxSafetyCharacters) {
-                cutoff = Math.min(cutoff, maxSafetyCharacters);
-            }
-            return Number.isFinite(cutoff) ? cutoff : null;
-        });
-        console.log({ payload, reply, deServerOptions });
-        return reply;
+            if (pendingStepId) return pendingStepId;
+        }
     }
 
     /**
@@ -592,7 +698,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *   grammar?: string | null,
      *   gear?: string,
      * }} deServerOptions
-     * @returns {Promise<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string;}>}
+     * @returns {Promise<AssistantReply>}
      */
     async runInferenceInTestMode(deServerOptions) {
         const GBNF = await gbnfModulePromise;
@@ -787,7 +893,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {Record<string, any>} payload
      * @param {OpenAIModelEntry} modelEntry
      * @param {(text: string) => number | null} [stopAt]
-     * @returns {Promise<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string;}>}
+     * @returns {Promise<AssistantReply>}
      */
     async _chatCompletion(payload, modelEntry, stopAt = () => null) {
         const baseUrl = this.baseUrl;
@@ -815,6 +921,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         let pending = '';
         let inlineThought = '';
         let insideThought = false;
+        let clipped = false;
+        /** @type {Map<number, ToolCall>} */
+        const calls = new Map();
+        let finishReason = "";
         /** @type {string[]} */
         const thoughts = [];
         /** @param {string} part */
@@ -822,6 +932,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             text += part;
             const cutoff = stopAt(text);
             if (cutoff === null) return false;
+            clipped = true;
             text = text.slice(0, cutoff);
             return true;
         };
@@ -836,13 +947,26 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
             const choice = json.choices?.[0];
             const delta = choice?.delta;
-            const reasoning = delta?.reasoning_content ?? delta?.reasoning;
+            if (choice?.finish_reason) finishReason = choice.finish_reason;
+            // Servers may split a call's name and JSON arguments across several events.
+            // Keep fragments grouped by call index until the turn finishes.
+            for (const part of delta?.tool_calls || []) {
+                const index = part.index ?? 0;
+                const call = calls.get(index) || { id: "", type: "function", function: { name: "", arguments: "" } };
+                call.id += part.id || "";
+                call.function.name += part.function?.name || "";
+                call.function.arguments += part.function?.arguments || "";
+                calls.set(index, call);
+            }
+            const reasoning = delta?.[modelEntry.reasoningField || "reasoning_content"] ?? delta?.reasoning_content ?? delta?.reasoning;
             if (typeof reasoning === 'string') thought += reasoning;
             if (typeof delta?.content === 'string' && delta.content.length > 0) {
                 if (thought) {
                     thoughts.push(thought);
                     thought = '';
                 }
+                // Keep the original content for replay. Only visible text goes through
+                // appendVisible, so a newline inside reasoning cannot end a dialogue line.
                 raw += delta.content;
                 pending += delta.content;
                 while (pending) {
@@ -906,7 +1030,15 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         if (thought) thoughts.push(thought);
         if (insideThought) throw new Error("Generation ended before the thinking block was complete.");
         if (pending) appendVisible(pending);
-        return { role: "assistant", content: text, thoughts, _raw: raw };
+        // A cutoff can fall inside a delta. Replay only the accepted content on the next step.
+        /** @type {AssistantReply} */
+        const reply = { role: "assistant", content: text, thoughts, _raw: clipped ? undefined : raw };
+        if (calls.size) {
+            if (finishReason !== "tool_calls") throw new Error("Tool call stream ended before completion.");
+            reply.tool_calls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
+            if (reply.tool_calls.some(call => !call.id || !call.function.name)) throw new Error("Incomplete streamed tool call.");
+        }
+        return reply;
     }
 
     /**
@@ -1241,38 +1373,18 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     }
 
     /**
-     * Infers the next message for a character narrative purposes
-     * 
-     * TODO this is missing information from perspective about surroundings, as well as other tools that fetch information from perspective and
-     * memory
-     * 
+     * Prime the character's perspective once, then accept one fragment description
+     * per next(step). Tool results and generated fragments share the same history.
      * @param {DEObject} DE
      * @param {DECompleteCharacterReference} character
-     * @param {{
-     *   messages: Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>,
-     *   perspective: DEPerspective,
-     *   narrativeEffects: string[],
-     *   followingAction?: string|null,
-     *   primaryEmotion: DEEmotionNames,
-     *   emotionalRange: Array<DEEmotionNames>,
-     *   type: "narration" | "dialogue" | "thought",
-     *   availableModes: Array<string>,
-     *   availableSounds: Array<string>,
-     *   forcedMode: string|null,
-     *   forcedSounds: Array<string>,
-     *   mute: boolean,
-     *   additionalInjections: Array<string>,
-     * }} options
-     * @returns {Promise<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>}
+     * @param {import('./base.js').StoryFragmentContext} options
+     * @returns {import('./base.js').StoryFragmentGenerator}
      */
-    async inferNextStoryFragmentFor(DE, character, options) {
+    async *inferNextStoryFragmentFor(DE, character, options) {
         await this.ensureInitialized();
 
         const model = this.selectedModel?.id;
         if (!model) throw new Error('Adapter is not initialized, no model selected');
-
-        const includeThirdPersonBeat = options.type === "dialogue" && Math.random() >= 0.5;
-        const nextMessageInstructions = buildNextMessageInstructions(DE, character, options, includeThirdPersonBeat);
 
         const { system: systemPrompt, user: userPrompt } = await this.buildPrompt(DE, character, {
             characterRules: await Promise.all(Object.values(character.characterRules).map(rule => typeof rule.rule === "string" ? rule.rule : rule.rule({
@@ -1289,33 +1401,14 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 char: character,
             }))),
             messages: options.messages,
-            nextMessageInstructions,
+            nextMessageInstructions: `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use any perspective tools you need to gather necessary information, specially get_details_of_relationship for establishing relationship knowledge between characters. When you are ready to write, call get_next_step once.`,
             narrativeEffects: options.narrativeEffects,
-            followingAction: options.followingAction || null,
             primaryEmotion: options.primaryEmotion,
             emotionalRange: options.emotionalRange,
             mute: options.mute,
             additionalInjections: options.additionalInjections,
             perspective: options.perspective,
-            type: options.type,
         });
-
-        const nameFormatted = DE.utils.templates.formatCharacterName(character);
-        const grammarInfo = generateGrammarForVoice(nameFormatted, options.forcedMode);
-
-        let paddingUsed = 0;
-        let grammar = "";
-
-        if (options.type === "dialogue") {
-            grammar = grammarInfo.dialogue;
-            paddingUsed = grammarInfo.extraCharsDialogue;
-        } else if (options.type === "narration") {
-            grammar = grammarInfo.narrative;
-            paddingUsed = grammarInfo.extraCharsNarrative;
-        } else if (options.type === "thought") {
-            grammar = grammarInfo.thought;
-            paddingUsed = grammarInfo.extraCharsThought;
-        }
 
         if (this.canCountTokens()) {
             let tokensExhaustedApprox = 512; // initial buffer
@@ -1335,62 +1428,64 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
         }
 
-        /** @type {Array<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string}>} */
+        /** @type {ChatMessage[]} */
         const chatMessages = [
-            { role: "system", content: systemPrompt, thoughts: [] },
-            { role: "user", content: userPrompt, thoughts: [] },
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
         ];
 
-        const deServerOptions = {
-            maxParagraphs: 1,
-            maxCharacters: 200,
-            maxCharactersCutOnDot: true,
-            maxSafetyCharacters: 1000,
-            // For a spoken dialogue turn, stop at the first newline so the model
-            // can only produce a single line and cannot begin a second
-            // "<name>:" dialogue line beneath the current one. Narration is a
-            // paragraph and is bounded by maxParagraphs instead.
-            stopAt: ["\n"],
-            stopAfter: /** @type {string[]} */ ([]),
-            grammar: grammar || undefined,
+        const inferenceOptions = { ...this._standardOpenAIOptions(), maxSafetyCharacters: 1000 };
+        const perspectiveTools = getToolsForPerspective(DE, options.perspective);
+        const requestInstruction = async () => {
+            if (this.useExperimentalTestMode) return null;
+            const { modelEntry, payload } = this.buildInferenceRequest(model, inferenceOptions);
+            this.addExtraOptions(payload, inferenceOptions);
+            return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools);
         };
 
-        const result = await this.runInference(
-            model,
-            chatMessages,
-            this._standardOpenAIOptions(),
-            deServerOptions,
-            debug.ENABLED_FALSE_TALK_INFERENCE,
-        );
-        // remove the first n paddingUsed characters
-        const contentWithoutPad = debug.ENABLED_FALSE_TALK_INFERENCE ? "" : result.content.slice(paddingUsed);
+        // The priming request stops at the assistant's tool call. Its tool result
+        // will be the instruction built from the first step the caller sends.
+        let pendingId = await requestInstruction();
+        let step = yield null;
+        const name = DE.utils.templates.formatCharacterName(character);
+        while (step !== null) {
+            if (!step) throw new Error("Send a fragment step or null after priming.");
+            const includeBeat = step.type === "dialogue" && Math.random() >= 0.5;
+            let instruction = buildNextMessageInstructions(DE, character, {
+                ...step,
+                primaryEmotion: options.primaryEmotion,
+                emotionalRange: options.emotionalRange,
+            }, includeBeat);
+            if (step.followingAction) {
+                const heading = step.type === "thought" ? "IMPORTANT" : "IMPORTANT Advance the scene with this action";
+                instruction += `\n\n# ${heading}:\n\n${step.followingAction}`;
+            }
+            if (pendingId) chatMessages.push({ role: "tool", tool_call_id: pendingId, content: instruction });
 
-        if (options.type === "dialogue") {
-            return {
-                type: "dialogue",
-                fragments: debug.ENABLED_FALSE_TALK_INFERENCE ? [
-                    {
-                        type: "dialogue",
-                        fragments: [
-                            "Well hello there! How are you doing today?",
-                        ],
-                    }
-                ] : await parseDialogue(DE, contentWithoutPad, character),
-            };
-        } else if (options.type === "narration") {
-            return {
-                type: "narration",
-                fragments: debug.ENABLED_FALSE_TALK_INFERENCE ? [
-                    "The sun was setting over the horizon, casting a warm glow across the landscape. Birds chirped in the distance as the gentle breeze rustled through the trees.",
-                ] : await parseNarration(DE, contentWithoutPad, character),
-            };
+            const voice = generateGrammarForVoice(name, step.type === "dialogue" ? step.forcedMode : null);
+            const grammar = step.type === "narration" ? voice.narrative : voice[step.type];
+            const padding = { narration: voice.extraCharsNarrative, dialogue: voice.extraCharsDialogue, thought: voice.extraCharsThought };
+            const reply = await firstInferenceResult(this.runInference(model, chatMessages, inferenceOptions, [{
+                grammar,
+                maxParagraphs: 1,
+                maxCharacters: 200,
+                maxCharactersCutOnDot: true,
+                stopAt: ["\n"],
+            }]));
+            chatMessages.push(reply);
+            const content = reply.content.slice(padding[step.type]);
+            if (step.type === "dialogue") {
+                step = yield { type: "dialogue", fragments: await parseDialogue(DE, content, character) };
+            } else {
+                step = yield { type: step.type, fragments: await parseNarration(DE, content, character) };
+            }
+
+            // Wait for the caller's decision before spending another lookup turn.
+            if (step) {
+                chatMessages.push({ role: "user", content: "Use any perspective tools you need, then call get_next_step once for the next fragment." });
+                pendingId = await requestInstruction();
+            }
         }
-        return {
-            type: "thought",
-            fragments: debug.ENABLED_FALSE_TALK_INFERENCE ? [
-                "I wonder what the future holds for me. I hope I can make the right choices and find happiness.",
-            ] : await parseNarration(DE, contentWithoutPad, character),
-        };
     }
 
     /**
@@ -1451,23 +1546,22 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             throw new Error("User prompt is too long for the model's context window");
         }
 
-        /** @type {Array<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string}>} */
+        /** @type {ChatMessage[]} */
         const chatMessages = [
-            { role: "system", content: systemPrompt, thoughts: [] },
-            { role: "user", content: userPrompt, thoughts: [] },
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
         ];
 
-        const deServerOptions = {
+        const step = {
             maxParagraphs: options.paragraphs,
             maxCharacters: 1000,
             maxCharactersCutOnDot: false,
-            maxSafetyCharacters: 1500,
             stopAt: [],
             stopAfter: [],
             grammar: narrativeGrammar || undefined,
         };
 
-        const result = await this.runInference(model, chatMessages, this._standardOpenAIOptions(), deServerOptions);
+        const result = await firstInferenceResult(this.runInference(model, chatMessages, { ...this._standardOpenAIOptions(), maxSafetyCharacters: 1500 }, [step]));
         const narrationsGenerated = result.content.split(/\n+/).filter(line => line.trim().length > 0);
         const parsed = await Promise.all(narrationsGenerated.map(paragraph => parseNarration(DE, paragraph, null)));
 
@@ -1527,8 +1621,8 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
         }
 
-        /** @type {Array<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string}>} */
-        const conversation = [{ role: "system", content: system, thoughts: [] }];
+        /** @type {ChatMessage[]} */
+        const conversation = [{ role: "system", content: system }];
         const preparedContext = userTrail.trimEnd();
 
         let nextQuestion = yield { text: "ready", thoughts: [], warnings: [] };
@@ -1549,40 +1643,35 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             // Keep previous turns unchanged for server prefix-cache reuse. Chat
             // completions still needs the full history on every HTTP request;
             // actual KV-cache retention is controlled by the server.
-            /** @type {Array<{role: "system" | "user" | "assistant", content: string, thoughts: string[]}>} */
+            /** @type {ChatMessage[]} */
             const chatMessages = [
                 ...conversation,
-                { role: "user", content: (conversation.length === 1 ? preparedContext + "\n\n" : "") + questionText, thoughts: [] },
+                { role: "user", content: (conversation.length === 1 ? preparedContext + "\n\n" : "") + questionText },
             ];
 
-            const deServerOptions = {
+            const step = {
                 maxParagraphs: nextQuestion.maxParagraphs,
                 maxCharacters: nextQuestion.maxCharacters,
                 maxCharactersCutOnDot: nextQuestion.maxCharactersCutOnDot || false,
-                maxSafetyCharacters: nextQuestion.maxSafetyCharacters,
                 stopAt: nextQuestion.stopAt,
                 stopAfter: nextQuestion.stopAfter,
                 grammar: nextQuestion.grammar || undefined,
+            };
+            const inferenceOptions = {
+                ...standardOpenAIOptions,
                 gear,
-                thinkingEffort: nextQuestion.thinkingEffort || standardOpenAIOptions.reasoningEffort || "medium",
+                maxSafetyCharacters: nextQuestion.maxSafetyCharacters,
+                reasoningEffort: nextQuestion.reasoningEffort ?? standardOpenAIOptions.reasoningEffort,
             };
 
             console.log("Asking question :", nextQuestion.nextQuestion);
 
-            const answer = await this.runInference(model, chatMessages, standardOpenAIOptions, deServerOptions);
+            const answer = await firstInferenceResult(this.runInference(model, chatMessages, inferenceOptions, [step]));
 
             console.log("Answer received :", answer.content);
 
-            // Commit only completed turns and include the assistant prefill that
-            // runInference sent, since answer.text contains only generated text.
-            // Preserve reasoning separately so the chat template can reconstruct
-            // the assistant's thinking block on subsequent requests.
-            conversation.push(chatMessages[chatMessages.length - 1], {
-                role: "assistant",
-                content: answer.content,
-                thoughts: answer.thoughts || [],
-                _raw: answer._raw || undefined,
-            });
+            // Retain the completed exchange for the next question in this session.
+            conversation.push(chatMessages[chatMessages.length - 1], answer);
 
             const asResponse = {
                 text: answer.content,
@@ -1734,18 +1823,16 @@ Two characters or items can have the same name, but have different identifiers.`
      *   messages: Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>,
      *   nextMessageInstructions: string,
      *   narrativeEffects: Array<string>,
-     *   followingAction: string|null,
      *   primaryEmotion: DEEmotionNames,
      *   emotionalRange: Array<DEEmotionNames>,
      *   mute: boolean,
      *   additionalInjections: Array<string>,
      *   perspective: DEPerspective,
-     *   type: "narration" | "dialogue" | "thought",
      * }} options
      * @returns {Promise<{system: string, user: string}>} the system and user prompts
      */
     async buildPrompt(DE, character, options) {
-        const { description, externalDescription, relationships, states, lore, characterRules, worldRules, narrativeEffects, followingAction } = options;
+        const { description, externalDescription, relationships, states, lore, characterRules, worldRules, narrativeEffects } = options;
 
         const expressiveActiveStates = states.filter(s => s.expressive);
 
@@ -1971,14 +2058,6 @@ Two characters or items can have the same name, but have different identifiers.`
         // TODO we should have item interactions eg. right now clocks and calendars are native, but who knows what other items might do
         // so we whould grab all perspective items, and check if they have any information extra added, because items are serializable, we need to use something
         // like class or something to grab some general DE item interaction manager that adds extra information to the prompt
-
-        if (followingAction) {
-            if (options.type === "dialogue" || options.type === "narration") {
-                user += `\n\n# IMPORTANT Advance the scene with this action:\n\n${followingAction}`;
-            } else {
-                user += `\n\n# IMPORTANT:\n\n${followingAction}`;
-            }
-        }
 
         user += `\n\n${options.nextMessageInstructions}`;
 

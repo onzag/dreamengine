@@ -270,6 +270,13 @@ export async function parseDialogue(DE, message, resolvedEmitterAndPerspective) 
                 run += char;
             }
         } else if (char === "*") {
+            // The renderer supplies the em dash at each dialogue/narration transition.
+            if (insideNarration) {
+                const separator = message.slice(i + 1).match(/^[^\S\r\n]*—/u);
+                if (separator) i += separator[0].length;
+            } else {
+                run = run.replace(/—[^\S\r\n]*$/u, "");
+            }
             flushRun(currentType());
             insideNarration = !insideNarration;
         } else if (char === "[" && !insideNarration) {

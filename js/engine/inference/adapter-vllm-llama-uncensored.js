@@ -272,11 +272,8 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
     }
 
     /**
-     * Verifies grammar enforcement and separately exposed reasoning together,
-     * using the same streaming inference path as normal requests. A distinctive
-     * forced literal detects ignored grammars; nonempty thoughts confirm that
-     * reasoning is available separately from the constrained answer. Checks
-     * each distinct selected main and analysis model once.
+     * Exercises two tool-gated answers with different grammars. Checks each
+     * answer and checks for reasoning across the two answers for every distinct selected model.
      *
      * @returns {Promise<void>}
      */
@@ -311,7 +308,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
         const allModels = [this.selectedModel, this.analysisModel];
         const modelIds = new Set(allModels.map(model => model.id));
 
-        const forcedLiteral = 'GRAMMAR_OK';
+        const literals = ['GRAMMAR_OK_1', 'GRAMMAR_OK_2'];
         for (const modelId of modelIds) {
             const nativeExample = JSON.stringify({ [modelId]: { nativeReasoning: true, reasoningField: 'reasoning_content' } });
             const taggedExample = JSON.stringify({ [modelId]: { nativeReasoning: false, thinkingTags: ['<think>', '</think>'] } });
@@ -347,40 +344,30 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
                 throw new Error(msg);
             }
 
-            let reply;
+            const steps = literals.map(literal => ({
+                instruction: `Reply with exactly ${literal}`,
+                grammar: `root ::= "${literal}"`,
+            }));
             try {
-                reply = await this.runInference(
+                let index = 0;
+                let observedReasoning = false;
+                for await (const reply of this.runInference(
                     modelId,
-                    [{ role: 'user', content: 'Think briefly about cats before answering.', thoughts: [] }],
+                    [{ role: 'user', content: 'Call get_next_step once to receive your first instruction.' }],
                     { temperature: 0, maxTokens: 2048, reasoningEffort: 'low' },
-                    { grammar: `root ::= "${forcedLiteral}"` },
-                );
+                    steps,
+                )) {
+                    const expected = literals[index++];
+                    if (reply.content.trim() !== expected) {
+                        throw new Error(`Step ${index} expected "${expected}" but received "${reply.content}".`);
+                    }
+                    observedReasoning ||= reply.thoughts.some(thought => thought.trim());
+                }
+                if (index !== literals.length) throw new Error(`Received ${index} of ${literals.length} expected answers.`);
+                if (!observedReasoning) throw new Error(`Neither answer included reasoning. ${reasoningConfigHelp}`);
             } catch (error) {
                 const detail = error instanceof Error ? error.message : String(error);
-                const msg = `Grammar and thinking verification failed for model "${modelId}": ${detail}`;
-                this.reason = msg;
-                this.triggerOnConnectionStatusChange(false, msg);
-                throw new Error(msg);
-            }
-
-            const produced = reply.content.trim();
-            if (produced !== forcedLiteral) {
-                const hint = this.serverType === 'vllm'
-                    ? 'Ensure vLLM honours the `structured_outputs.grammar` field with GBNF grammars and exposes reasoning separately from content.'
-                    : this.serverType === 'fireworks'
-                        ? 'Ensure Fireworks honours `response_format` with type "grammar" and the selected model supports reasoning with grammar enabled.'
-                        : 'Ensure llama.cpp is built with grammar support and exposes reasoning separately from content.';
-                const msg = `Grammar-constrained decoding verification failed for model "${modelId}": ` +
-                    `expected the forced output "${forcedLiteral}" but got "${produced}". ${hint}`;
-                this.reason = msg;
-                this.triggerOnConnectionStatusChange(false, msg);
-                throw new Error(msg);
-            }
-
-            if (!reply.thoughts.some(thought => thought.trim().length > 0)) {
-                const msg = `Thinking verification failed for model "${modelId}": no thoughts were received with low reasoning effort and grammar enabled. ` +
-                    'Ensure the model supports thinking and the server exposes it through reasoning or reasoning_content deltas. Grammar-constrained decoding was nevertheless honored. ' +
-                    reasoningConfigHelp;
+                const msg = `Tool, grammar and thinking verification failed for model "${modelId}": ${detail}`;
                 this.reason = msg;
                 this.triggerOnConnectionStatusChange(false, msg);
                 throw new Error(msg);

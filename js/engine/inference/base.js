@@ -40,9 +40,39 @@ import { DEngine } from "../index.js";
      * maxCharactersCutOnDot?: boolean,
      * maxSafetyCharacters: number,
      * newSession?: boolean,
-     * thinkingEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
+     * reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
      * } | null>} QuestionAgentGeneratorResponse
      */
+
+/**
+ * @typedef {object} StoryFragmentContext
+ * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} messages
+ * @property {DEPerspective} perspective
+ * @property {string[]} narrativeEffects
+ * @property {DEEmotionNames} primaryEmotion
+ * @property {DEEmotionNames[]} emotionalRange
+ * @property {boolean} mute
+ * @property {string[]} additionalInjections
+ */
+
+/**
+ * @typedef {object} DialogueStep
+ * @property {"dialogue"} type
+ * @property {string[]} availableModes
+ * @property {string[]} availableSounds
+ * @property {string | null} forcedMode
+ * @property {string[]} forcedSounds
+ */
+
+/**
+ * @typedef {({type: "narration"} | DialogueStep | {type: "thought"}) & {followingAction?: string | null}} StoryFragmentStep
+ */
+
+/**
+ * The first next() primes the perspective and yields null when get_next_step is pending.
+ * Each next(step) yields its fragment. Send next(null) to close the conversation.
+ * @typedef {AsyncGenerator<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | null, void, StoryFragmentStep | null>} StoryFragmentGenerator
+ */
 
 export class BaseInferenceAdapter {
     /**
@@ -104,23 +134,10 @@ export class BaseInferenceAdapter {
      * 
      * @param {DEObject} DE
      * @param {DECompleteCharacterReference} character
-     * @param {{
-     *   messages: Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>,
-     *   perspective: DEPerspective,
-     *   narrativeEffects: string[],
-     *   followingAction?: string|null,
-     *   primaryEmotion: DEEmotionNames,
-     *   emotionalRange: Array<DEEmotionNames>,
-     *   type: "narration" | "dialogue" | "thought",
-     *   availableModes: Array<string>,
-     *   availableSounds: Array<string>,
-     *   forcedMode: string|null,
-     *   forcedSounds: Array<string>,
-     *   additionalInjections: Array<string>,
-     * }} options
-     * @returns {Promise<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>}
+     * @param {StoryFragmentContext} options
+     * @returns {StoryFragmentGenerator}
      */
-    async inferNextStoryFragmentFor(
+    async *inferNextStoryFragmentFor(
         DE,
         character,
         options,

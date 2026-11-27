@@ -36,7 +36,6 @@ const messageFields = {
     perspectiveByCharacterId: "json",
     emotion: "text",
     emotionalRange: "json",
-    interactingCharacters: "json",
     metadata: "json",
     rumors: "json",
 };

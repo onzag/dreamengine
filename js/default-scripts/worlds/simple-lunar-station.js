@@ -21,61 +21,60 @@ engine.exports = {
     },
     async onSceneStarted(DE, scene) {
         // TODO remove this testing stuff
-        await DE.utils.conversations.addMessageIntoCharactersConversation(DE.user, {
-            metadata: {},
-            canOnlyBeSeenByCharacters: null,
-            content: [
-                {
-                    type: "dialogue",
-                    fragments: [
-                        {
-                            type: "sound",
-                            soundInfo: {},
-                            text: "surprised",
-                        },
-                        {
-                            type: "sound",
-                            soundInfo: {},
-                            text: "gasp",
-                        },
-                        {
-                            type: "dialogue",
-                            "fragments": [
-                                "Booo! I am a ghost :3 Don't listen to ",
-                                {
-                                    foundAs: "single-character",
-                                    identifiers: ["character-2"],
-                                    text: "Dema",
-                                    type: "identifier",
-                                }
-                            ],
-                        },
-                        {
-                            type: "narration",
-                            "fragments": [
-                                "Said a random voice from nowhere.",
-                            ],
-                        },
-                    ],
-                },
-            ],
-            emotion: "surprised",
-            emotionalRange: [
-                "surprised",
-                "amazed",
-                "shocked",
-            ],
-            interactingCharacters: [],
-            isCharacter: true,
-            isStoryMasterMessage: false,
-            isRejectedMessage: false,
-            summariesByCharacterId: {},
-            rumors: [],
-            characterId: null,
-            singleSummary: null,
-        }, {
-            ghost: true,
-        });
+        // await DE.utils.conversations.addMessageIntoCharactersConversation(DE.user, {
+        //     metadata: {},
+        //     canOnlyBeSeenByCharacters: null,
+        //     content: [
+        //         {
+        //             type: "dialogue",
+        //             fragments: [
+        //                 {
+        //                     type: "sound",
+        //                     soundInfo: {},
+        //                     text: "surprised",
+        //                 },
+        //                 {
+        //                     type: "sound",
+        //                     soundInfo: {},
+        //                     text: "gasp",
+        //                 },
+        //                 {
+        //                     type: "dialogue",
+        //                     "fragments": [
+        //                         "Booo! I am a ghost :3 Don't listen to ",
+        //                         {
+        //                             foundAs: "single-character",
+        //                             identifiers: ["character-2"],
+        //                             text: "Dema",
+        //                             type: "identifier",
+        //                         }
+        //                     ],
+        //                 },
+        //                 {
+        //                     type: "narration",
+        //                     "fragments": [
+        //                         "Said a random voice from nowhere.",
+        //                     ],
+        //                 },
+        //             ],
+        //         },
+        //     ],
+        //     emotion: "surprised",
+        //     emotionalRange: [
+        //         "surprised",
+        //         "amazed",
+        //         "shocked",
+        //     ],
+        //     isCharacter: true,
+        //     isStoryMasterMessage: false,
+        //     isRejectedMessage: false,
+        //     summariesByCharacterId: {},
+        //     rumors: [],
+        //     characterId: null,
+        //     singleSummary: null,
+        // }, {
+        //     ghost: true,
+        // });
     },
     initialize(DE) {
         /**

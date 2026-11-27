@@ -294,13 +294,14 @@ export async function talk(engine, character, options) {
         const narrativeAction = toConsume && toConsume.narrativeAction ? toConsume.narrativeAction : null;
         const action = toConsume ? toConsume.action : null;
 
-        let canDeliverThroughDialogue = considerMute ?
+        let canDeliverThroughDialogue = !considerMute ?
             (toConsume ? (toConsume.actionObject.actionMustBe === "dialogue" || toConsume.actionObject.actionMustBe === "any" || !toConsume.actionObject.actionMustBe) : true) : false;
 
-        if (canDeliverThroughDialogue && baseVoice) {
-            if (typeof baseVoice.dialogueLikelihood === "number") {
-                canDeliverThroughDialogue = Math.random() <= baseVoice.dialogueLikelihood;
-            }
+        const canDeliverThroughNarration = toConsume ?
+            (toConsume.actionObject.actionMustBe === "narration" || toConsume.actionObject.actionMustBe === "any" || !toConsume.actionObject.actionMustBe) : true;
+
+        if (canDeliverThroughDialogue && baseVoice && typeof baseVoice.dialogueLikelihood === "number") {
+            canDeliverThroughDialogue = Math.random() <= baseVoice.dialogueLikelihood;
         }
 
         // only think again if it not the same action as before, including the "non-action"
@@ -330,7 +331,22 @@ export async function talk(engine, character, options) {
                     think: willThink,
                 }
             } else if (actionsLeftToConsume.length > 0) {
-                generated.push("narration");
+                if (canDeliverThroughDialogue && !canDeliverThroughNarration) {
+                    generated.push("dialogue");
+                } else if (!canDeliverThroughDialogue && canDeliverThroughNarration) {
+                    generated.push("narration");
+                } else {
+                    // if both are possible, choose based on whatever was previously generated, preferring to weave
+                    const previousType = generated[generated.length - 1];
+                    if (previousType === "dialogue") {
+                        generated.push("narration");
+                    } else if (previousType === "narration") {
+                        generated.push("dialogue");
+                    } else {
+                        // otherwise, just randomly choose
+                        generated.push(Math.random() < 0.5 ? "dialogue" : "narration");
+                    }
+                }
                 if (narrativeAction) {
                     generated.push("narration");
                 }
@@ -416,93 +432,82 @@ export async function talk(engine, character, options) {
 
     let nextToGenerate = getNextToGenerate();
     /**
-     * @type {"think" | "generate-type" | "narrate" | "done"}
+     * @type {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>}
      */
-    let phase = "think";
-
-    const reweightedVoice = reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRange, activeStates);
-
-    let fragmentCount = -1;
-    while (nextToGenerate) {
-        if (phase === "done") {
-            nextToGenerate = getNextToGenerate();
-            phase = "think";
-            continue;
-        }
-
-        if (phase === "think" && !nextToGenerate.think) {
-            phase = "generate-type";
-            continue;
-        }
-
-        if (phase === "narrate" && !nextToGenerate.narrativeAction) {
-            phase = "done";
-            continue;
-        }
-
-        fragmentCount++;
-
-        /**
-         * @type {string|null}
-         */
-        let followingAction = null;
-        if (phase === "narrate") {
-            followingAction = (`${nextToGenerate.narrativeAction}`);
-            console.log("Generating next narrative action: " + nextToGenerate.narrativeAction);
-        } else if (phase === "generate-type" && nextToGenerate.action) {
-            followingAction = (`${ourCharacterName} must take the following action next: ${nextToGenerate.action}`);
-            console.log("Generating next " + nextToGenerate.type + (nextToGenerate.action ? ` with action: ${nextToGenerate.action}` : ""));
-        } else if (phase === "think") {
-            if (nextToGenerate.action) {
-                followingAction = (`${ourCharacterName} must think about the following action they will take next: ${nextToGenerate.action}`);
-            } else {
-                followingAction = (`${ourCharacterName} must think about what action they will take next`);
-            }
-        }
-
-        const nextIsNarrationOrThought = phase === "think" || phase === "narrate" ? true : nextToGenerate.type === "narration";
-        const forcedVoiceEffects = nextIsNarrationOrThought ? {
-            forcedMode: null,
-            forcedSounds: [],
-        } : selectForcedVoiceEffects(reweightedVoice);
-
-        // We fetch again, the reason is that we are updating all this as we go
-        const allMessagesForStoryDuringTalkProcess = await getHistoryFragment(engine, character, {
+    const generatedResults = [];
+    if (nextToGenerate) {
+        const history = await getHistoryFragment(engine, character, {
             includeRejectedMessages: false,
             msgLimit: "ALL",
             useExponentialShrinkingSelectiveContextWindowStrategy: true,
             perspective: "character",
         });
+        const session = engine.inferenceAdapter.inferNextStoryFragmentFor(engine.deObject, character, {
+            messages: convertMessagesToSimpleList(history.messages),
+            perspective: characterPerspective,
+            narrativeEffects,
+            primaryEmotion: primaryEmotion || "neutral",
+            emotionalRange,
+            mute: considerMute,
+            additionalInjections: options.microInjections,
+        });
+        const reweightedVoice = reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRange, activeStates);
 
-        const generator = engine.inferenceAdapter.inferNextStoryFragmentFor(
-            engine.deObject,
-            character,
-            {
-                messages: convertMessagesToSimpleList(allMessagesForStoryDuringTalkProcess.messages),
-                perspective: characterPerspective,
-                narrativeEffects,
-                availableModes: baseVoice?.modes.map((mode) => mode.label) || [],
-                availableSounds: baseVoice?.sounds.map((sound) => sound.label) || [],
-                forcedMode: forcedVoiceEffects.forcedMode,
-                forcedSounds: forcedVoiceEffects.forcedSounds,
-                emotionalRange: emotionalRange,
-                followingAction,
-                primaryEmotion: primaryEmotion || "neutral",
-                type: phase === "think" ? "thought" : (phase === "narrate" ? "narration" : nextToGenerate.type),
-                additionalInjections: options.microInjections,
-            },
-        );
+        /** @param {import("../inference/base.js").StoryFragmentStep} step */
+        const generateFragment = async (step) => {
+            const { value: fragment, done } = await session.next(step);
+            if (done || !fragment) throw new Error(`Expected a ${step.type} fragment for ${character.id}.`);
+            generatedResults.push(fragment);
+        };
 
-        // TODO add the actual message to the conversation thingy
+        try {
+            // Prime once. The adapter retains the tool results and each generated fragment.
+            await session.next();
+            while (nextToGenerate) {
+                const { type, action, narrativeAction, think } = nextToGenerate;
+                if (think) {
+                    const followingAction = action
+                        ? `${ourCharacterName} must think about the following action they will take next: ${action}`
+                        : `${ourCharacterName} must think about what action they will take next`;
+                    await generateFragment({ type: "thought", followingAction });
+                }
 
-        if (phase === "think") {
-            phase = "generate-type";
-        } else if (phase === "generate-type") {
-            phase = "narrate";
-        } else if (phase === "narrate") {
-            phase = "done";
+                const followingAction = action ? `${ourCharacterName} must take the following action next: ${action}` : null;
+                if (type === "dialogue") {
+                    await generateFragment({
+                        type,
+                        followingAction,
+                        availableModes: baseVoice?.modes.map(mode => mode.label) || [],
+                        availableSounds: baseVoice?.sounds.map(sound => sound.label) || [],
+                        ...selectForcedVoiceEffects(reweightedVoice),
+                    });
+                } else {
+                    await generateFragment({ type, followingAction });
+                }
+                if (narrativeAction) {
+                    await generateFragment({ type: "narration", followingAction: narrativeAction });
+                }
+                nextToGenerate = getNextToGenerate();
+            }
+        } finally {
+            await session.next(null);
         }
     }
+
+    await engine.deObject.utils.conversations.addMessageIntoCharactersConversation(character.id, {
+        canOnlyBeSeenByCharacters: null,
+        characterId: character.id,
+        content: generatedResults,
+        emotion: primaryEmotion || "neutral",
+        emotionalRange,
+        isCharacter: true,
+        isRejectedMessage: false,
+        isStoryMasterMessage: false,
+        metadata: {},
+        rumors: [],
+        singleSummary: null,
+        summariesByCharacterId: {},
+    });
 
     if (deadEndAction) {
         console.log(`Finalizing dead end action for character ${character.id}`);

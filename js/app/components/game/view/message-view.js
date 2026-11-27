@@ -15,7 +15,8 @@ ${messageButtonStyles}
 :host { display: block; min-height: 0; }
 :host([hidden]), [hidden] { display: none !important; }
 section { padding: 1.5vh 2vh; }
-nav { display: flex; align-items: center; justify-content: space-between; gap: 1vh; margin-top: 1vh; min-height: 4vh; }
+nav { display: flex; align-items: center; justify-content: space-between; gap: 1vh; margin-top: 1vh; height: 6vh; }
+nav button { height: 100%; }
 .next, .loading { margin-left: auto; }
 .loading { display: inline-flex; align-items: center; gap: 1vh; color: var(--muted); font-size: 2vh; }
 .spinner { width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; }
@@ -50,6 +51,7 @@ kbd { opacity: .7; margin-left: 1vh; }
         this.hasPrev = false;
         this.hasNext = false;
         this.waitingForAfter = false;
+        this.turnProcessing = false;
         this.isInputMode = false;
         this.navigating = false;
         this.controlsKey = '';
@@ -68,7 +70,7 @@ kbd { opacity: .7; margin-left: 1vh; }
         this.messageObject.addEventListener('stream-change', () => this.renderControls());
         this.input.addEventListener('message-submit', event => {
             event.stopPropagation();
-            if (this.frozenKey || !this.isInputMode || this.waitingForAfter || this.navigating) return;
+            if (this.frozenKey || !this.isInputMode || this.turnProcessing || this.waitingForAfter || this.navigating) return;
             const text = /** @type {CustomEvent<string>} */ (event).detail;
             playConfirmSound();
             this.frozenKey = this.messageKey;
@@ -105,6 +107,13 @@ kbd { opacity: .7; margin-left: 1vh; }
 
     disconnectedCallback() { this.controller?.abort(); }
 
+    /** @param {boolean} processing */
+    setTurnProcessing(processing) {
+        this.turnProcessing = processing;
+        if (processing) this.isInputMode = false;
+        this.renderControls();
+    }
+
     /** Clear controls and drafts when the engine switches the player character. */
     resetUser() {
         this.messageObject.pause();
@@ -138,8 +147,8 @@ kbd { opacity: .7; margin-left: 1vh; }
             return;
         }
         const messageKey = JSON.stringify([conversation.id, message.id]);
-        // Submission is a latch: even edits to the old message must not reopen its controls.
-        if (this.frozenKey === messageKey && !perspective?.gameOver) { this.renderControls(); return; }
+        // Edits to the submitted turn keep it frozen. A readable successor releases navigation.
+        if (this.frozenKey === messageKey && !hasNext && !perspective?.gameOver) { this.renderControls(); return; }
         const selectionKey = JSON.stringify([perspective?.ownId, messageKey, contentIndex]);
         if (selectionKey !== this.selectionKey) this.isInputMode = false;
         this.frozenKey = '';
@@ -159,7 +168,8 @@ kbd { opacity: .7; margin-left: 1vh; }
     renderControls() {
         const userName = this.currentPerspective?.ownName || this.currentPerspective?.self.nameSimple || 'Player';
         const gameOver = !!this.currentPerspective?.gameOver;
-        const key = JSON.stringify([this.hasCurrent, this.isInputMode, this.frozenKey, this.waitingForAfter,
+        const waitingForTurn = this.turnProcessing && !this.hasNext && !gameOver;
+        const key = JSON.stringify([this.hasCurrent, this.isInputMode, this.frozenKey, this.waitingForAfter, waitingForTurn,
             this.hasPrev, this.hasNext, this.navigating, this.messageObject.streaming, userName, gameOver]);
         if (key === this.controlsKey) return;
         this.controlsKey = key;
@@ -171,10 +181,10 @@ kbd { opacity: .7; margin-left: 1vh; }
             this.dispatchEvent(new CustomEvent('message-visibility-change', { detail: messageVisible }));
         }
         this.input.hidden = !this.isInputMode;
-        this.input.setEnabled(this.hasCurrent && this.isInputMode && !this.frozenKey && !this.waitingForAfter && !this.navigating);
+        this.input.setEnabled(this.hasCurrent && this.isInputMode && !this.turnProcessing && !this.frozenKey && !this.waitingForAfter && !this.navigating);
         this.prev.hidden = !!this.frozenKey || !(this.isInputMode || this.hasPrev);
         this.prev.disabled = this.navigating;
-        this.next.hidden = !!this.frozenKey || this.waitingForAfter || this.navigating;
+        this.next.hidden = !!this.frozenKey || this.navigating || ((this.waitingForAfter || waitingForTurn) && !this.messageObject.streaming);
         this.next.disabled = this.isInputMode ? !this.input.canSubmit : gameOver && !this.hasNext && !this.messageObject.streaming;
         const shortcut = /** @type {HTMLElement} */ (this.next.querySelector('kbd'));
         shortcut.hidden = this.isInputMode;
@@ -182,15 +192,16 @@ kbd { opacity: .7; margin-left: 1vh; }
         const label = this.isInputMode ? 'Ok \u25b6' : this.messageObject.streaming ? 'Reveal text' : this.hasNext || gameOver ? 'Next \u25b6' : `${userName}'s Turn \u25b6`;
         const nextLabel = /** @type {HTMLElement} */ (this.next.querySelector('span'));
         if (nextLabel.textContent !== label) nextLabel.textContent = label;
-        this.loading.hidden = !(this.frozenKey || this.waitingForAfter || this.navigating);
+        this.loading.hidden = !this.next.hidden;
         const status = /** @type {HTMLElement} */ (this.loading.querySelector('.status'));
-        const statusText = this.frozenKey ? 'Waiting...' : this.waitingForAfter ? 'Loading outcome\u2026' : 'Loading message\u2026';
+        const statusText = this.frozenKey ? 'Waiting\u2026' : waitingForTurn ? 'Building messages\u2026' : this.waitingForAfter ? 'Generating perspective\u2026' : 'Loading messages\u2026';
         if (status.textContent !== statusText) status.textContent = statusText;
     }
 
     async advance() {
-        if (!this.hasCurrent || this.frozenKey || this.waitingForAfter || this.navigating || this.isInputMode) return;
+        if (!this.hasCurrent || this.frozenKey || this.navigating || this.isInputMode) return;
         if (this.currentPerspective?.gameOver && !this.messageObject.streaming && !this.hasNext) return;
+        if ((this.waitingForAfter || this.turnProcessing) && !this.hasNext && !this.messageObject.streaming) return;
         playConfirmSound();
         if (this.messageObject.streaming) { this.messageObject.finish(); return; }
         if (!this.hasNext) {

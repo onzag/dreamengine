@@ -198,7 +198,6 @@ export default async function calculatePostureChange(engine, character) {
                     singleSummary: null,
                     emotion: null,
                     emotionalRange: null,
-                    interactingCharacters: [],
                     rumors: [],
                     metadata: {},
                     summariesByCharacterId: {},

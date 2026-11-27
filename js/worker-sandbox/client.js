@@ -26,6 +26,10 @@ export class EngineWorkerClient {
     #nextId = 0;
     /** @type {Set<() => void>} */
     #deObjectUpdatedListeners = new Set();
+    /** @type {Set<(processing: boolean) => void>} */
+    #turnProcessingListeners = new Set();
+    // The game view can mount after the worker has already started a turn.
+    turnProcessing = false;
 
     // ── Event callbacks (set by consumer) ───────────────────────────
     /** @type {(() => void) | null} */
@@ -120,9 +124,16 @@ export class EngineWorkerClient {
                     case "inform":
                         this.onInform?.(msg.data.level, msg.data.message);
                         break;
-                    case "thinkingInform":
-                        this.onThinkingInform?.(msg.data.thinking, msg.data.characterName, msg.data.noMoreCharactersToTalk);
+                    case "thinkingInform": {
+                        const { thinking, characterName, noMoreCharactersToTalk } = msg.data;
+                        const processing = !(thinking === false && characterName === null && noMoreCharactersToTalk === true);
+                        if (processing !== this.turnProcessing) {
+                            this.turnProcessing = processing;
+                            for (const listener of this.#turnProcessingListeners) listener(processing);
+                        }
+                        this.onThinkingInform?.(thinking, characterName, noMoreCharactersToTalk);
                         break;
+                    }
                     case "ScriptTypeGuiderQuestion":
                         this.onScriptTypeGuiderQuestion?.(msg.data);
                         break;
@@ -329,6 +340,12 @@ export class EngineWorkerClient {
     addDEObjectUpdatedListener(listener) {
         this.#deObjectUpdatedListeners.add(listener);
         return () => { this.#deObjectUpdatedListeners.delete(listener); };
+    }
+
+    /** @param {(processing: boolean) => void} listener */
+    addTurnProcessingListener(listener) {
+        this.#turnProcessingListeners.add(listener);
+        return () => { this.#turnProcessingListeners.delete(listener); };
     }
 
     /**

@@ -336,10 +336,18 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
             }
         }, { signal: this.controller.signal });
 
-        this.unsubscribe = window.ENGINE_WORKER_CLIENT.addDEObjectUpdatedListener(() => {
+        const client = window.ENGINE_WORKER_CLIENT;
+        // Keep input locked through the initial read and the final message refresh.
+        messageView.setTurnProcessing(true);
+        const unsubscribeThinking = client.addTurnProcessingListener(processing => {
+            if (processing) messageView.setTurnProcessing(true);
+            else void this.updatePerspective();
+        });
+        const unsubscribeUpdates = client.addDEObjectUpdatedListener(() => {
             console.log('Perspective update queued due to engine notification.');
             void this.updatePerspective();
         });
+        this.unsubscribe = () => { unsubscribeThinking(); unsubscribeUpdates(); };
         void this.updatePerspective();
     }
 
@@ -402,7 +410,14 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
                     if (!this.isConnected || lifecycle !== this.lifecycle) return;
                     if (!this.pendingUserSelection) await this.recalculateMessageView(true, true, true);
                     if (!this.isConnected || lifecycle !== this.lifecycle) return;
-                    if (!this.perspectiveUpdateQueued) await this.renderCurrentPerspective();
+                    if (!this.perspectiveUpdateQueued) {
+                        await this.renderCurrentPerspective();
+                        if (this.isConnected && lifecycle === this.lifecycle && !this.perspectiveUpdateQueued
+                            && !window.ENGINE_WORKER_CLIENT.turnProcessing) {
+                            const messageView = /** @type {import('./view/message-view.js').MessageView} */ (this.root.querySelector('app-game-message-view'));
+                            messageView.setTurnProcessing(false);
+                        }
+                    }
                 } catch (error) {
                     console.error('Failed to update perspective:', error);
                 }

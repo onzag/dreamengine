@@ -145,7 +145,6 @@ export function renderNarrationFragmentsToText(fragments) {
  * @property {string | null} id the id of the message, if this is a conversation message, otherwise null
  * @property {boolean} rejected whether this message was rejected by the story master or not
  * @property {boolean} storyMaster whether this message is from the story master or not
- * @property {string[]} interactingCharacters the interacting characters in this message
  * @property {string} gid a global id, always available, always unique, can be used to identify a message uniquely
  * @property {DEEmotionNames|null} emotion the primary emotion of the message, provided there is a sender
  * @property {DEEmotionNames[]|null} emotionalRange the emotional range of the message
@@ -275,7 +274,6 @@ export async function* getHistory(engine, character, options) {
                 conversationParticipants: currentConversationObject.participants,
                 rejected: false,
                 storyMaster: true,
-                interactingCharacters: currentConversationObject.participants,
                 gid: expectedId,
                 emotion: null,
                 emotionalRange: null,
@@ -318,7 +316,6 @@ export async function* getHistory(engine, character, options) {
                     conversationParticipants: currentConversationObject.participants,
                     rejected: message.isRejectedMessage,
                     storyMaster: message.isStoryMasterMessage,
-                    interactingCharacters: message.interactingCharacters || [],
                     gid: message.id,
                     emotion: message.emotion,
                     emotionalRange: message.emotionalRange,
@@ -386,7 +383,6 @@ export async function* getHistory(engine, character, options) {
                     conversationParticipants: currentConversationObject.participants,
                     rejected: false,
                     storyMaster: true,
-                    interactingCharacters: currentConversationObject.participants,
                     gid: `story-master-${currentConversationId}-interaction-info`,
                     emotion: null,
                     emotionalRange: null,
@@ -612,11 +608,6 @@ export async function getHistoryFragment(engine, character, options) {
                     }
                     if (!conversingCharacters.includes(charId)) {
                         conversingCharacters.push(charId);
-                    }
-                }
-                for (const charId of generator.value.interactingCharacters) {
-                    if (!mentionedCharacters.includes(charId)) {
-                        mentionedCharacters.push(charId);
                     }
                 }
                 for (const contentBit of generator.value.content) {

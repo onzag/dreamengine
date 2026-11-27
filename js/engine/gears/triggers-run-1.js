@@ -291,7 +291,7 @@ export async function runQuestion(engine, character, question, options) {
                 grammar: yesNoGrammarObject.grammar,
                 instructions: "Answer with 'yes' or 'no', think shortly and in one sentence only, do not overthink",
                 newSession: true,
-                thinkingEffort: "low",
+                reasoningEffort: "low",
             });
 
             if (answer.done) {

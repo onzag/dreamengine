@@ -2280,7 +2280,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (bond2Value >= char1Ref.bonds.bond2Graduation.strong) {
                     actuallyFeelsAttractionRegardless = "strong";
                 }
-                if (bond2Value >= char1Ref.bonds.bond2Graduation.deep) {
+                if (bond2Value >= char1Ref.bonds.bond2Graduation.veryStrong) {
                     actuallyFeelsAttractionRegardless = "strong";
                 }
             }
@@ -3141,7 +3141,6 @@ async function makeCharacterConversationStoryMasterMessage(deObject, stateName, 
         ],
         emotion: null,
         emotionalRange: [],
-        interactingCharacters: [character.id],
         isCharacter: false,
         isRejectedMessage: false,
         isStoryMasterMessage: true,

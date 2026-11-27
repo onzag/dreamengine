@@ -217,7 +217,7 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
         nextQuestion: nextQuestion,
         stopAt: ["\n", "."],
         stopAfter: [],
-        thinkingEffort: "none",
+        reasoningEffort: "none",
         grammar: `root ::= "Time Passed: " NUMBER " " UNIT\nNUMBER ::= ([1-9] | [1-9] [0-9] | [1-9] [0-9] [0-9])\nUNIT ::= ("seconds" | "second" | "minutes" | "minute" | "hours" | "hour" | "days" | "day" | "weeks" | "week" | "month" | "months" | "year" | "years")`,
     });
 
@@ -305,7 +305,6 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
                 ],
                 emotion: null,
                 emotionalRange: [],
-                interactingCharacters: [],
                 isCharacter: false,
                 isRejectedMessage: false,
                 isStoryMasterMessage: true,

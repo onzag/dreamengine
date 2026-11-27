@@ -1043,7 +1043,7 @@ export class DEngine {
          * @param {string} charId
          */
         const getInternalStateActionsForChar = async (charId) => {
-            const internalState = (await getInternalDescriptionOfCharacter(this.getDEObject(), charId));
+            const internalState = (await getInternalDescriptionOfCharacter(this.getDEObject(), charId, [], []));
 
             const additionalActions = internalState.actions.map(action => {
                 const result = {
@@ -1412,7 +1412,7 @@ export class DEngine {
         // single character mode...
         const winnerFollowup = cleanedFollowup[winner] || {
             injectedActions: [],
-            internalState: await getInternalDescriptionOfCharacter(this.deObject, winner),
+            internalState: await getInternalDescriptionOfCharacter(this.deObject, winner, [], []),
             microInjections: [],
             microVoices: [],
         };
@@ -1828,7 +1828,6 @@ export class DEngine {
                 singleSummary: null,
                 emotion: null,
                 emotionalRange: null,
-                interactingCharacters: [],
                 rumors: [],
                 metadata: {},
                 summariesByCharacterId: {},
@@ -1857,8 +1856,6 @@ export class DEngine {
                 await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], []);
             }
 
-            this.informThinking(false, null, true);
-
             scene.sceneReady && await scene.sceneReady(scene);
 
             await this.callFunctionInScripts(allScripts, (script) => `Running onSceneReady for script ${script.scriptKey} at the end of scene ${sceneId}`, "onSceneReady", { untilTrue: false }, this.deObject, scene);
@@ -1866,6 +1863,8 @@ export class DEngine {
             if (ownsBackup) {
                 await this.clearBackupDEObject();
             }
+
+            this.informThinking(false, null, true);
 
             // Game on :)
         } catch (error) {

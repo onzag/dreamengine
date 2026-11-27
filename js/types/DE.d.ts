@@ -3612,11 +3612,6 @@ declare interface DEConversationMessage {
      */
     emotionalRange: DEEmotionNames[] | null;
     /**
-     * The characters that are known to be interacting in the message
-     */
-    interactingCharacters: Array<string>;
-
-    /**
      * Arbitrary metadata for the message, this can be used to store any additional information that is not part of the message itself but is useful for the game logic
      * this one is very particularly useful metadata to store information about the state during this message, at start and at the end
      * check the onMessageBeganStreaming and onMessageEndedStreaming events to attach information to the message metadata these are engine
@@ -5316,7 +5311,7 @@ declare interface DEUtils {
         whatCanTheyMakeOfAnotherCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string): DECharacterPerception;
         /** Resolve character visibility using location, sensory resolution and awareness of conversation partners or carriers. */
         canSeeCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf?: DECompleteCharacterReference | string | null): DEVisibility;
-        getInternalDescriptionOfCharacter(char: DECompleteCharacterReference | string, perspectiveCharacters?: DEPerspectiveCharacter[], rememberedCharacters?: DEPerspectiveCharacterMemory[]): Promise<DEInternalDescriptionOfCharacter>;
+        getInternalDescriptionOfCharacter(char: DECompleteCharacterReference | string, perspectiveCharacters: DEPerspectiveCharacter[], rememberedCharacters: DEPerspectiveCharacterMemory[]): Promise<DEInternalDescriptionOfCharacter>;
         getExternalDescriptionOfCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string, onlyBasics?: boolean, hideCurrentPosture?: boolean): Promise<string>;
         getExternalDescriptionOfCharacterLocationSpecifics(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string, hideCurrentPosture?: boolean, noName?: boolean): string;
 

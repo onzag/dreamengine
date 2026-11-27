@@ -14,22 +14,20 @@ const debug = {
     // Inference Adapter.
     // The grammar check on startup that is ran by the inference adapter
     ENABLED_STARTUP_GRAMMAR_CHECK: true,
-    ENABLED_FALSE_TALK_INFERENCE: false,
 };
 
 // Comment out the following lines to disable specific debug features
 // debug.ENABLED_TALK = false;
-// debug.ENABLED_BOND_CHANGE = false;
-// debug.ENABLED_TIME_FORWARD = false;
-// debug.ENABLED_TRIGGERS = false;
-// debug.ENABLED_WANDER = false;
-// debug.ENABLED_STATE_CHANGE = false;
+debug.ENABLED_BOND_CHANGE = false;
+debug.ENABLED_TIME_FORWARD = false;
+debug.ENABLED_TRIGGERS = false;
+debug.ENABLED_WANDER = false;
+debug.ENABLED_STATE_CHANGE = false;
 debug.ENABLED_RULES = false;
-// debug.ENABLED_POSTURE_CHANGE = false;
+debug.ENABLED_POSTURE_CHANGE = false;
 debug.ENABLED_PHYSICAL_CHANGE = false;
 debug.ENABLED_FEASIBILITY_CHECK = false;
 
 // debug.ENABLED_STARTUP_GRAMMAR_CHECK = false;
-debug.ENABLED_FALSE_TALK_INFERENCE = true;
 
 export { debug };
