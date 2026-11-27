@@ -124,8 +124,8 @@ engine.exports = {
             name: "Dema",
             unknownName: "Robot",
             shortDescription: "A human sized anthropomorphic robot with a blue and white color scheme and a reflective visor.",
-            shortDescriptionTopNakedAdd: "showing its sleek robotic body.",
-            shortDescriptionBottomNakedAdd: "revealing its articulated legs.",
+            shortDescriptionTopNakedAdd: "showing his sleek robotic body.",
+            shortDescriptionBottomNakedAdd: "revealing his articulated legs.",
             skepticism: 0.4,
             antagonism: 0.1,
             correctiveness: 0.7,
@@ -223,6 +223,25 @@ engine.exports = {
             blindness: "no",
         }, {
             type: "4d_creepy",
+            bond2AlwaysRelevant: {
+                none: false,
+                moderate: false,
+                slight: false,
+                strong: false,
+                veryStrong: false,
+            },
+            bondAlwaysRelevant: {
+                acquaintance: false,
+                friend: false,
+                antagonistic: false,
+                unfriendly: false,
+                bestFriend: true,
+                closeFriend: true,
+                foe: true,
+                hostile: true,
+                goodFriend: true,
+                unpleasant: false,
+            },
             totalStrangersBondDescription: (info) => {
                 return `${DE.utils.templates.formatCharacterName(info.char, info.char)} feels wary about the other strangers' presence but minds his own business.`;
             },

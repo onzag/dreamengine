@@ -327,6 +327,19 @@ export async function parseNarration(DE, rawMessage, resolvedEmitterAndPerspecti
 }
 
 /**
+ * Compare parsed narration, ignoring the IDs resolved for each tagged label.
+ * @param {DEConversationMessageNarrationFragment[]} left
+ * @param {DEConversationMessageNarrationFragment[]} right
+ */
+export function isEquivalentNarration(left, right) {
+    return left.length === right.length && left.every((fragment, index) => {
+        const other = right[index];
+        if (typeof fragment === "string") return fragment === other;
+        return typeof other !== "string" && fragment.text === other.text;
+    });
+}
+
+/**
  * Parses a narration (or reprocesses an existing parsed narration) in the perspective of the emitter
  * 
  * @param {DEObject} DE

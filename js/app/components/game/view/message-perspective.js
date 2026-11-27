@@ -10,19 +10,18 @@ export function selectMessagePerspective(message, userId, index) {
     return { id: (isAfter ? info.after : info?.before) || '', isAfter };
 }
 
-/** Entering the player's turn requires the terminal message's actual after snapshot.
+/** Entering the player's turn requires the terminal message's after snapshot ID.
  * @param {DEConversationMessage | null} message
  * @param {string} userId
  * @param {number} index
- * @param {string} loadedId
  * @param {boolean} [hasNextMessage]
  */
-export function isWaitingForAfter(message, userId, index, loadedId, hasNextMessage = false) {
+export function isWaitingForAfter(message, userId, index, hasNextMessage = false) {
     if (hasNextMessage) return false;
     const contents = message?.perspectiveMessageByCharacterId?.[userId] || [];
     if (!contents.length || index !== contents.length - 1) return false;
     const after = message?.perspectiveByCharacterId?.[userId]?.after;
-    return !after || loadedId !== after;
+    return !after;
 }
 
 /** Only actual changes with descriptions become notifications (older saves may lack changes).

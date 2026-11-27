@@ -94,36 +94,6 @@ function numericId(value, prefix) {
     return Number.isSafeInteger(id) ? id : null;
 }
 
-/** @param {DEPerspective} perspective */
-function perspectiveMembership(perspective) {
-    const items = new Set();
-    const characters = new Set([perspective.ownId]);
-    /** @param {DEItemInPerspective[]} entries */
-    function visitItems(entries) {
-        for (const item of entries) {
-            for (const { id } of item.ids) {
-                items.add(id);
-            }
-            visitItems(item.containing);
-            visitItems(item.ontop);
-        }
-    }
-    /** @param {DEPerspectiveCharacter} character */
-    function visitCharacter(character) {
-        characters.add(character.characterId);
-        visitItems(character.carryingItems);
-        visitItems(character.wearingItems);
-    }
-    visitCharacter(perspective.self);
-    for (const slot of perspective.ownLocation.slots) {
-        visitItems(slot.items);
-    }
-    for (const character of perspective.perspectiveCharacters) {
-        if (character.perceptionForm === "visible") visitCharacter(character);
-    }
-    return { items, characters };
-}
-
 export class SQLiteBridge extends BaseDataManager {
     // Share one queue so conversation and perspective transactions cannot overlap.
     #operations = Promise.resolve();
@@ -655,7 +625,7 @@ export class SQLiteBridge extends BaseDataManager {
     }
 
     /**
-     * Add queryable snapshot fields and indexed membership tables to old and new databases.
+     * Add queryable snapshot fields to old and new databases.
      * The original wall-clock snapshot time is unknown for legacy rows and stays NULL.
      * @param {string} databaseId
      */
@@ -685,28 +655,9 @@ export class SQLiteBridge extends BaseDataManager {
             ON engine_perspectives (ownId, perspectiveTime DESC, id DESC)
         `);
         await this.databaseController.runQuery(databaseId, "DROP TABLE IF EXISTS engine_perspective_open_containers");
-        for (const [table, column] of [
-            ["engine_perspective_items", "item_id"],
-            ["engine_perspective_characters", "character_id"],
-        ]) {
-            const membershipColumns = await this.databaseController.runQuery(databaseId, `PRAGMA table_info(${table})`);
-            if (membershipColumns.length !== 2) {
-                await this.databaseController.runQuery(databaseId, `DROP TABLE IF EXISTS ${table}`);
-                backfill = true;
-            }
-            await this.databaseController.runQuery(databaseId, `
-                CREATE TABLE IF NOT EXISTS ${table} (
-                    perspective_id INTEGER NOT NULL REFERENCES engine_perspectives(id) ON DELETE CASCADE,
-                    ${column} TEXT NOT NULL,
-                    PRIMARY KEY (perspective_id, ${column})
-                )
-            `);
-            await this.databaseController.runQuery(databaseId,
-                `CREATE INDEX IF NOT EXISTS ${table}_lookup ON ${table} (${column}, perspective_id)`);
-        }
+        await this.databaseController.runQuery(databaseId, "DROP TABLE IF EXISTS engine_perspective_items");
+        await this.databaseController.runQuery(databaseId, "DROP TABLE IF EXISTS engine_perspective_characters");
         if (backfill) {
-            await this.databaseController.runQuery(databaseId, "DELETE FROM engine_perspective_items");
-            await this.databaseController.runQuery(databaseId, "DELETE FROM engine_perspective_characters");
             const rows = await this.databaseController.runQuery(databaseId, "SELECT id, document FROM engine_perspectives ORDER BY id");
             for (const row of rows) {
                 const perspective = JSON.parse(row.document);
@@ -715,50 +666,20 @@ export class SQLiteBridge extends BaseDataManager {
                         timeOfPerspective = ?, perspectiveTime = ? WHERE id = ?
                 `, [perspective.ownId, perspective.ownLocationId, perspective.ownLocationSlotId,
                     JSON.stringify(perspective.timeOfPerspective), perspective.timeOfPerspective.time, row.id]);
-                await this.indexPerspectiveMembership(databaseId, row.id, perspectiveMembership(perspective));
             }
         }
     }
 
     /**
-     * @param {string} databaseId
-     * @param {number} perspectiveId
-     * @param {ReturnType<typeof perspectiveMembership>} membership
-     */
-    async indexPerspectiveMembership(databaseId, perspectiveId, membership) {
-        for (const [table, column, entries] of [
-            ["engine_perspective_items", "item_id", membership.items],
-            ["engine_perspective_characters", "character_id", membership.characters],
-        ]) {
-            const entityIds = JSON.stringify([...entries]);
-            // Keep one sighting per observer and entity, using the snapshot's ownId.
-            await this.databaseController.runQuery(databaseId, `
-                UPDATE ${table} SET perspective_id = ?
-                WHERE ${column} IN (SELECT value FROM json_each(?))
-                    AND perspective_id IN (
-                        SELECT id FROM engine_perspectives WHERE ownId = (
-                            SELECT ownId FROM engine_perspectives WHERE id = ?
-                        )
-                    )
-            `, [perspectiveId, entityIds, perspectiveId]);
-            await this.databaseController.runQuery(databaseId, `
-                INSERT INTO ${table} (perspective_id, ${column})
-                SELECT ?, value FROM json_each(?) WHERE true
-                ON CONFLICT (perspective_id, ${column}) DO NOTHING
-            `, [perspectiveId, entityIds]);
-        }
-    }
-
-    /**
-     * Store a snapshot with queryable location, times, and deduplicated entity IDs.
+     * Store a snapshot with queryable location and times.
      * snapshotTime is real-world Unix milliseconds at capture; perspectiveTime is story Unix milliseconds.
      * @param {DEPerspective} perspective
+     * @param {boolean} deleteAllPrevious Remove earlier snapshots for this observer.
      * @returns {Promise<string>}
      */
-    async storePerspective(perspective) {
+    async storePerspective(perspective, deleteAllPrevious) {
         const snapshotTime = Date.now();
         const document = JSON.stringify(perspective);
-        const membership = perspectiveMembership(perspective);
         const values = [document, perspective.ownId, perspective.ownLocationId, perspective.ownLocationSlotId,
             snapshotTime, JSON.stringify(perspective.timeOfPerspective), perspective.timeOfPerspective.time];
         return this.withTransactionalWrite(async (id) => {
@@ -767,47 +688,13 @@ export class SQLiteBridge extends BaseDataManager {
                     (document, ownId, locationId, locationSlotId, snapshotTime, timeOfPerspective, perspectiveTime)
                 VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
             `, values);
-            await this.indexPerspectiveMembership(id, rows[0].id, membership);
-            return "P" + rows[0].id;
-        });
-    }
-
-    /**
-     * @param {string} charId
-     * @param {string} otherCharId
-     * @returns {Promise<DEPerspective | null>}
-     */
-    async getLatestPerspectiveWithCharacter(charId, otherCharId) {
-        return this.findLatestPerspective(charId, otherCharId, "character");
-    }
-
-    /**
-     * @param {string} charId
-     * @param {string} itemId
-     * @returns {Promise<DEPerspective | null>}
-     */
-    async getLatestPerspectiveWithItem(charId, itemId) {
-        return this.findLatestPerspective(charId, itemId, "item");
-    }
-
-    /**
-     * @param {string} charId
-     * @param {string} entityId
-     * @param {"character" | "item"} kind
-     * @returns {Promise<DEPerspective | null>}
-     */
-    async findLatestPerspective(charId, entityId, kind) {
-        const [table, column] = {
-            character: ["engine_perspective_characters", "character_id"],
-            item: ["engine_perspective_items", "item_id"],
-        }[kind];
-        return this.withTransactionalRead(["latestPerspective", charId, entityId, kind], async (id) => {
-            const rows = await this.databaseController.runQuery(id, `
-                SELECT perspective.document FROM engine_perspectives AS perspective
-                JOIN ${table} AS seen ON seen.perspective_id = perspective.id
-                WHERE perspective.ownId = ? AND seen.${column} = ? LIMIT 1
-            `, [charId, entityId]);
-            return rows.length ? JSON.parse(rows[0].document) : null;
+            const perspectiveId = rows[0].id;
+            if (deleteAllPrevious) {
+                await this.databaseController.runQuery(id,
+                    "DELETE FROM engine_perspectives WHERE ownId = ? AND id < ?",
+                    [perspective.ownId, perspectiveId]);
+            }
+            return "P" + perspectiveId;
         });
     }
 

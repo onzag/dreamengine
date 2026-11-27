@@ -52,13 +52,30 @@ const createWindow = () => {
     // Also handle at session level for WebSocket connections from Workers
     win.webContents.session.setCertificateVerifyProc((request, callback) => {
         if (config.allowSelfSigned) {
-            const inferenceHost = config.host || '';
+            /**
+             * @type {string[]}
+             */
+            const inferenceHosts = (config.host || '').split(',').map(
+                /**
+                 * 
+                 * @param {string} h 
+                 * @returns {string}
+                 */
+                (h) => h.trim()).filter(
+                    /**
+                 * 
+                 * @param {string} h 
+                 * @returns {boolean}
+                 */
+                    (h) => h.length > 0);
             try {
-                const hostUrl = new URL(inferenceHost);
-                const embeddingHostUrl = new URL(config.embeddingHost || '');
-                if (request.hostname === hostUrl.hostname || request.hostname === embeddingHostUrl.hostname) {
-                    callback(0); // trust self-signed cert for inference server
-                    return;
+                for (const inferenceHost of inferenceHosts) {
+                    const hostUrl = new URL(inferenceHost);
+                    const embeddingHostUrl = new URL(config.embeddingHost || '');
+                    if (request.hostname === hostUrl.hostname || request.hostname === embeddingHostUrl.hostname) {
+                        callback(0); // trust self-signed cert for inference server
+                        return;
+                    }
                 }
             } catch {
                 // invalid or empty host config, fall through to default
@@ -678,7 +695,7 @@ ipcMain.handle('listNarrators', async (event, language) => {
         });
     }
 
-    
+
     if (fs.existsSync(narratorsDir)) {
         // read all files, show only the .wav, .mp3, .ogg, .flac files without extension
         const files = fs.readdirSync(narratorsDir);

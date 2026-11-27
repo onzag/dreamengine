@@ -3,11 +3,12 @@ import { generateIntSeedFromString, weightedRandomByLikelihood } from "../util/r
 import { getCharacterVolume, getCharacterWeight } from "./util/weight-and-volume.js";
 import { emotions } from "./util/emotions.js";
 import { DEngine } from "./index.js";
-import { getNameIdentificationForOneCharacterTowardsAnother, getNameIdentificationForOneCharacterTowardsAnotherOnlyName } from "./util/messages.js";
+import { getNameIdentificationForOneCharacterTowardsAnotherOnlyName } from "./util/messages.js";
 import { itemsEqualIgnoringId, utilItemCount } from "./util/items.js";
 import { getSizeVisibility, getPerceivedItemLabel } from "./util/visibility.js";
 import { findBestIdentifier } from "./util/identifiers.js";
-import { parseNarration, parseDialogue, putNarrationInPerspective, putDialogueInPerspective } from "./util/narration-and-dialogue.js";
+import { isEquivalentNarration, parseNarration, parseDialogue, putNarrationInPerspective, putDialogueInPerspective } from "./util/narration-and-dialogue.js";
+import { isPerspectiveMemoryRetained } from "./util/perspective-memory.js";
 import { getPerspective } from "./util/perspective.js";
 
 // NOTE: DE.characters, DE.bonds, DE.stateFor are all keyed by character id (character.id), not character name.
@@ -46,7 +47,11 @@ function formatOrHelper(list) {
  */
 function resolveCharacter(DE, c) {
     if (!c) return undefined;
-    return typeof c === "string" ? DE.characters[c] : c;
+    const toReturn = typeof c === "string" ? DE.characters[c] : c;
+    if (!toReturn && typeof c === "string") {
+        console.error(`Character ${c} not found when resolving character reference`);
+    }
+    return toReturn;
 }
 
 /**
@@ -295,6 +300,17 @@ let ACCUMULATED_SIDE_EFFECTS_READY_FUNCTIONS = [];
 const CACHED_PERSPECTIVE = new Map();
 
 /**
+ * @param {DEObject} DE
+ * @param {DEPerspective} perspective
+ */
+function storeCharacterPerspective(DE, perspective) {
+    const keepPartyHistory = DE.userMode === "disembodied" || DE.userMode === "debug";
+    const deleteAllPrevious = perspective.ownId !== DE.user &&
+        !(keepPartyHistory && DE.party.includes(perspective.ownId));
+    return DE.database.storePerspective(perspective, deleteAllPrevious);
+}
+
+/**
  * 
  * @param {DEObject} DE
  * @param {DECompleteCharacterReference} character
@@ -308,7 +324,7 @@ async function cachedGetPerspective(DE, character, destroyedItemsIds, relatedCon
         return [CACHED_PERSPECTIVE.get(character.id).perspective, CACHED_PERSPECTIVE.get(character.id).perspectiveId];
     }
     const perspective = await getPerspective(DE, character, destroyedItemsIds, relatedConversationMessage);
-    const beforePerspective = await DE.database.storePerspective(perspective);
+    const beforePerspective = await storeCharacterPerspective(DE, perspective);
     CACHED_PERSPECTIVE.set(character.id, { perspective, perspectiveId: beforePerspective });
     return [perspective, beforePerspective];
 }
@@ -347,9 +363,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
             return findBestIdentifier(DE, id, name, characterEmitterId);
         },
         characterIdGenerator(charName) {
-            const normalizedCharName = charName ? charName.toLowerCase().replace(/\s+/g, "-") : "character";
-            DE.counters.characterId[normalizedCharName] = (DE.counters.characterId[normalizedCharName] || 0) + 1;
-            return "character-" + normalizedCharName + "-" + DE.counters.characterId[normalizedCharName];
+            DE.counters.characters = (DE.counters.characters || 0) + 1;
+            return "character-" + DE.counters.characters;
         },
         itemIdGenerator(itemName) {
             const normalizedItemName = itemName ? itemName.toLowerCase().replace(/\s+/g, "-") : "item";
@@ -1513,7 +1528,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         beforePerspectivePerCharacterId[participantId],
                     );
 
-                    const afterPerspective = await DE.database.storePerspective(perspective);
+                    const afterPerspective = await storeCharacterPerspective(DE, perspective);
 
                     addedMessage.perspectiveByCharacterId[participantId].after = afterPerspective;
                 }
@@ -1862,9 +1877,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 noName,
             );
         },
-        getInternalDescriptionOfCharacter(char) {
+        getInternalDescriptionOfCharacter(char, perspectiveCharacters, rememberedCharacters) {
             const target = requireCharacter(DE, char);
-            return getInternalDescriptionOfCharacter(DE, target.id);
+            return getInternalDescriptionOfCharacter(DE, target.id, perspectiveCharacters, rememberedCharacters);
         },
         isWithinAttractionGroupFor(opt, char1, char2) {
             const char1Ref = resolveCharacter(DE, char1);
@@ -2176,32 +2191,25 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
             return DE.stateFor[charRef.id].posture;
         },
-        async lastSaw(povChar, char) {
+        async lastRemembersSeeing(povChar, char) {
             const povRef = resolveCharacter(DE, povChar);
             const charRef = resolveCharacter(DE, char);
             if (!povRef || !charRef) {
-                console.warn(`Character reference for ${!povRef ? povChar : char} not found when checking last saw`);
+                console.warn(`Character reference for ${!povRef ? povChar : char} not found when checking a remembered sighting`);
                 return "";
             }
 
-            const isCharDeadEnded = DE.stateFor[charRef.id].deadEnded && !DE.stateFor[charRef.id].dead;
-            // If char is currently at povChar's location, povChar knows where char is
-            if (!isCharDeadEnded && DE.stateFor[charRef.id].location === DE.stateFor[povRef.id].location) {
-                return DE.stateFor[charRef.id].location;
-            }
+            const perspective = await DE.database.getLastPerspectiveOfCharacter(povRef.id);
+            if (!perspective) return "";
+            if (perspective.ownId === charRef.id || perspective.perspectiveCharacters.some(
+                character => character.characterId === charRef.id && character.perceptionForm !== "invisible"
+            )) return perspective.ownLocationId;
 
-            const perspective = await DE.database.getLatestPerspectiveWithCharacter(povRef.id, charRef.id);
-            return perspective?.ownLocationId ?? "";
+            const memory = perspective.rememberedCharacters?.find(character => character.characterId === charRef.id);
+            return memory && isPerspectiveMemoryRetained(memory.memory, DE.currentTime.time) ? memory.lastSeenLocationId : "";
         },
         async hasNoIdeaWhereIs(povChar, char) {
-            const povRef = resolveCharacter(DE, povChar);
-            const charRef = resolveCharacter(DE, char);
-            if (!povRef || !charRef) {
-                console.warn(`Character reference for ${!povRef ? povChar : char} not found when checking has no idea where is`);
-                return false;
-            }
-
-            return !(await DE.utils.characterInfo.lastSaw(povRef, charRef));
+            return !(await DE.utils.characterInfo.lastRemembersSeeing(povChar, char));
         },
     },
 
@@ -2241,7 +2249,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
 
             const char1Name = DE.utils.templates.formatCharacterName(char1Ref, char1Ref);
-            const char2Name = DE.utils.templates.formatCharacterName(char2Ref, char1Name, {
+            const char2Name = DE.utils.templates.formatCharacterName(char2Ref, char1Ref, {
                 type: "definite",
             });
 
@@ -2270,6 +2278,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     actuallyFeelsAttractionRegardless = "moderate";
                 }
                 if (bond2Value >= char1Ref.bonds.bond2Graduation.strong) {
+                    actuallyFeelsAttractionRegardless = "strong";
+                }
+                if (bond2Value >= char1Ref.bonds.bond2Graduation.deep) {
                     actuallyFeelsAttractionRegardless = "strong";
                 }
             }
@@ -2926,6 +2937,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
     },
 
     narrationAndDialogue: {
+        isEquivalentNarration,
         parseNarration: async (message, emitterAndPerspectiveCharacter) => {
             const resolved = resolveCharacter(DE, emitterAndPerspectiveCharacter ?? null) || null;
             return parseNarration(DE, message, resolved);

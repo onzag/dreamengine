@@ -112,8 +112,6 @@ export class BaseInferenceAdapter {
      *   primaryEmotion: DEEmotionNames,
      *   emotionalRange: Array<DEEmotionNames>,
      *   type: "narration" | "dialogue" | "thought",
-     *   internalDescription: DEInternalDescriptionOfCharacter,
-     *   externalDescription: string,
      *   availableModes: Array<string>,
      *   availableSounds: Array<string>,
      *   forcedMode: string|null,

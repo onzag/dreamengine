@@ -95,6 +95,9 @@
  * @property {FSSLoveDefinitionNoFamily} strangerGood_5_100
  * 
  * @property {DEStringTemplateCharAndOthers} totalStrangersBondDescription
+ * 
+ * @property {DECharacterBondRelevancy} bondAlwaysRelevant
+ * @property {DECharacterBondSecondaryRelevancy} bond2AlwaysRelevant
  */
 
 /**
@@ -125,6 +128,9 @@
  * @property {FSSCreepyLoveDefinitionNoFamily} strangerGood_5_100
  * 
  * @property {DEStringTemplateCharAndOthers} totalStrangersBondDescription
+ * 
+ * @property {DECharacterBondRelevancy} bondAlwaysRelevant
+ * @property {DECharacterBondSecondaryRelevancy} bond2AlwaysRelevant
  */
 
 
@@ -301,6 +307,7 @@ function setup(DE, character, options) {
             slight: 10,
             moderate: 20,
             strong: 35,
+            veryStrong: 50,
         },
         bondGraduation: {
             foe: -100,
@@ -314,6 +321,8 @@ function setup(DE, character, options) {
             closeFriend: 35,
             bestFriend: 50,
         },
+        bond2AlwaysRelevant: options.bond2AlwaysRelevant,
+        bondAlwaysRelevant: options.bondAlwaysRelevant,
         totalStrangersBondDescription: options.totalStrangersBondDescription,
         neutralInteractionBondChange: valueOrDefault(options.neutralInteractionBondChange, 0.5), // number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there
     };

@@ -355,6 +355,9 @@ export function convertCharacterToMemory(character, perspective) {
         ...characterLifetimeHistory(character, perspective.timeOfPerspective),
         memory: character.memory,
         characterId: character.characterId,
+        bond: character.bond,
+        bond2: character.bond2,
+        relationship: character.relationship,
         characterNameComplex: character.nameComplex,
         characterNameSimple: character.nameSimple,
         characterNameDefinite: character.nameDefinite,
@@ -412,8 +415,11 @@ export function passPerspectiveThroughMemory(DE, perspective, previousPerspectiv
     if (!previousPerspective) return perspective;
 
     // first we will find characters that are gone between the previous perspective and the current perspective
+    const visibleIds = new Set(perspective.perspectiveCharacters
+        .filter(character => character.perceptionForm !== 'invisible')
+        .map(character => character.characterId));
     const charactersThatAreGone = previousPerspective.perspectiveCharacters
-        .filter(c => !perspective.perspectiveCharacters.some(pc => pc.characterId === c.characterId));
+        .filter(character => !visibleIds.has(character.characterId));
 
     for (const character of charactersThatAreGone) {
         const characterMemory = convertCharacterToMemory(character, previousPerspective);
@@ -421,7 +427,7 @@ export function passPerspectiveThroughMemory(DE, perspective, previousPerspectiv
     }
 
     for (const oldCharacterMemory of previousPerspective.rememberedCharacters) {
-        const isPresentInCurrentPerspective = perspective.perspectiveCharacters.some(c => c.characterId === oldCharacterMemory.characterId);
+        const isPresentInCurrentPerspective = visibleIds.has(oldCharacterMemory.characterId);
         const isAlreadyInRemembered = perspective.rememberedCharacters.some(c => c.characterId === oldCharacterMemory.characterId);
         if (!isPresentInCurrentPerspective && !isAlreadyInRemembered) {
             perspective.rememberedCharacters.push({

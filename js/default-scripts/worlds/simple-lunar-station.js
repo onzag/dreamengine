@@ -44,7 +44,7 @@ engine.exports = {
                                 "Booo! I am a ghost :3 Don't listen to ",
                                 {
                                     foundAs: "single-character",
-                                    identifiers: ["character-dema-1"],
+                                    identifiers: ["character-2"],
                                     text: "Dema",
                                     type: "identifier",
                                 }
@@ -602,7 +602,7 @@ engine.exports = {
         }, () => [
             {
                 name: "Common Area",
-                description: "The common area of the lunar station, featuring a few chairs, a table, and a small kitchenette. The walls are lined with control panels and monitors displaying various data about the station's systems",
+                description: "The common area of the lunar station. The walls are lined with control panels and monitors displaying various data about the station's systems",
                 items: [
                     ...lockerFactory(2),
                     ...chairFactory(4),
@@ -617,7 +617,7 @@ engine.exports = {
             },
             {
                 name: "Cooking Area",
-                description: "A small kitchenette area with a compact stove, a sink, and storage cabinets. There are a few packaged food items and utensils stored here for the crew to use",
+                description: "A small kitchenette area for eating and preparing meals.",
                 items: [
                     ...chairFactory(4),
                     ...stoveFactory(1),

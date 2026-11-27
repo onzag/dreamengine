@@ -351,16 +351,14 @@ class OverlayInput extends HTMLElement {
 
         const textarea = this.root.querySelector('textarea');
         if (textarea) {
-            // Measure placeholder height
-            textarea.value = textarea.placeholder;
-            textarea.style.height = 'auto';
-            const placeholderHeight = textarea.scrollHeight;
-            textarea.style.minHeight = placeholderHeight + 'px';
-            textarea.value = '';  // Clear it
+            const resizeTextarea = () => {
+                textarea.style.height = 'auto';
+                textarea.style.height = textarea.scrollHeight + 'px';
+            };
+            resizeTextarea();
 
             textarea.addEventListener('input', function () {
-                this.style.height = 'auto';
-                this.style.height = this.scrollHeight + 'px';
+                resizeTextarea();
                 this.dispatchEvent(new Event('input-detected', { bubbles: true }));
             });
         }
@@ -586,6 +584,10 @@ class OverlayInput extends HTMLElement {
             background-color: rgba(0, 0, 0, 0.9);
             color: white;
             resize: none;
+        }
+        .overlay-input textarea {
+            font-family: inherit;
+            overflow-y: hidden;
         }
         .error-message {
             font-size: 2vh;

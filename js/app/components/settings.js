@@ -706,7 +706,7 @@ class Settings extends HTMLElement {
      * @returns {string}
      */
     renderAdapterSetting(dataLocation, setting) {
-        if (!setting || (setting.type !== "string" && setting.type !== "boolean" && setting.type !== "number" && setting.type !== "select")) {
+        if (!setting || (setting.type !== "string" && setting.type !== "text" && setting.type !== "boolean" && setting.type !== "number" && setting.type !== "select")) {
             console.warn(`Unsupported adapter setting type for ${dataLocation}.`);
             return '';
         }
@@ -759,10 +759,11 @@ class Settings extends HTMLElement {
             ></app-overlay-input>`;
         }
 
+        const multiline = setting.type === "text" ? ' multiline="true"' : '';
         return `<app-overlay-input
             label="${setting.label}"
             title="${setting.description}"
-            input-data-location="${dataLocation}"${placeholder}${defaultValue}
+            input-data-location="${dataLocation}"${placeholder}${defaultValue}${multiline}
         ></app-overlay-input>`;
     }
 

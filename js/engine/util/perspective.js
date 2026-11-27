@@ -2,11 +2,10 @@ import { findItemInPerspective, isPerspectiveMemoryRetained, findCharacterInPers
 import {
     getListOfCarriedCharactersByCharacter,
     getExternalDescriptionOfCharacter,
-    getBondDeclarationFromBondDescription,
     getFamilyBondRelation,
-    getRelationship,
     getExternalDescriptionOfCharacterPostureOnly,
     getPerceivedGenderOfCharacterFromPerspective,
+    getInternalDescriptionOfCharacter,
 } from './character-info.js';
 import { utilItemCount } from './items.js';
 import {
@@ -15,6 +14,7 @@ import {
 } from './messages.js';
 import { getPerceivedItemLabel } from './visibility.js';
 import { millisecondsToDuration } from './time.js';
+import { buildPerspectiveRelationship } from './perspective-relationship.js';
 
 /**
  * Count explicit identifier mentions in message content, including nested dialogue.
@@ -72,10 +72,13 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
     const slotId = ownState.locationSlot;
     const slot = location.slots[slotId] || null;
 
-    const self = await buildPerspectiveCharacter(DE, ownId, ownId, 'visible', previousPerspective, relatedConversationMessage);
+    const self = await buildPerspectiveCharacter(DE, ownId, ownId, 'visible', false, previousPerspective, relatedConversationMessage);
     const ownLocation = await buildPerspectiveLocation(DE, locationId, ownId, previousPerspective, relatedConversationMessage);
 
     const allConversationsAtLocation = await DE.utils.conversations.getAllConversationsAtLocation(locationId);
+    const ownConversationParticipants = new Set(allConversationsAtLocation.conversations
+        .filter(conversation => conversation.participants.includes(ownId))
+        .flatMap(conversation => conversation.participants));
 
     const locationPerception = DE.utils.world.whatCanTheyMakeOfALocation(locationId, ownId);
 
@@ -119,7 +122,9 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
 
         const canSeeThem = DE.utils.characterInfo.canSeeCharacter(charId, ownId);
 
-        const character = await buildPerspectiveCharacter(DE, charId, ownId, canSeeThem, previousPerspective, relatedConversationMessage);
+        const character = await buildPerspectiveCharacter(
+            DE, charId, ownId, canSeeThem, ownConversationParticipants.has(charId), previousPerspective, relatedConversationMessage,
+        );
         perspectiveCharactersList.push(character);
 
         const isSoloChar = allConversationsAtLocation.leftoverCharacters.includes(charId);
@@ -197,6 +202,10 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
         }
     }
 
+    const ownExternalDescriptionBase = (await getExternalDescriptionOfCharacter(DE, ownId, ownId, false, false));
+    const ownExternalDescription = ownExternalDescriptionBase.description;
+    const ownExternalDescriptionForUser = ownExternalDescriptionBase.descriptionForUser;
+
     /**
      * @type {DEPerspective}
      */
@@ -224,7 +233,40 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
             justStartedSpeakingWith: [], itemsMoved: [], itemsDroppedByCharacters: [],
             itemsPickedUpByCharacters: [], charactersArrived: [], charactersLeft: [], charactersMoved: [],
         },
+        internalDescription: {
+            activeStates: [],
+            dislikes: [],
+            likes: [],
+            general: "",
+            relevantRelationshipsSummary: [],
+            stateDominance: 0,
+        },
+        externalDescription: ownExternalDescription,
+        externalDescriptionForUser: ownExternalDescriptionForUser,
     }, previousPerspective, DE.currentTime.time, destroyedItemsIds);
+
+    const internalDescription = /** @type {Omit<DEInternalDescriptionOfCharacter, "actions">} */ (await getInternalDescriptionOfCharacter(DE, ownId, activePerspective.perspectiveCharacters, activePerspective.rememberedCharacters));
+    // @ts-ignore
+    delete internalDescription.actions; // we don't want to include actions in the perspective
+    activePerspective.internalDescription = internalDescription;
+
+    // Use the away template on departure. Older saved memories also need their relationship populated.
+    const previouslySeen = new Set(previousPerspective?.perspectiveCharacters
+        .filter(character => character.perceptionForm !== 'invisible')
+        .map(character => character.characterId));
+    for (const memory of activePerspective.rememberedCharacters) {
+        if (memory.relationship && !previouslySeen.has(memory.characterId)) continue;
+        const target = DE.characters[memory.characterId];
+        if (!target) continue;
+        const bonds = DE.bonds[ownId];
+        const bond = bonds?.active.find(entry => entry.towards === target.id)
+            ?? bonds?.ex.find(entry => entry.towards === target.id) ?? null;
+        memory.bond = bond?.bond ?? 0;
+        memory.bond2 = bond?.bond2 ?? 0;
+        memory.relationship = await buildPerspectiveRelationship(DE, ownChar, target, bond, {
+            isConversing: false, isPerceivedNearby: false, isDead: false,
+        });
+    }
 
     activePerspective.changes = await getPerspectiveChanges(DE, activePerspective, previousPerspective);
     return activePerspective;
@@ -558,6 +600,7 @@ function unclearReason(perception, observerName, kind) {
  * @param {string} targetId
  * @param {string} observerId
  * @param {DEVisibility} perceptionForm
+ * @param {boolean} isConversing
  * @param {DEPerspective | null} previousPerspective
  * @param {Omit<DEConversationMessage, "id">} [relatedConversationMessage]
  * @returns {Promise<DEPerspectiveCharacter>}
@@ -567,6 +610,7 @@ async function buildPerspectiveCharacter(
     targetId,
     observerId,
     perceptionForm,
+    isConversing,
     previousPerspective,
     relatedConversationMessage,
 ) {
@@ -612,7 +656,6 @@ async function buildPerspectiveCharacter(
     }
 
     const familyRelation = isSelf ? null : getFamilyBondRelation(observer, target);
-    const bondDescription = isSelf ? '' : await buildBondDescription(DE, observer, target);
 
     const characterExternalDescription = await getExternalDescriptionOfCharacter(DE, targetId, observerId, false, false);
     const characterPlaceAndPostureDescription = getExternalDescriptionOfCharacterPostureOnly(DE, targetId, observerId);
@@ -940,7 +983,6 @@ async function buildPerspectiveCharacter(
         perceivedSex: perception.canTellGender ? (genderStuffs?.sex || "unknown") : 'unknown',
         pronouns: perception.canTellGender ? (genderStuffs?.pronouns || "unknown") : 'unknown',
         familyRelation,
-        bondDescription,
         canTellHeight: perception.canTellHeight,
         canTellWeight: perception.canTellWeight,
         heightCm: perception.canTellHeight ? target.heightCm : 0,
@@ -961,89 +1003,12 @@ async function buildPerspectiveCharacter(
         carryingOtherCharacters: canTellOtherCarriedCharacters ? carriedCharacters : [],
         missingCarryingOtherCharacters: canTellOtherCarriedCharacters ? [...carriedCharacters, ...missingCarriedCharacters] : [],
         states: states,
+        relationship: await buildPerspectiveRelationship(DE, observer, target, bond, {
+            isConversing: isConversing && !targetState.dead,
+            isPerceivedNearby: perceptionForm !== 'invisible',
+            isDead: targetState.dead,
+        }),
     };
-}
-
-/**
- * Reconstructs the relationship text the observer holds about the target, reusing the same bond
- * declarations that feed the character system prompts. Returns an empty string when no bond applies.
- * @param {DEObject} DE
- * @param {DECompleteCharacterReference} observer
- * @param {DECompleteCharacterReference} target
- * @returns {Promise<string>}
- */
-async function buildBondDescription(DE, observer, target) {
-    try {
-        let bond = DE.bonds[observer.id]?.active.find(b => b.towards === target.id)
-            || DE.bonds[observer.id]?.ex.find(b => b.towards === target.id)
-            || null;
-
-        const useWas = bond?.believesDead;
-        const verbToUse = useWas ? 'was' : 'is';
-
-        if (!bond) {
-            bond = /** @type {DESingleBondDescription} */ ({
-                towards: target.id,
-                stranger: true,
-                bond: 0,
-                bond2: 0,
-                knowsAs: [],
-                createdAt: DE.currentTime,
-                seesAs: getPerceivedGenderOfCharacterFromPerspective(DE, observer, target),
-                believesDead: false,
-                undoableShifts: {},
-            });
-        }
-
-        const bondDeclaration = getBondDeclarationFromBondDescription(DE, observer, bond);
-        if (!bondDeclaration) {
-            return '';
-        }
-
-        const familyRelation = getFamilyBondRelation(observer, target);
-        const generalRelationship = await getRelationship(DE, observer, target);
-        const templateInfo = {
-            char: observer,
-            other: target,
-            otherFamilyRelation: familyRelation,
-            otherRelationship: generalRelationship,
-        };
-
-        let result = typeof bondDeclaration.description === 'string'
-            ? bondDeclaration.description
-            : (await bondDeclaration.description(templateInfo)).trim();
-
-        const selfRef = getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer);
-        const otherRef = getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target);
-
-        if (bond.knowsAs.length === 0 && bond.stranger) {
-            result += `\n\n${otherRef} ${verbToUse} a stranger to ${selfRef}, ${selfRef} does not know their name.`;
-        } else if (bond.knowsAs.length === 0) {
-            result += `\n\n${otherRef} ${verbToUse} an acquaintance to ${selfRef}, but ${selfRef} does not know their name!`;
-        } else if (bond.stranger) {
-            result += `\n\n${otherRef} ${verbToUse} a stranger to ${selfRef}, but ${selfRef} knows their name and some details about them.`;
-        } else {
-            result += `\n\n${otherRef} ${verbToUse} known to ${selfRef}, ${selfRef} knows their name and many details about them.`;
-        }
-
-        if (familyRelation) {
-            result += `\n\n${otherRef} ${verbToUse} ${selfRef}'s ${familyRelation}.`;
-        }
-
-        if (bond?.believesDead) {
-            result += `\n\n${selfRef} believes ${otherRef} to be dead.`;
-        }
-
-        const isAttractive = DE.utils.bonds.isAttractedToWithReasoning(observer, target.id);
-        if (isAttractive && isAttractive.reasoning) {
-            result += `\n\n${isAttractive.reasoning}.`;
-        }
-
-        return result.trim();
-    } catch (error) {
-        console.warn(`Unable to build bond description from ${observer.id} towards ${target.id}`, error);
-        return '';
-    }
 }
 
 /**

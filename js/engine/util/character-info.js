@@ -1,3 +1,4 @@
+import { isEquivalentNarration, parseNarration } from "./narration-and-dialogue.js";
 import { DEngine } from "../index.js";
 import { makeTimestamp, getNameIdentificationForOneCharacterTowardsAnother } from "./messages.js";
 import { getItemsContiguousDescription } from "./items.js";
@@ -621,8 +622,11 @@ const powerLevelBaseMultipliers = {
     "limitless": 15
 };
 
+/** Tiers in ascending power order. */
+export const powerTiers = /** @type {DECharacterTier[]} */ (Object.keys(powerLevelBaseMultipliers));
+
 /**
- * @param {DECompleteCharacterReference} character
+ * @param {Pick<DECompleteCharacterReference, 'tier' | 'tierValue'>} character
  */
 export function getPowerLevelFromCharacter(character) {
     const powerLevel = (character.tierValue || 1) * (10 ** (powerLevelBaseMultipliers[character.tier] || 1));
@@ -1505,629 +1509,73 @@ export function humanReadablePostureToPosture(humanReadable) {
 }
 
 /**
- * This function works similarly to the one at perspective, but unlike that one
- * it does display all the items and character in the location, even if the character cannot see them
- * this is meant to be used in the prompt settings, as the inference should know everything
- * about the location, even if the character cannot see it.
- * 
- * TODO no get rid of this actually, we should use perspective instead
- * 
- * @param {DEObject} deObject 
- * @param {string} characterId 
+ * @param {DEObject} DE
+ * @param {DECompleteCharacterReference} observer
+ * @param {DEPerspectiveCharacter[]} characters
+ * @param {DEPerspectiveCharacterMemory[]} memories
+ * @returns {Promise<DEInternalDescriptionOfCharacter["relevantRelationshipsSummary"]>}
  */
-export async function getCharacterSurroundingInformation(deObject, characterId) {
-    if (!deObject) {
-        throw new Error("DEngine not initialized");
-    }
+async function summarizeRelationships(DE, observer, characters, memories) {
+    const visible = characters.filter(character => character.perceptionForm !== "invisible");
+    const visibleIds = new Set(visible.map(character => character.characterId));
+    const bonds = observer.bonds;
+    const relevantMemories = memories.filter(memory => !visibleIds.has(memory.characterId)
+        && memory.relationship && (bonds.bondAlwaysRelevant[memory.relationship.firstBond]
+            || bonds.bond2AlwaysRelevant[memory.relationship.secondBond]));
+    const ranked = [...visible, ...relevantMemories]
+        .filter(entry => entry.characterId !== observer.id && entry.relationship.basic)
+        .map(entry => ({ entry, strength: Math.abs(entry.bond) + entry.bond2 }))
+        .sort((a, b) => b.strength - a.strength);
+    const parsed = await Promise.all(ranked.map(async ({ entry }) => ({
+        entry,
+        fragments: await parseNarration(DE, entry.relationship.basic, observer),
+    })));
 
-    const character = deObject.characters[characterId];
-    if (!character) {
-        throw new Error(`Character ${characterId} not found.`);
-    }
-
-    const characterState = deObject.stateFor[characterId];
-    if (!characterState) {
-        throw new Error(`Character state for ${characterId} not found.`);
-    }
-
-    const location = deObject.world.locations[characterState.location];
-    if (!location) {
-        throw new Error(`Location ${characterState.location} not found.`);
-    }
-
-    const locationSlot = location.slots[characterState.locationSlot];
-    if (!locationSlot) {
-        throw new Error(`Location slot ${characterState.locationSlot} not found in location ${characterState.location}.`);
-    }
-
-    /**
-     * @type {string[]}
-     */
-    const cheapList = [];
-    let usedRangedMode = false;
-
-    /**
-     * Writes a character reference in the standard identification form (<id:name>),
-     * where the name is the one the viewing character knows them as.
-     * @param {string} targetId
-     * @returns {string}
-     */
-    const charRef = (targetId) => {
-        const target = deObject.characters[targetId];
-        if (!target) {
-            return `<${targetId}:Unknown Entity>`;
-        }
-        return getNameIdentificationForOneCharacterTowardsAnother(deObject, character, target);
-    };
-    const selfRef = charRef(characterId);
-
-    // TODO add places where character can go, fit, etc...
-
-    const slotIds = Object.keys(location.slots);
-    let noItemsInAnySlot = true;
-    for (const slotId of slotIds) {
-        const slot = location.slots[slotId];
-        if (slot.items.length > 0) {
-            noItemsInAnySlot = false;
-            break;
-        }
-    }
-
-    let finalDescription = `# Items at the current location ${deObject.utils.templates.formatLocationName(characterState.location)}:\n\n`;
-
-    const carryingCapacity = getCharacterCarryingCapacity(deObject, characterId);
-
-    /**
-     * @param {DEItem} item 
-     */
-    const getTagsForItem = (item) => {
-        if (!deObject) {
-            throw new Error("DEngine not initialized");
-        }
-        const tags = [];
-        if (item.consumableProperties) {
-            tags.push("edible");
-        }
-        if (item.containerProperties) {
-            tags.push("container");
-        }
-        if (item.carriableProperties?.fullyProtectsFromWeathers?.length) {
-            tags.push(`carrying this protects from weather (full): ${item.carriableProperties.fullyProtectsFromWeathers.join(", ")}`);
-        }
-        if (item.carriableProperties?.partiallyProtectsFromWeathers?.length) {
-            tags.push(`carrying this protects from weather (partial): ${item.carriableProperties.partiallyProtectsFromWeathers.join(", ")}`);
-        }
-        if (item.carriableProperties?.negativelyExposesToWeathers?.length) {
-            tags.push(`carrying this exposes to weather: ${item.carriableProperties.negativelyExposesToWeathers.join(", ")}`);
-        }
-        if (item.wearableProperties?.fullyProtectsFromWeathers?.length) {
-            tags.push(`wearing this protects from weather (full): ${item.wearableProperties.fullyProtectsFromWeathers.join(", ")}`);
-        }
-        if (item.wearableProperties?.partiallyProtectsFromWeathers?.length) {
-            tags.push(`wearing this protects from weather (partial): ${item.wearableProperties.partiallyProtectsFromWeathers.join(", ")}`);
-        }
-        if (item.wearableProperties?.negativelyExposesToWeathers?.length) {
-            tags.push(`wearing this exposes to weather: ${item.wearableProperties.negativelyExposesToWeathers.join(", ")}`);
-        }
-
-        const realItemWeight = getItemWeight(deObject, item);
-        const realItemVolume = getItemVolume(deObject, item);
-        if (character.carryingCapacityKg < item.weightKg) {
-            tags.push(`too heavy for ${character.name}`);
-        } else if (character.carryingCapacityLiters < item.volumeLiters) {
-            tags.push(`too big for ${character.name} to carry`);
-        } else if (character.carryingCapacityKg < realItemWeight.singularWeight) {
-            if (realItemWeight.allCharactersInvolved.length) {
-                tags.push(`too heavy for ${character.name} (contents include ${deObject.utils.templates.formatAnd(realItemWeight.allCharactersInvolved.map(charRef))})`);
-            } else {
-                tags.push(`too heavy for ${character.name} (due to contents)`);
-            }
-        } else if (character.carryingCapacityLiters < realItemVolume.singularVolume) {
-            if (realItemVolume.allCharactersInvolved.length) {
-                tags.push(`too big for ${character.name} to carry (contents include ${deObject.utils.templates.formatAnd(realItemVolume.allCharactersInvolved.map(charRef))})`);
-            } else {
-                tags.push(`too big for ${character.name} to carry (due to contents)`);
-            }
-        } else if (carryingCapacity.carryingCapacityKg < item.weightKg || carryingCapacity.carryingCapacityKg < realItemWeight.singularWeight) {
-            tags.push(`too heavy for ${character.name} (with current load)`);
-        } else if (carryingCapacity.carryingCapacityLiters < item.volumeLiters || carryingCapacity.carryingCapacityLiters < realItemVolume.singularVolume) {
-            tags.push(`too big for ${character.name} to carry (with current load)`);
-        } else {
-            if (realItemWeight.singularWeight >= character.carryingCapacityKg * 0.75) {
-                tags.push(`heavy for ${character.name} but can still carry`);
-            } else if (realItemVolume.singularVolume >= character.carryingCapacityLiters * 0.75) {
-                tags.push(`bulky for ${character.name} but can still carry`);
-            } else if (realItemWeight.singularWeight >= character.carryingCapacityKg * 0.5) {
-                tags.push(`somewhat heavy for ${character.name} but can still carry`);
-            } else if (realItemVolume.singularVolume >= character.carryingCapacityLiters * 0.5) {
-                tags.push(`somewhat bulky for ${character.name} but can still carry`);
-            } else {
-                tags.push(`easy for ${character.name} to carry`);
-            }
-        }
-
-        if (item.wearableProperties) {
-            const fitment = getWearableFitment(deObject, item, characterId);
-            if (fitment.shouldBreak) {
-                tags.push(`too tight for ${character.name}, would break`);
-            } else if (fitment.shouldFallDown) {
-                tags.push(`too loose for ${character.name}`);
-            } else {
-                tags.push(`would fit ${character.name} ${fitment.fitment.replace("fits ", "").replace(/,\s/g, " ")}`);
-            }
-        }
-
-        return tags;
-    }
-
-    /**
-     * @param {DEItem} item 
-     * @returns {boolean}
-     */
-    const isCharacterInsideOrOnTopItem = (item) => {
-        if (item.ontopCharacters && item.ontopCharacters.some(c => c.id === characterId) || item.containingCharacters && item.containingCharacters.some(c => c.id === characterId)) {
-            return true;
-        }
-
-        return item.containing.some(isCharacterInsideOrOnTopItem) || item.ontop.some(isCharacterInsideOrOnTopItem);
-    }
-
-    /**
-     * @param {DEItem} item 
-     * @returns {boolean}
-     */
-    const isCharacterInsideItem = (item) => {
-        if (item.containingCharacters && item.containingCharacters.some(c => c.id === characterId)) {
-            return true;
-        }
-
-        return item.containing.some(isCharacterInsideOrOnTopItem);
-    }
-
-    /**
-     * @param {string} space
-     * @param {boolean} charHasLineOfSight
-     * @param {DEItem} item representative item of the group
-     * @param {number} amount how many identical items this group represents
-     * @param {string} range the id or id-range that identifies the grouped items
-     * @param {string | null} carriedByChar
-     */
-    const listItems = (space, charHasLineOfSight, item, amount, range, carriedByChar) => {
-        const tags = getTagsForItem(item);
-        finalDescription += `${space}- ${item.owner ? charRef(item.owner) + "'s " : ""}${item.name}${amount >= 2 ? " x" + amount : ""} -> ${range}\n`;
-        if (item.relativePosition) {
-            finalDescription += `${space}  Position: ${item.relativePosition}\n`;
-        }
-        if (tags.length > 0) {
-            finalDescription += `${space}  [${tags.join(", ")}]\n`;
-        }
-        finalDescription += `${space}  Description: ${item.description}\n`;
-        if (item.containing.length) {
-            const charIsInside = isCharacterInsideItem(item);
-            const haveLineOfSightSoCharKnowsWhatIsInside = (charHasLineOfSight && item.containerProperties?.canSeeContentsFromOutside) || charIsInside;
-
-            const eachPrefix = amount >= 2 ? `each ${item.name}` : item.name;
-            if ((charHasLineOfSight && item.containerProperties?.canSeeContentsFromOutside)) {
-                finalDescription += `${space}  ${character.name} can see the following contents of ${eachPrefix}:\n`;
-            } else if (charIsInside) {
-                finalDescription += `${space}  ${character.name} can see the following contents of ${eachPrefix} (from the inside):\n`;
-            } else if (item.owner === characterId) {
-                finalDescription += `${space}  ${character.name} cannot see but knows ${eachPrefix} contains (as the owner):\n`;
-            } else if (carriedByChar === characterId) {
-                finalDescription += `${space}  ${character.name} cannot see but can feel more or less what ${eachPrefix} contains (as the carrier):\n`;
-            } else {
-                finalDescription += `${space}  ${character.name} cannot see what ${eachPrefix} contains:\n`;
-            }
-
-            const groupedContainedItems = getItemsContiguousDescription(item.containing);
-            for (const containedItem of groupedContainedItems) {
-                if (containedItem.usesRangedMode) {
-                    usedRangedMode = true;
-                }
-                listItems(space + "  ", haveLineOfSightSoCharKnowsWhatIsInside, containedItem.representative, containedItem.amount, containedItem.range, carriedByChar);
-            }
-        }
-        if (item.ontop.length) {
-            const groupedOntopItems = getItemsContiguousDescription(item.ontop);
-            for (const ontopItem of groupedOntopItems) {
-                if (ontopItem.usesRangedMode) {
-                    usedRangedMode = true;
-                }
-                listItems(space + "  ", charHasLineOfSight, ontopItem.representative, ontopItem.amount, ontopItem.range, carriedByChar);
-            }
-        }
-        if (item.containingCharacters.length !== 0) {
-            finalDescription += `${space}  Characters inside:\n`;
-        }
-        for (const containedCharacter of item.containingCharacters) {
-            finalDescription += `${space}  - ${charRef(containedCharacter.id)}${containedCharacter.relativePosition ? ` (${containedCharacter.relativePosition})` : ""}\n`;
-        }
-        if (item.ontopCharacters.length !== 0) {
-            finalDescription += `${space}  Characters on top:\n`;
-        }
-        for (const ontopCharacter of item.ontopCharacters) {
-            finalDescription += `${space}  - ${charRef(ontopCharacter.id)}${ontopCharacter.relativePosition ? ` (${ontopCharacter.relativePosition})` : ""}\n`;
-        }
-        cheapList.push(`${item.owner ? charRef(item.owner) + "'s " : ""}${item.name}${amount >= 2 ? " x" + amount : ""}`);
-    }
-
-    /**
-     * Lists a flat array of items, grouping identical ones into id-ranges.
-     * @param {string} space
-     * @param {boolean} charHasLineOfSight
-     * @param {DEItem[]} items
-     * @param {string | null} carriedByChar
-     */
-    const listItemArray = (space, charHasLineOfSight, items, carriedByChar) => {
-        const grouped = getItemsContiguousDescription(items);
-        for (const groupedItem of grouped) {
-            if (groupedItem.usesRangedMode) {
-                usedRangedMode = true;
-            }
-            listItems(space, charHasLineOfSight, groupedItem.representative, groupedItem.amount, groupedItem.range, carriedByChar);
-        }
-    }
-
-    if (noItemsInAnySlot) {
-        finalDescription += "No items available at the location.\n\n";
-    } else {
-        for (const slotId of slotIds) {
-            const slot = location.slots[slotId];
-            finalDescription += `## Items at ${deObject.utils.templates.formatLocationSlotName(slot, null, { type: "definite" })}:\n\n`;
-            listItemArray("", true, slot.items, null);
-            finalDescription += "\n";
-        }
-    }
-
-    // now let's check each character excluding our own for now
-    for (const otherCharId in deObject.stateFor) {
-        if (otherCharId === characterId) continue;
-        const otherCharState = deObject.stateFor[otherCharId];
-        if (otherCharState.deadEnded) continue;
-        if (otherCharState.location === characterState.location) {
-            const otherRef = charRef(otherCharId);
-            finalDescription += `# Character: ${otherRef}:\n\n`;
-
-            const bondToOtherChar = deObject.bonds[characterId].active.find(b => b.towards === otherCharId) || deObject.bonds[characterId].ex.find(b => b.towards === otherCharId);
-            if (!bondToOtherChar) {
-                finalDescription += `${otherRef} is a complete stranger to ${selfRef}, ${selfRef} does not know their name or any details about them.\n\n`;
-            } else if (!bondToOtherChar.knowsAs.length && bondToOtherChar.stranger) {
-                finalDescription += `${otherRef} is a stranger to ${selfRef}, ${selfRef} does not know their name.\n\n`;
-            } else if (!bondToOtherChar.knowsAs.length) {
-                finalDescription += `${otherRef} is an acquaintance to ${selfRef}, but ${selfRef} does not know their name!\n\n`;
-            } else if (bondToOtherChar.stranger) {
-                finalDescription += `${otherRef} is a stranger to ${selfRef}, but ${selfRef} knows their name and some details about them.\n\n`;
-            } else {
-                finalDescription += `${otherRef} is known to ${selfRef}, ${selfRef} knows their name and many details about them.\n\n`;
-            }
-
-            // how many times bigger/smaller is the other character compared to the character
-            const otherCharacter = deObject.characters[otherCharId];
-            const ratioByHeight = character.heightCm / otherCharacter.heightCm;
-            const reverseRatioByHeight = otherCharacter.heightCm / character.heightCm;
-            if (ratioByHeight >= 100) {
-                finalDescription += `${otherRef} is absurdly tiny compared to ${selfRef} who is hundreds of times taller.\n\n`;
-            } else if (ratioByHeight >= 10) {
-                finalDescription += `${otherRef} is very small compared to ${selfRef} who is at least 10 times taller.\n\n`;
-            } else if (ratioByHeight >= 5) {
-                finalDescription += `${otherRef} is small compared to ${selfRef} who is at least 5 times taller.\n\n`;
-            } else if (ratioByHeight >= 4) {
-                finalDescription += `${otherRef} is small compared to ${selfRef} who is at least 4 times taller.\n\n`;
-            } else if (ratioByHeight >= 3) {
-                finalDescription += `${otherRef} is small compared to ${selfRef} who is at least 3 times taller.\n\n`;
-            } else if (ratioByHeight >= 2) {
-                finalDescription += `${otherRef} is somewhat small compared to ${selfRef} who is at least double their height.\n\n`;
-            } else if (ratioByHeight >= 1.5) {
-                finalDescription += `${otherRef} is somewhat shorter compared to ${selfRef} who is at least 1.5 times their height.\n\n`;
-            } else if (ratioByHeight >= 1.25) {
-                finalDescription += `${otherRef} is slightly shorter compared to ${selfRef} who is at least 1.25 times their height.\n\n`;
-            } else if (ratioByHeight >= 1.1) {
-                finalDescription += `${otherRef} is a bit shorter compared to ${selfRef} who is slightly taller.\n\n`;
-            } else if (ratioByHeight >= 0.95) {
-                finalDescription += `${otherRef} is about the same height as ${selfRef}.\n\n`;
-            } else if (ratioByHeight >= 0.8) {
-                finalDescription += `${otherRef} is a bit taller compared to ${selfRef} who is slightly shorter.\n\n`;
-            } else if (reverseRatioByHeight >= 100) {
-                finalDescription += `${otherRef} is absurdly tall compared to ${selfRef} who is hundreds of times shorter.\n\n`;
-            } else if (reverseRatioByHeight >= 10) {
-                finalDescription += `${otherRef} is very tall compared to ${selfRef} who is at least 10 times shorter.\n\n`;
-            } else if (reverseRatioByHeight >= 5) {
-                finalDescription += `${otherRef} is tall compared to ${selfRef} who is at least 5 times shorter.\n\n`;
-            } else if (reverseRatioByHeight >= 4) {
-                finalDescription += `${otherRef} is tall compared to ${selfRef} who is at least 4 times shorter.\n\n`;
-            } else if (reverseRatioByHeight >= 3) {
-                finalDescription += `${otherRef} is tall compared to ${selfRef} who is at least 3 times shorter.\n\n`;
-            } else if (reverseRatioByHeight >= 2) {
-                finalDescription += `${otherRef} is somewhat tall compared to ${selfRef} who is at least double their height.\n\n`;
-            } else if (reverseRatioByHeight >= 1.5) {
-                finalDescription += `${otherRef} is somewhat taller compared to ${selfRef} who is at least 1.5 times their height.\n\n`;
-            } else if (reverseRatioByHeight >= 1.25) {
-                finalDescription += `${otherRef} is slightly taller compared to ${selfRef} who is at least 1.25 times their height.\n\n`;
-            } else if (reverseRatioByHeight >= 1.1) {
-                finalDescription += `${otherRef} is a bit taller compared to ${selfRef} who is slightly shorter.\n\n`;
-            } else if (reverseRatioByHeight >= 0.95) {
-                finalDescription += `${otherRef} is about the same height as ${selfRef}.\n\n`;
-            } else {
-                finalDescription += `${otherRef} is a bit shorter compared to ${selfRef} who is slightly taller.\n\n`;
-            }
-
-            const ratioByWeight = character.weightKg / otherCharacter.weightKg;
-            const reverseRatioByWeight = otherCharacter.weightKg / character.weightKg;
-            if (ratioByWeight >= 100) {
-                finalDescription += `${otherRef} is absurdly small compared to ${selfRef} who is hundreds of times larger.\n\n`;
-            } else if (ratioByWeight >= 10) {
-                finalDescription += `${otherRef} is very small compared to ${selfRef} who is at least 10 times larger.\n\n`;
-            } else if (ratioByWeight >= 5) {
-                finalDescription += `${otherRef} is small compared to ${selfRef} who is at least 5 times larger.\n\n`;
-            } else if (ratioByWeight >= 4) {
-                finalDescription += `${otherRef} is small compared to ${selfRef} who is at least 4 times larger.\n\n`;
-            } else if (ratioByWeight >= 3) {
-                finalDescription += `${otherRef} is somewhat small compared to ${selfRef} who is at least 3 times their size.\n\n`;
-            } else if (ratioByWeight >= 2) {
-                finalDescription += `${otherRef} is somewhat small compared to ${selfRef} who is at least double their size.\n\n`;
-            } else if (ratioByWeight >= 1.5) {
-                finalDescription += `${otherRef} is somewhat small compared to ${selfRef} who is at least 1.5 times their size.\n\n`;
-            } else if (ratioByWeight >= 1.25) {
-                finalDescription += `${otherRef} is slightly small compared to ${selfRef} who is at least 1.25 times their size.\n\n`;
-            } else if (ratioByWeight >= 1.1) {
-                finalDescription += `${otherRef} is a bit small compared to ${selfRef} who is slightly larger.\n\n`;
-            } else if (ratioByWeight >= 0.95) {
-                finalDescription += `${otherRef} is about the same size as ${selfRef}.\n\n`;
-            } else if (ratioByWeight >= 0.8) {
-                finalDescription += `${otherRef} is a bit larger compared to ${selfRef} who is slightly smaller.\n\n`;
-            } else if (reverseRatioByWeight >= 100) {
-                finalDescription += `${otherRef} is absurdly large compared to ${selfRef} who is hundreds of times smaller.\n\n`;
-            } else if (reverseRatioByWeight >= 10) {
-                finalDescription += `${otherRef} is very large compared to ${selfRef} who is at least 10 times smaller.\n\n`;
-            } else if (reverseRatioByWeight >= 5) {
-                finalDescription += `${otherRef} is large compared to ${selfRef} who is at least 5 times smaller.\n\n`;
-            } else if (reverseRatioByWeight >= 4) {
-                finalDescription += `${otherRef} is large compared to ${selfRef} who is at least 4 times smaller.\n\n`;
-            } else if (reverseRatioByWeight >= 3) {
-                finalDescription += `${otherRef} is somewhat large compared to ${selfRef} who is at least 3 times smaller.\n\n`;
-            } else if (reverseRatioByWeight >= 2) {
-                finalDescription += `${otherRef} is somewhat large compared to ${selfRef} who is at least double their size.\n\n`;
-            } else if (reverseRatioByWeight >= 1.5) {
-                finalDescription += `${otherRef} is somewhat large compared to ${selfRef} who is at least 1.5 times their size.\n\n`;
-            } else if (reverseRatioByWeight >= 1.25) {
-                finalDescription += `${otherRef} is slightly large compared to ${selfRef} who is at least 1.25 times their size.\n\n`;
-            } else if (reverseRatioByWeight >= 1.1) {
-                finalDescription += `${otherRef} is a bit large compared to ${selfRef} who is slightly smaller.\n\n`;
-            } else if (reverseRatioByWeight >= 0.95) {
-                finalDescription += `${otherRef} is about the same size as ${selfRef}.\n\n`;
-            } else {
-                finalDescription += `${otherRef} is a bit smaller compared to ${selfRef} who is slightly larger.\n\n`;
-            }
-
-            const otherCharacterWeight = getCharacterWeight(deObject, otherCharId);
-            const otherCharacterVolume = getCharacterVolume(deObject, otherCharId);
-
-            if (character.carryingCapacityKg < otherCharacter.weightKg) {
-                finalDescription += `${otherRef} is too heavy for ${selfRef} to carry.\n\n`;
-            } else if (character.carryingCapacityLiters < otherCharacter.weightKg) {
-                finalDescription += `${otherRef} is too big for ${selfRef} to carry.\n\n`;
-            } else if (character.carryingCapacityKg < otherCharacterWeight.weight) {
-                finalDescription += `${otherRef} is too heavy for ${selfRef} to carry (considering what ${otherRef} is currently wearing and carrying).\n\n`;
-            } else if (character.carryingCapacityLiters < otherCharacterVolume.volume || carryingCapacity.carryingCapacityLiters < otherCharacterWeight.weight) {
-                finalDescription += `${otherRef} is too big for ${selfRef} to carry (considering what ${otherRef} is currently wearing and carrying).\n\n`;
-            } else if (carryingCapacity.carryingCapacityKg < otherCharacterWeight.weight || carryingCapacity.carryingCapacityKg < otherCharacterWeight.weight) {
-                finalDescription += `${otherRef} is too heavy for ${selfRef} to carry (with current load).\n\n`;
-            } else {
-                if (otherCharacterWeight.weight >= character.carryingCapacityKg * 0.75) {
-                    finalDescription += `${otherRef} can be carried by ${selfRef} with some effort.\n\n`;
-                } else if (otherCharacterVolume.volume >= character.carryingCapacityLiters * 0.75) {
-                    finalDescription += `${otherRef} can be carried by ${selfRef} but is quite bulky.\n\n`;
-                } else if (otherCharacterWeight.weight >= character.carryingCapacityKg * 0.5) {
-                    finalDescription += `${otherRef} can be carried by ${selfRef} but is somewhat heavy.\n\n`;
-                } else if (otherCharacterVolume.volume >= character.carryingCapacityLiters * 0.5) {
-                    finalDescription += `${otherRef} can be carried by ${selfRef} but is somewhat bulky.\n\n`;
-                } else {
-                    finalDescription += `${otherRef} can be carried by ${selfRef}.\n\n`;
-                }
-            }
-
-            const externalDescription = (await getExternalDescriptionOfCharacter(deObject, otherCharId, characterId, true, false)).description;
-            if (externalDescription) {
-                finalDescription += `## ${otherRef} Appearance:\n\n${externalDescription}\n\n`;
-            }
-
-            finalDescription += `## Items worn by ${otherRef}:\n\n`;
-            if (otherCharState.wearing.length === 0) {
-                finalDescription += `${otherRef} Is currently naked.\n\n`;
-            } else {
-                listItemArray("", true, otherCharState.wearing, otherCharId);
-                finalDescription += `\n`;
-            }
-            const carriedChars = getListOfCarriedCharactersByCharacter(deObject, otherCharId);
-            if (carriedChars.length > 0) {
-                finalDescription += `## Characters carried by ${otherRef}:\n\n`;
-                for (const carriedChar of carriedChars) {
-                    if (carriedChar.itemPathEnd === "containingCharacters" && carriedChar.itemPath) {
-                        finalDescription += `${otherRef} is carrying ${charRef(carriedChar.carriedId)} ${locationPathToMessage(deObject, otherCharId, otherCharState.location, [...carriedChar.itemPath, carriedChar.itemPathEnd], true)}.\n\n`;
-                    } else if (carriedChar.itemPathEnd === "ontopCharacters" && carriedChar.itemPath) {
-                        finalDescription += `${otherRef} is carrying ${charRef(carriedChar.carriedId)} ${locationPathToMessage(deObject, otherCharId, otherCharState.location, [...carriedChar.itemPath, carriedChar.itemPathEnd], true)}.\n\n`;
-                    } else {
-                        finalDescription += `${otherRef} is carrying ${charRef(carriedChar.carriedId)}.\n\n`;
-                    }
-                }
-            }
-            finalDescription += `## Items carried by ${otherRef}:\n\n`;
-            if (otherCharState.carrying.length === 0) {
-                finalDescription += `No items carried by ${otherRef}.\n\n`;
-            } else {
-                listItemArray("", true, otherCharState.carrying, otherCharId);
-                finalDescription += `\n`;
-            }
-
-            const exactLocation = getCharacterExactLocation(deObject, otherCharId);
-            if (exactLocation.beingCarriedBy) {
-                finalDescription += `## ${otherRef} is being carried by another character:\n\n`;
-                finalDescription += `${otherRef} is being carried by character: ${charRef(exactLocation.beingCarriedBy)}.\n\n`;
-            }
-
-            if (exactLocation.itemPathEnd === "containingCharacters" && exactLocation.itemPath) {
-                finalDescription += `## ${otherRef} is inside an item:\n\n`;
-                finalDescription += `${otherRef} is ${locationPathToMessage(deObject, otherCharId, otherCharState.location, [...exactLocation.itemPath, exactLocation.itemPathEnd])}.\n\n`;
-            }
-
-            if (exactLocation.itemPathEnd === "ontopCharacters" && exactLocation.itemPath) {
-                finalDescription += `## ${otherRef} is on top of an item:\n\n`;
-                finalDescription += `${otherRef} is ${locationPathToMessage(deObject, otherCharId, otherCharState.location, [...exactLocation.itemPath, exactLocation.itemPathEnd])}.\n\n`;
-            }
-        }
-    }
-
-    // now let's do our own character
-    finalDescription += `# Character ${selfRef} (our character)\n\n## Items worn by ${selfRef}:\n\n`;
-    if (characterState.wearing.length === 0) {
-        finalDescription += `${selfRef} Is currently naked.\n\n`;
-    } else {
-        listItemArray("", true, characterState.wearing, characterId);
-        finalDescription += `\n`;
-    }
-
-    const carriedChars = getListOfCarriedCharactersByCharacter(deObject, characterId);
-    if (carriedChars.length > 0) {
-        finalDescription += `## Characters carried by ${selfRef}:\n\n`;
-        for (const carriedChar of carriedChars) {
-            if (carriedChar.itemPathEnd === "containingCharacters" && carriedChar.itemPath) {
-                finalDescription += `${selfRef} is carrying ${charRef(carriedChar.carriedId)} ${locationPathToMessage(deObject, characterId, characterState.location, [...carriedChar.itemPath, carriedChar.itemPathEnd], true)}.\n\n`;
-            } else if (carriedChar.itemPathEnd === "ontopCharacters" && carriedChar.itemPath) {
-                finalDescription += `${selfRef} is carrying ${charRef(carriedChar.carriedId)} ${locationPathToMessage(deObject, characterId, characterState.location, [...carriedChar.itemPath, carriedChar.itemPathEnd], true)}.\n\n`;
-            } else {
-                finalDescription += `${selfRef} is carrying ${charRef(carriedChar.carriedId)}.\n\n`;
-            }
-        }
-    }
-
-    finalDescription += `## Items carried by ${selfRef}:\n\n`;
-    if (characterState.carrying.length === 0) {
-        finalDescription += `No items or characters carried by ${selfRef}.\n\n`;
-    } else {
-        listItemArray("", true, characterState.carrying, characterId);
-        finalDescription += `\n`;
-    }
-
-    const exactLocation = getCharacterExactLocation(deObject, characterId);
-    if (exactLocation.beingCarriedBy) {
-        finalDescription += `## ${selfRef} is being carried by another character:\n\n`;
-        finalDescription += `${selfRef} is being carried by character: ${charRef(exactLocation.beingCarriedBy)}.\n\n`;
-    }
-
-    if (exactLocation.itemPathEnd === "containingCharacters" && exactLocation.itemPath) {
-        finalDescription += `## ${selfRef} is inside an item:\n\n`;
-        finalDescription += `${selfRef} is ${locationPathToMessage(deObject, characterId, characterState.location, [...exactLocation.itemPath, exactLocation.itemPathEnd])}.\n\n`;
-    }
-
-    if (exactLocation.itemPathEnd === "ontopCharacters" && exactLocation.itemPath) {
-        finalDescription += `## ${selfRef} is on top of an item:\n\n`;
-        finalDescription += `${selfRef} is ${locationPathToMessage(deObject, characterId, characterState.location, [...exactLocation.itemPath, exactLocation.itemPathEnd])}.\n\n`;
-    }
-
-    // for our own character we use the real power level, not the apparent one, since we know our own stats
-    const characterPowerLevel = getApparentPowerLevel(deObject, characterId);
-
-    finalDescription += `# ${selfRef} Power Level Interactions:\n\n`;
-
-    const characterTier = character.tier.replace("_", " ") + " tier";
-    for (const otherCharName in deObject.stateFor) {
-        if (otherCharName === characterId) continue;
-        const otherCharState = deObject.stateFor[otherCharName];
-        if (otherCharState.deadEnded) {
+    /** @type {Array<{ ids: string[], titles: Set<string>, fragments: DEConversationMessageNarrationFragment[], tagIds: Set<string>[] }>} */
+    const groups = [];
+    // Equal display text can still have different tag boundaries.
+    /** @type {Map<string, typeof groups>} */
+    const byText = new Map();
+    for (const { entry, fragments } of parsed) {
+        const text = fragments.map(fragment => typeof fragment === "string" ? fragment : fragment.text).join("");
+        const candidates = byText.get(text) ?? [];
+        const group = candidates.find(candidate => isEquivalentNarration(candidate.fragments, fragments));
+        if (!group) {
+            const newGroup = {
+                ids: [entry.characterId],
+                titles: new Set([entry.relationship.title]),
+                fragments,
+                tagIds: fragments.map(fragment => new Set(typeof fragment === "string" ? [] : fragment.identifiers)),
+            };
+            groups.push(newGroup);
+            candidates.push(newGroup);
+            byText.set(text, candidates);
             continue;
         }
-        const otherChar = deObject.characters[otherCharName];
-        if (otherCharState.location === characterState.location) {
-            const otherRef = charRef(otherCharName);
-            const otherCharacterPowerLevel = getPowerLevel(deObject, otherCharName);
-            const powerLevelRatio = characterPowerLevel / otherCharacterPowerLevel;
-            const reversePowerLevelRatio = otherCharacterPowerLevel / characterPowerLevel;
-            const otherCharacterTier = deObject.characters[otherCharName].tier.replace("_", " ") + " tier";
-            if (powerLevelRatio >= 100) {
-                finalDescription += `- ${selfRef} (${characterTier}) appears overwhelmingly more powerful than ${otherRef} (${otherCharacterTier}), who is a complete non-threat.\n`;
-            } else if (powerLevelRatio >= 10) {
-                finalDescription += `- ${selfRef} (${characterTier}) appears much more powerful than ${otherRef} (${otherCharacterTier}), who is not a threat.\n`;
-            } else if (powerLevelRatio >= 5) {
-                finalDescription += `- ${selfRef} (${characterTier}) appears more powerful than ${otherRef} (${otherCharacterTier}), who is a minor threat at best.\n`;
-            } else if (powerLevelRatio >= 2) {
-                finalDescription += `- ${selfRef} (${characterTier}) appears somewhat more powerful than ${otherRef} (${otherCharacterTier}), who could pose a small threat.\n`;
-            } else if (powerLevelRatio >= 1.5) {
-                finalDescription += `- ${selfRef} (${characterTier}) appears slightly more powerful than ${otherRef} (${otherCharacterTier}), who could pose a minor threat.\n`;
-            } else if (powerLevelRatio >= 1.25) {
-                finalDescription += `- ${selfRef} (${characterTier}) appears a bit more powerful than ${otherRef} (${otherCharacterTier}), who could pose a minor threat.\n`;
-            } else if (powerLevelRatio >= 0.95) {
-                finalDescription += `- ${selfRef} (${characterTier}) and ${otherRef} (${otherCharacterTier}) are about equally powerful, and could pose a threat to each other.\n`;
-            } else if (reversePowerLevelRatio >= 100) {
-                finalDescription += `- ${otherRef} (${otherCharacterTier}) appears overwhelmingly more powerful than ${selfRef} (${characterTier}), who is a complete non-threat.\n`;
-            } else if (reversePowerLevelRatio >= 10) {
-                finalDescription += `- ${otherRef} (${otherCharacterTier}) appears much more powerful than ${selfRef} (${characterTier}), who is not a threat.\n`;
-            } else if (reversePowerLevelRatio >= 5) {
-                finalDescription += `- ${otherRef} (${otherCharacterTier}) appears more powerful than ${selfRef} (${characterTier}), who is a minor threat at best.\n`;
-            } else if (reversePowerLevelRatio >= 2) {
-                finalDescription += `- ${otherRef} (${otherCharacterTier}) appears somewhat more powerful than ${selfRef} (${characterTier}), who could pose a small threat.\n`;
-            } else if (reversePowerLevelRatio >= 1.5) {
-                finalDescription += `- ${otherRef} (${otherCharacterTier}) appears slightly more powerful than ${selfRef} (${characterTier}), who could pose a minor threat.\n`;
-            } else if (reversePowerLevelRatio >= 1.25) {
-                finalDescription += `- ${otherRef} (${otherCharacterTier}) appears a bit more powerful than ${selfRef} (${characterTier}), who could pose a minor threat.\n`;
-            } else {
-                finalDescription += `- ${otherRef} (${otherCharacterTier}) and ${selfRef} (${characterTier}) appear about equally powerful, and could pose a threat to each other.\n`;
+        group.ids.push(entry.characterId);
+        group.titles.add(entry.relationship.title);
+        fragments.forEach((fragment, index) => {
+            if (typeof fragment !== "string") {
+                for (const id of fragment.identifiers) group.tagIds[index].add(id);
             }
-
-            const whatCanTheySolo = getWhatCanSolo(otherChar.tier, otherChar.tierValue);
-            if (otherChar.tierValue <= 10) {
-                finalDescription += `- ${otherRef} appears to be a very low '${otherCharacterTier}' and has seen better days, ${whatCanTheySolo}\n`;
-            } else if (otherChar.tierValue <= 20) {
-                finalDescription += `- ${otherRef} appears to be a low '${otherCharacterTier}' and has seen better days, ${whatCanTheySolo}\n`;
-            } else if (otherChar.tierValue <= 50) {
-                finalDescription += `- ${otherRef} appears to be a mid '${otherCharacterTier}', ${whatCanTheySolo}\n`;
-            } else if (otherChar.tierValue <= 70) {
-                finalDescription += `- ${otherRef} appears to be a high '${otherCharacterTier}', ${whatCanTheySolo}\n`;
-            } else if (otherChar.tierValue <= 90) {
-                finalDescription += `- ${otherRef} appears to be a top '${otherCharacterTier}', ${whatCanTheySolo}\n`;
-            } else {
-                finalDescription += `- ${otherRef} appears to embody the perfection of '${otherCharacterTier}', ${whatCanTheySolo}\n`;
-            }
-        }
+        });
     }
-
-    const whatCanTheySolo = getWhatCanSolo(character.tier, character.tierValue);
-    if (character.tierValue <= 10) {
-        finalDescription += `- ${selfRef} appears to be a very low '${characterTier}' and has seen better days, ${whatCanTheySolo}`;
-    } else if (character.tierValue <= 20) {
-        finalDescription += `- ${selfRef} appears to be a low '${characterTier}' and has seen better days, ${whatCanTheySolo}`;
-    } else if (character.tierValue <= 50) {
-        finalDescription += `- ${selfRef} appears to be a mid '${characterTier}', ${whatCanTheySolo}`;
-    } else if (character.tierValue <= 70) {
-        finalDescription += `- ${selfRef} appears to be a high '${characterTier}', ${whatCanTheySolo}`;
-    } else if (character.tierValue <= 90) {
-        finalDescription += `- ${selfRef} appears to be a top '${characterTier}', ${whatCanTheySolo}`;
-    } else {
-        finalDescription += `- ${selfRef} appears to embody the perfection of '${characterTier}', ${whatCanTheySolo}`;
-    }
-
-    const surroundingChars = getSurroundingCharacters(deObject, characterId);
-    const deadBodies = [surroundingChars.deadNonStrangers, surroundingChars.deadTotalStrangers].flat();
-    if (deadBodies.length > 0) {
-        finalDescription += `\n\n# Dead bodies at the location:\n\n`;
-        for (const deadBody of deadBodies) {
-            const externalDescription = await getExternalDescriptionOfCharacter(deObject, deadBody, characterId, true, false);
-            finalDescription += `- ${charRef(deadBody)} (Deceased): ${externalDescription}\n`;
-        }
-    }
-
-    return {
-        everything: finalDescription,
-        cheapList,
-        usedRangedMode,
-    }
+    return groups.map(({ ids, titles, fragments, tagIds }) => ({
+        ids,
+        title: [...titles].join(", "),
+        summary: fragments.map((fragment, index) => typeof fragment === "string" ? fragment
+            : `<${[...tagIds[index]].join(",")}:${fragment.text}>`).join(""),
+    }));
 }
 
 /**
  * @param {DEObject} deObject 
  * @param {string} characterId
+ * @param {DEPerspectiveCharacter[]} perspectiveCharacters
+ * @param {DEPerspectiveCharacterMemory[]} rememberedCharacters
  * @return {Promise<DEInternalDescriptionOfCharacter>}
  */
-export async function getInternalDescriptionOfCharacter(deObject, characterId) {
+export async function getInternalDescriptionOfCharacter(deObject, characterId, perspectiveCharacters, rememberedCharacters) {
     if (!deObject) {
         throw new Error("DEngine not initialized");
     }
@@ -2153,7 +1601,7 @@ export async function getInternalDescriptionOfCharacter(deObject, characterId) {
         activeStates: [],
         dislikes: [],
         likes: [],
-        relationships: [],
+        relevantRelationshipsSummary: [],
         stateDominance: 0,
     }
 
@@ -2339,217 +1787,40 @@ export async function getInternalDescriptionOfCharacter(deObject, characterId) {
         }
     }
 
-    // no perspective, we are checking for actual reality of total strangers
-    const surroundingChars = await getSurroundingCharacters(deObject, characterId, false);
-    const perspectiveSurroundingChars = await getSurroundingCharacters(deObject, characterId, true);
-
-    const bonds = deObject.bonds[characterId];
-
-    const allBondsToConsider = [...bonds.active, ...bonds.ex];
-
-    const conversingChars = [...surroundingChars.conversing, ...surroundingChars.remotelyConversing];
-    for (const charId of conversingChars) {
-        if (!allBondsToConsider.some(bond => bond.towards === charId)) {
-            // must be a stranger, we want to add it
-            // make a fake bond for it
-            allBondsToConsider.push({
-                towards: charId,
-                bond: 0,
-                bond2: 0,
-                stranger: true,
-                knowsAs: [],
-                believesDead: false,
-                seesAs: null,
-                createdAt: {
-                    time: 0,
-                    dayOfMonth: 0,
-                    dayOfWeek: 0,
-                    hourOfDay: 0,
-                    minuteOfHour: 0,
-                    monthOfYear: 0,
-                    year: 0,
-                },
-                undoableShifts: {},
-            });
-        }
+    if (!perspectiveCharacters && !rememberedCharacters) {
+        const perspective = await deObject.utils.characterInfo.getPerspective(character);
+        perspectiveCharacters = perspective.perspectiveCharacters;
+        rememberedCharacters = perspective.rememberedCharacters;
     }
+    finalResult.relevantRelationshipsSummary = await summarizeRelationships(
+        deObject, character, perspectiveCharacters, rememberedCharacters,
+    );
 
-    for (const activeBond of allBondsToConsider) {
-        if (!character.bonds) {
-            console.error(`Character ${characterId} has no bonds defined.`);
-            continue;
+    // Bond-specific additions to the general description are independent of the summary.
+    if (character.bonds?.declarations.some(declaration => declaration.generalCharacterDescriptionInjection)) {
+        const bonds = deObject.bonds[characterId];
+        const surrounding = await getSurroundingCharacters(deObject, characterId, false);
+        const targets = [...bonds.active, ...bonds.ex].map(bond => ({
+            towards: bond.towards, bond: bond.bond, bond2: bond.bond2, stranger: bond.stranger,
+        }));
+        const known = new Set(targets.map(target => target.towards));
+        for (const towards of [...surrounding.conversing, ...surrounding.remotelyConversing]) {
+            if (!known.has(towards)) targets.push({ towards, bond: 0, bond2: 0, stranger: true });
+            known.add(towards);
         }
-        const bondDeclaration = character.bonds.declarations.find(bondDecl => bondDecl.strangerBond === activeBond.stranger && bondDecl.minBondLevel <= activeBond.bond && activeBond.bond < (bondDecl.maxBondLevel === 100 ? 200 : bondDecl.maxBondLevel) && bondDecl.min2BondLevel <= activeBond.bond2 && activeBond.bond2 < (bondDecl.max2BondLevel === 100 ? 200 : bondDecl.max2BondLevel));
-        const otherCharacter = deObject.characters[activeBond.towards];
-        if (!otherCharacter) {
-            console.warn(`Other character ${activeBond.towards} not found for bond with ${characterId}.`);
-            continue;
+        for (const target of targets) {
+            const other = deObject.characters[target.towards];
+            const declaration = character.bonds.declarations.find(d => d.strangerBond === target.stranger
+                && d.minBondLevel <= target.bond && (target.bond < d.maxBondLevel || d.maxBondLevel === 100)
+                && d.min2BondLevel <= target.bond2 && (target.bond2 < d.max2BondLevel || d.max2BondLevel === 100));
+            const template = declaration?.generalCharacterDescriptionInjection;
+            if (!other || !template) continue;
+            const injection = typeof template === "string" ? template : (await template({
+                char: character, other, otherFamilyRelation: getFamilyBondRelation(character, other),
+                otherRelationship: await getRelationship(deObject, character, other),
+            })).trim();
+            if (injection) finalResult.general += (finalResult.general.endsWith("\n\n") ? "" : "\n\n") + injection;
         }
-        const familyRelationship = getFamilyBondRelation(character, otherCharacter);
-        const generalRelationship = await getRelationship(deObject, character, otherCharacter);
-        if (bondDeclaration) {
-            const isConversing = surroundingChars.conversing.includes(activeBond.towards) || surroundingChars.remotelyConversing.includes(activeBond.towards);
-            let templateToUse = isConversing ? bondDeclaration.description : null;
-            if (!isConversing) {
-                const isSurroundingAndDead = perspectiveSurroundingChars.deadKnownSomewhatNonConversing.includes(activeBond.towards) || perspectiveSurroundingChars.deadKnownSomewhatConversing.includes(activeBond.towards) || perspectiveSurroundingChars.deadTotalStrangers.includes(activeBond.towards);
-                const isAround = perspectiveSurroundingChars.knownAndNonConversing.includes(activeBond.towards) || perspectiveSurroundingChars.totalStrangersSurroundingAndNonConversing.includes(activeBond.towards);
-                const believesDead = (activeBond.believesDead || isSurroundingAndDead) && !isAround;
-                if (believesDead) {
-                    templateToUse = (isSurroundingAndDead ? bondDeclaration.descriptionSurroundingDead || bondDeclaration.descriptionNonSurroundingDead : bondDeclaration.descriptionNonSurroundingDead) || null;
-                } else {
-                    templateToUse = (isAround ? bondDeclaration.descriptionSurroundingNonConversing : bondDeclaration.descriptionNotSurrounding) || null;
-                }
-            }
-
-            let result = "";
-            if (templateToUse) {
-                result = typeof templateToUse === "string" ? templateToUse : (await templateToUse({
-                    char: character,
-                    other: deObject.characters[activeBond.towards],
-                    otherFamilyRelation: familyRelationship,
-                    otherRelationship: generalRelationship,
-                })).trim();
-            }
-
-            const otherRef = deObject.utils.templates.formatCharacterName(otherCharacter, character, {
-                type: "definite",
-            });
-            const otherRefCapitalized = deObject.utils.templates.formatCharacterName(otherCharacter, character, {
-                type: "definite",
-                capitalize: true,
-            });
-            if (activeBond.knowsAs.length === 0 && activeBond.stranger) {
-                result += `\n\n${otherRefCapitalized} is a stranger to ${selfName}, ${selfName} does not know their name.`;
-            } else if (activeBond.knowsAs.length === 0) {
-                result += `\n\n${otherRefCapitalized} is an acquaintance to ${selfName}, but ${selfName} does not know their name!`;
-            }
-
-            if (activeBond.knowsAs.length >= 2) {
-                const primaryNameKnown = activeBond.knowsAs.find(nameKnown => nameKnown.primary) || activeBond.knowsAs[0];
-                const otherNames = activeBond.knowsAs.filter(nameKnown => nameKnown !== primaryNameKnown);
-                if (primaryNameKnown) {
-                    result += `\n\n${selfName} primarily refers to ${otherRef} as ${primaryNameKnown.name}${primaryNameKnown.nickname ? ` (nickname)` : ``}, but also as: `;
-                }
-                let first = true;
-                for (const otherName of otherNames) {
-                    if (!first) {
-                        result += `, `;
-                    }
-                    first = false;
-                    result += `${otherName.name}${otherName.nickname ? ` (nickname)` : ``}`;
-                }
-            }
-
-            if (familyRelationship) {
-                result += `\n\n${otherRefCapitalized} is ${selfName}'s ${familyRelationship}.`;
-            }
-
-            const isAttractive = deObject.utils.bonds.isAttractedToWithReasoning(character, activeBond.towards);
-
-            if (isAttractive.reasoning) {
-                result += `\n\n${isAttractive.reasoning}.`;
-            }
-
-            const openToAffection = await bondDeclaration.intimacy.openToAffection(character, deObject.characters[activeBond.towards]);
-
-            const valueToWord = {
-                "not": "not",
-                "slight": "slightly",
-                "moderate": "moderately",
-                "very": "very"
-            }
-
-            if (openToAffection.value !== "not") {
-                result += `\n\n${selfName} is ${valueToWord[openToAffection.value]} receptive to affection from ${otherRef}`;
-                if (openToAffection.reason) {
-                    result += `, reason: ${openToAffection.reason}`;
-                }
-            } else {
-                result += `\n\n${selfName} is not open to receiving affection from ${otherRef}`;
-                if (openToAffection.reason) {
-                    result += `, reason: ${openToAffection.reason}`;
-                }
-            }
-
-            const openToSex = await bondDeclaration.intimacy.openToSex(character, deObject.characters[activeBond.towards]);
-
-            const openToIntimateAffection = await bondDeclaration.intimacy.openToIntimateAffection(character, deObject.characters[activeBond.towards]);
-
-            if (openToIntimateAffection.value !== "not") {
-                result += `\n\n${selfName} is ${valueToWord[openToIntimateAffection.value]} receptive to intimate romantic affection (${openToSex.value !== "not" ? "including sexual acts (" + valueToWord[openToSex.value] + ")" : "excluding sexual acts"}) from ${otherRef}`;
-                if (openToIntimateAffection.reason) {
-                    result += `, reason: ${openToIntimateAffection.reason}`;
-                }
-            } else {
-                result += `\n\n${selfName} is not receptive to intimate romantic affection from ${otherRef}`;
-                if (openToIntimateAffection.reason) {
-                    result += `, reason: ${openToIntimateAffection.reason}`;
-                }
-            }
-
-            if (openToSex.value !== "not") {
-                result += `\n\n${selfName} is ${valueToWord[openToSex.value]} receptive to sexual acts from ${otherRef}`;
-                if (openToSex.reason) {
-                    result += `, reason: ${openToSex.reason}`;
-                }
-            } else {
-                result += `\n\n${selfName} is not receptive to sexual acts from ${otherRef}`;
-                if (openToSex.reason) {
-                    result += `, reason: ${openToSex.reason}`;
-                }
-            }
-
-            let titleOfRelationship = `${deObject.utils.templates.formatCharacterName(activeBond.towards, characterId, {
-                type: "definite",
-            })}${generalRelationship ? ` (${generalRelationship})` : ""}`;
-
-            if (activeBond.believesDead) {
-                titleOfRelationship += " (Believes Dead)";
-            }
-
-            finalResult.relationships.push({
-                title: titleOfRelationship,
-                description: result.trim(),
-            });
-
-            if (bondDeclaration.generalCharacterDescriptionInjection) {
-                const injection = typeof bondDeclaration.generalCharacterDescriptionInjection === "string" ? bondDeclaration.generalCharacterDescriptionInjection : (await bondDeclaration.generalCharacterDescriptionInjection({
-                    char: character,
-                    other: deObject.characters[activeBond.towards],
-                    otherFamilyRelation: familyRelationship,
-                    otherRelationship: generalRelationship,
-                })).trim();
-                if (injection) {
-                    if (!finalResult.general.endsWith("\n\n")) {
-                        finalResult.general += "\n\n";
-                    }
-                    finalResult.general += injection;
-                }
-            }
-        } else {
-            console.warn(`No bond declaration found for character ${characterId} towards ${activeBond.towards} with bond level ${activeBond.bond} and bond2 level ${activeBond.bond2}, stranger: ${activeBond.stranger}`);
-        }
-    }
-
-    // make final descriptions for total strangers for the standard stranger bond
-    if (!character.bonds) {
-        throw new Error(`Character ${characterId} has no bonds defined.`);
-    }
-
-    // these do apply to all the total strangers
-    const allSurroundingTotalStrangers = surroundingChars.totalStrangersSurroundingAndNonConversing;
-    if (allSurroundingTotalStrangers.length > 0) {
-        let titleToGive = "Every other character (Surrounding Strangers)";
-        if (surroundingChars.totalStrangersSurroundingAndNonConversing.length <= 10 && surroundingChars.totalStrangersSurroundingAndNonConversing.every(charId => perspectiveSurroundingChars.totalStrangersSurroundingAndNonConversing.includes(charId))) {
-            titleToGive = "<" + surroundingChars.totalStrangersSurroundingAndNonConversing.join(",") + ": Every other character> (Surrounding Strangers)";
-        }
-        finalResult.relationships.push({
-            title: titleToGive,
-            description: typeof character.bonds.totalStrangersBondDescription === "string" ? character.bonds.totalStrangersBondDescription : await character.bonds.totalStrangersBondDescription({
-                char: character,
-                others: perspectiveSurroundingChars.totalStrangersSurroundingAndNonConversing.map(otherCharId => deObject.characters[otherCharId]),
-            }),
-        });
     }
 
     for (const like of character.likes) {

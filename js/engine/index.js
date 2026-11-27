@@ -22,6 +22,7 @@ import { getHistoryFragment } from "./util/messages.js";
 import calculatePhysicalChanges from "./gears/physical-changes.js";
 import { calculateEmotionForCharacter } from "./gears/emotional-update.js";
 import { getInternalDescriptionOfCharacter } from "./util/character-info.js";
+import { debug } from "./debug.js";
 
 const INVALID_NAMES = ["system", "assistant", "user", "everyone", "nobody",
     "anyone", "somebody", "narrator", "observer", "admin", "moderator",
@@ -154,6 +155,7 @@ export function createCharacterFromUser(user) {
                 moderate: 0,
                 strong: 0,
                 slight: 0,
+                veryStrong: 0,
             },
             bondGraduation: {
                 acquaintance: 0,
@@ -166,6 +168,25 @@ export function createCharacterFromUser(user) {
                 hostile: 0,
                 unfriendly: 0,
                 unpleasant: 0,
+            },
+            bond2AlwaysRelevant: {
+                moderate: false,
+                none: false,
+                slight: false,
+                strong: false,
+                veryStrong: false,
+            },
+            bondAlwaysRelevant: {
+                acquaintance: false,
+                antagonistic: false,
+                bestFriend: false,
+                closeFriend: false,
+                foe: false,
+                friend: false,
+                goodFriend: false,
+                hostile: false,
+                unfriendly: false,
+                unpleasant: false,
             },
             neutralInteractionBondChange: 0,
         },
@@ -473,7 +494,7 @@ export class DEngine {
             state: {},
             stability: 0,
             counters: {
-                characterId: {},
+                characters: 0,
                 itemId: {},
                 locationId: {},
             },
@@ -998,6 +1019,11 @@ export class DEngine {
             throw new Error("Data manager not set");
         }
 
+        if (!debug.ENABLED_TALK) {
+            console.error("Talk is disabled due to a debug flag, the simulation cannot continue. Please enable talk in the debug settings for further simulation.");
+            return;
+        }
+
         /**
          * @type {Record<string, {
          *     microInjections: string[],
@@ -1038,10 +1064,11 @@ export class DEngine {
         /**
          * Each history entry contains the characters that acted during that cycle.
          * @param {number} cycle The cycle when the action first became pending.
+         * @param {string} forCharacterId The character for which we want to get the interrupters.
          * @returns {string[]}
          */
-        const getInterruptersSinceCycle = (cycle) => {
-            return [...new Set(interrupters.slice(cycle, currentCycle).flat())];
+        const getInterruptersSinceCycle = (cycle, forCharacterId) => {
+            return [...new Set(interrupters.slice(cycle, currentCycle).flat().filter(interrupterId => interrupterId !== forCharacterId))];
         };
 
         /**
@@ -1061,7 +1088,7 @@ export class DEngine {
              */
             let modifiedCycle = null;
 
-            let resolvedAction = await this.resolveAction(injectedAction.action, character, cyclesAgo, getInterruptersSinceCycle(injectedAction.cycle));
+            let resolvedAction = await this.resolveAction(injectedAction.action, character, cyclesAgo, getInterruptersSinceCycle(injectedAction.cycle, character.id));
             if (!resolvedAction) {
                 console.warn(`Injected action for character ${character.id} could not be resolved, skipping.`, injectedAction);
                 return null;
@@ -1085,7 +1112,7 @@ export class DEngine {
                     cyclesAgo = Math.abs(currentCycle - youngestCycle);
                     modifiedCycle = youngestCycle;
                     // recalculate the resolved action with the new cyclesAgo and interrupters, because the previous one was skipped and we need to see if it can be resolved now
-                    resolvedAction = await this.resolveAction(injectedAction.action, character, cyclesAgo, getInterruptersSinceCycle(youngestCycle));
+                    resolvedAction = await this.resolveAction(injectedAction.action, character, cyclesAgo, getInterruptersSinceCycle(youngestCycle, character.id));
                 }
             }
 
@@ -1410,6 +1437,7 @@ export class DEngine {
             microInjections: winnerFollowup.microInjections,
             microVoices: winnerFollowup.microVoices,
         });
+        
         const nextExecutedActions = {
             ...accumulatedExecutedActions,
             [winner]: [
@@ -1417,6 +1445,8 @@ export class DEngine {
                 ...winnerFollowup.injectedActions.map(entry => ({ action: { ...entry.resolvedAction }, cycle: currentCycle })),
             ],
         };
+
+        throw new Error("Debug error");
 
         const sideEffectsFollowUp = await this.calculateSideEffects({ moveTimeForwards: true }, nextCycle, nextInterrupters, winner);
         
@@ -1819,7 +1849,7 @@ export class DEngine {
             const charactersStart = sceneObject.whoStarts === "characters";
 
             if (Object.values(nextFollowUpInfo.followup).some(followup => followup.injectedActions.length) || charactersStart) {
-                await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], expectedParticipants);
+                await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], expectedParticipants.filter(charId => charId !== this.getDEObject().user));
             } else if (sceneObject.whoStarts === "user") {
                 // user starts, nothing to do, just wait for user input
             } else {

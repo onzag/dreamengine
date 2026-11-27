@@ -204,9 +204,10 @@ export class BaseDataManager {
     /**
      * Serialize a character perspective snapshot and return its new storage ID.
      * @param {DEPerspective} perspective
+     * @param {boolean} deleteAllPrevious Remove earlier snapshots for this observer.
      * @returns {Promise<string>}
      */
-    async storePerspective(perspective) {
+    async storePerspective(perspective, deleteAllPrevious) {
         // Placeholder: Implement logic to store a character perspective snapshot.
         // @ts-ignore
         return null;
@@ -231,24 +232,6 @@ export class BaseDataManager {
     }
 
     /**
-     * @param {string} charId
-     * @param {string} otherCharId
-     * @returns {Promise<DEPerspective | null>}
-     */
-    async getLatestPerspectiveWithCharacter(charId, otherCharId) {
-        return null;
-    }
-
-    /**
-     * @param {string} charId
-     * @param {string} itemId
-     * @returns {Promise<DEPerspective | null>}
-     */
-    async getLatestPerspectiveWithItem(charId, itemId) {
-        return null;
-    }
-
-    /**
      * @returns {DEDatabase}
      */
     getDatabaseForDEObject() {
@@ -264,8 +247,6 @@ export class BaseDataManager {
             storePerspective: this.storePerspective.bind(this),
             getPerspectiveById: this.getPerspectiveById.bind(this),
             getLastPerspectiveOfCharacter: this.getLastPerspectiveOfCharacter.bind(this),
-            getLatestPerspectiveWithCharacter: this.getLatestPerspectiveWithCharacter.bind(this),
-            getLatestPerspectiveWithItem: this.getLatestPerspectiveWithItem.bind(this),
             newTransaction: this.newTransaction.bind(this),
             commitTransaction: this.commitTransaction.bind(this),
             rollbackTransaction: this.rollbackTransaction.bind(this),

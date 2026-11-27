@@ -375,7 +375,7 @@ let INFERENCE_ADAPTER_WARNING = null;
 function escapeHTML(text) {
     return String(text).replace(/[&<>"']/g, character => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-    }[character]));
+    }[character] || ""));
 }
 
 async function initialChecks() {
@@ -398,7 +398,7 @@ async function initialChecks() {
         dialog.setAttribute("cancel-text", "Ignore");
         dialog.addEventListener('confirm', () => {
             const settingsOverlay = document.createElement('app-settings');
-            settingsOverlay.setAttribute("initial-section", "1");
+            settingsOverlay.setAttribute("initial-section", "3");
             document.body.appendChild(settingsOverlay);
             settingsOverlay.addEventListener('close', () => {
                 document.body.removeChild(settingsOverlay);
@@ -430,7 +430,7 @@ async function initialChecks() {
         dialog.setAttribute("cancel-text", "Ignore");
         dialog.addEventListener('confirm', () => {
             const settingsOverlay = document.createElement('app-settings');
-            settingsOverlay.setAttribute("initial-section", "2");
+            settingsOverlay.setAttribute("initial-section", "3");
             document.body.appendChild(settingsOverlay);
             settingsOverlay.addEventListener('close', () => {
                 document.body.removeChild(settingsOverlay);
@@ -450,7 +450,7 @@ async function initialChecks() {
         dialog.setAttribute("cancel-text", "Ignore");
         dialog.addEventListener('confirm', () => {
             const settingsOverlay = document.createElement('app-settings');
-            settingsOverlay.setAttribute("initial-section", "1");
+            settingsOverlay.setAttribute("initial-section", "3");
             document.body.appendChild(settingsOverlay);
             settingsOverlay.addEventListener('close', () => {
                 document.body.removeChild(settingsOverlay);

@@ -13,6 +13,7 @@ import { parseDialogue, parseNarration } from '../util/narration-and-dialogue.js
 import { whatIsWeatherLikeForCharacter } from '../util/character-info.js';
 import { makeTimestamp } from '../util/messages.js';
 import { getWeatherSystemForLocationAndWeather } from '../util/world.js';
+import { debug } from '../debug.js';
 
 const DUMMY_SENTENCES = [
     "The wind carried whispers of forgotten names across the empty plaza.",
@@ -111,7 +112,7 @@ function formatVoiceTags(tags) {
  */
 function buildNextMessageInstructions(DE, character, options, includeThirdPersonBeat) {
     const instructions = [];
-    
+
     const formattedCharacterName = DE.utils.templates.formatCharacterName(character);
 
     if (options.type === "narration") {
@@ -129,8 +130,10 @@ function buildNextMessageInstructions(DE, character, options, includeThirdPerson
         instructions.push("Write internal thoughts only in first person, without action beats or asterisks; the thoughts must help the character reason about their situation.");
     }
 
-    instructions.push("Advance the scene with new events. Do not repeat, summarize, or paraphrase previous text.");
-    return `\n# Write the next message like this\n\n${instructions.join(" ")}`;
+    if (options.type !== "thought") {
+        instructions.push("Advance the scene with new events. Do not repeat, summarize, or paraphrase previous text.");
+    }
+    return `# Write the next message like this\n\n${instructions.join(" ")}`;
 }
 
 /**
@@ -213,6 +216,7 @@ function replaceMultipleNewLines(text) {
  *   thinkingTags: Array<string> | null;
  *   reasoningField: string | null;
  *   nativeReasoning: boolean | null;
+ *   reasoningEffortMap?: Partial<Record<"none" | "low" | "medium" | "high" | "xhigh" | "max", string>>;
  *   maxModelLen?: number;
  * }} OpenAIModelEntry
  */
@@ -266,7 +270,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     /**
      * @param {DEngine} parent
      * @param {{
-     *   host?: string;
+     *   host?: string; // Comma-separated hosts, tried in order during initialization.
      *   embeddingHost?: string;
      *   apiKey?: string;
      *   embeddingApiKey?: string;
@@ -288,6 +292,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *    thinkingTags?: string[] | null;
      *    reasoningField?: string | null;
      *    nativeReasoning?: boolean | null;
+     *    reasoningEffortMap?: Partial<Record<"none" | "low" | "medium" | "high" | "xhigh" | "max", string>>;
      *    supportedLanguages?: string[];
      *    default?: boolean;
      *    defaultAnalysis?: boolean;
@@ -299,6 +304,12 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         super(parent);
         /** @type {typeof options} */
         this.options = options;
+
+        /**
+         * Base URL selected during initialization and reused for all requests.
+         * @type {string | null}
+         */
+        this.baseUrl = null;
 
         /**
          * When true, the adapter does not connect to any server. Instead it
@@ -318,7 +329,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
         /**
          * Detected server flavour. Populated during initialize().
-         * @type {"vllm" | "llama.cpp" | "unknown" | null}
+         * @type {"vllm" | "llama.cpp" | "fireworks" | "unknown" | null}
          */
         this.serverType = null;
 
@@ -445,6 +456,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 }
             }
             delete copy._raw;
+            delete copy.thoughts;
             return copy;
         });
     }
@@ -473,9 +485,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *   gear?: string,
      *   thinkingEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
      * }} deServerOptions
+     * @param {boolean} [falseRun]
      * @returns {Promise<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string;}>}
      */
-    async runInference(model, messages, standardOpenAIOptions, deServerOptions) {
+    async runInference(model, messages, standardOpenAIOptions, deServerOptions, falseRun = false) {
         if (deServerOptions.grammar && !deServerOptions.grammar.startsWith("root ::=")) {
             throw new Error("Grammar must start with 'root ::= ...', it is a limitation of the non-native modes so it is always enforced");
         }
@@ -505,15 +518,21 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             reasoningEffortToUse = deServerOptions.thinkingEffort;
         }
 
-        this.setReasoningEffort(payload, reasoningEffortToUse);
+        const mappedReasoningEffort = modelEntry.reasoningEffortMap?.[reasoningEffortToUse] ?? reasoningEffortToUse;
+        this.setReasoningEffort(payload, mappedReasoningEffort);
 
         const { grammar } = deServerOptions;
-        if (grammar && reasoningEffortToUse !== "none" && modelEntry.nativeReasoning === false) {
+        if (grammar && reasoningEffortToUse !== "none" && mappedReasoningEffort !== "none" && modelEntry.nativeReasoning === false) {
             const inlineTags = modelEntry.thinkingTags ?? ["<think>", "</think>"];
             this.addExtraOptions(payload, { ...deServerOptions, grammar: wrapThinkingGrammar(grammar, inlineTags, this.serverType === "vllm") });
         } else {
             // Match stops locally: even native models may emit inline thoughts.
             this.addExtraOptions(payload, deServerOptions);
+        }
+
+        if (falseRun) {
+            console.log({ payload, deServerOptions });
+            return { role: "assistant", content: "This is a false run. No server request was made.", thoughts: [], _raw: "This is a false run. No server request was made." };
         }
 
         // Inspect incoming text so generation stops before the server finishes.
@@ -550,7 +569,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
             return Number.isFinite(cutoff) ? cutoff : null;
         });
-        console.log({ payload, reply });
+        console.log({ payload, reply, deServerOptions });
         return reply;
     }
 
@@ -771,7 +790,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @returns {Promise<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string;}>}
      */
     async _chatCompletion(payload, modelEntry, stopAt = () => null) {
-        const baseUrl = (this.options.host || 'http://127.0.0.1:8765').replace(/\/$/, '');
+        const baseUrl = this.baseUrl;
         const headers = /** @type {Record<string, string>} */ ({ 'Content-Type': 'application/json' });
         if (this.options.apiKey) headers.Authorization = 'Bearer ' + this.options.apiKey;
         const controller = new AbortController();
@@ -909,7 +928,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     /**
      * 
      * @param {Record<string, any>} payload
-     * @param {"none" | "low" | "medium" | "high" | "xhigh" | "max"} effort
+     * @param {string} effort
      */
     setReasoningEffort(payload, effort) {
         // no-op by default
@@ -951,14 +970,28 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             return;
         }
 
-        const baseUrl = (this.options.host || 'http://127.0.0.1:8765').replace(/\/$/, '');
+        const hosts = (this.options.host || '').split(',').map(host => host.trim()).filter(Boolean);
+        if (hosts.length === 0) hosts.push('http://127.0.0.1:8765');
+        let baseUrl = '';
         const headers = /** @type {Record<string, string>} */ ({});
         if (this.options.apiKey) {
             headers['Authorization'] = `Bearer ${this.options.apiKey}`;
         }
 
         try {
-            const models = await this._fetchModels(baseUrl, headers);
+            /** @type {OpenAIModelEntry[]} */
+            let models = [];
+            for (let i = 0; i < hosts.length; i++) {
+                const candidate = hosts[i].replace(/\/$/, '');
+                try {
+                    models = await this._fetchModels(candidate, headers);
+                    baseUrl = candidate;
+                    break;
+                } catch (error) {
+                    if (i === hosts.length - 1) throw error;
+                }
+            }
+            this.baseUrl = baseUrl;
             this.availableModels = models;
             this.selectedModel = this._selectModel(models, this.options.model, 'default');
             this.analysisModel = this._selectModel(models, this.options.analysisModel, 'defaultAnalysis', this.selectedModel);
@@ -1022,13 +1055,17 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
     /**
      * Probes well-known server-specific endpoints to identify whether the
-     * remote is vLLM, llama.cpp, or an unrecognised OpenAI-compatible server.
+     * remote is vLLM, llama.cpp, Fireworks, or an unrecognised OpenAI-compatible server.
      *
      * @param {string} baseUrl
      * @param {Record<string, string>} headers
-     * @returns {Promise<"vllm" | "llama.cpp" | "unknown">}
+     * @returns {Promise<"vllm" | "llama.cpp" | "fireworks" | "unknown">}
      */
     async _detectServerType(baseUrl, headers) {
+        if (this._isFireworksHost(baseUrl)) {
+            console.log('InferenceServerOpenAICompatible: Identified server as Fireworks');
+            return 'fireworks';
+        }
         // llama.cpp server exposes /props with vocab / context-window metadata.
         try {
             const r = await fetch(`${baseUrl}/props`, { headers });
@@ -1052,6 +1089,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         return 'unknown';
     }
 
+    /** @param {string} baseUrl */
+    _isFireworksHost(baseUrl) {
+        return new URL(baseUrl).hostname === 'api.fireworks.ai';
+    }
+
     /** @param {string} language */
     setLanguage(language) {
         if (this.language === language) return;
@@ -1060,14 +1102,16 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     }
 
     /**
-     * /de-models accepts an array or an OpenAI-style {data: [...]} list.
+     * /de/models accepts an array or an OpenAI-style {data: [...]} list.
+     * Fireworks uses /v1/models directly; its model metadata is configured manually.
      * Overrides supply metadata without adding unavailable models.
      * @param {string} baseUrl
      * @param {Record<string, string>} headers
      * @returns {Promise<OpenAIModelEntry[]>}
      */
     async _fetchModels(baseUrl, headers) {
-        for (const endpoint of ['/de/models', '/v1/models']) {
+        const endpoints = this._isFireworksHost(baseUrl) ? ['/v1/models'] : ['/de/models', '/v1/models'];
+        for (const endpoint of endpoints) {
             try {
                 const response = await fetch(`${baseUrl}${endpoint}`, { headers });
                 if (!response.ok) throw new Error(`Server at ${baseUrl} returned HTTP ${response.status} from ${endpoint}`);
@@ -1089,6 +1133,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         return {
             id: String(model.id),
             nativeReasoning: typeof metadata.nativeReasoning === 'boolean' ? metadata.nativeReasoning : null,
+            reasoningEffortMap: metadata.reasoningEffortMap && typeof metadata.reasoningEffortMap === 'object'
+                ? Object.fromEntries(Object.entries(metadata.reasoningEffortMap).filter(([key, value]) =>
+                    ['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(key) && typeof value === 'string'))
+                : undefined,
             reasoningField: typeof metadata.reasoningField === 'string' ? metadata.reasoningField : null,
             thinkingTags: Array.isArray(metadata.thinkingTags) ? metadata.thinkingTags.map(String) : null,
             supportedLanguages: Array.isArray(metadata.supportedLanguages) ? metadata.supportedLanguages.map(String) : ['*'],
@@ -1123,12 +1171,12 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const language = this.language;
         const selected = language
             ? candidates.find(model => model.supportedLanguages.includes(language))
-                || candidates.find(model => model.supportedLanguages.includes('*'))
+            || candidates.find(model => model.supportedLanguages.includes('*'))
             : candidates[0];
         if (selected) return selected;
         if (fallback) return fallback;
         if (!required) return null;
-        throw new Error(`No ${role} model found${language ? ` for language "${language}"` : ''}. Select a model or set ${role}: true in Advanced Model Configuration.`);
+        throw new Error(`No ${role} model found${language ? ` for language "${language}"` : ''}. Select a model or set ${role}: true in Advanced Model Configuration; available models: ${models.map(model => model.id).join(', ') || '(none)'}`);
     }
 
     /** @param {OpenAIModelEntry[]} models @returns {string[]} */
@@ -1187,6 +1235,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         return out;
     }
 
+    canCountTokens() {
+        // No-op by default; subclasses may override to provide a token-counting implementation.
+        return true;
+    }
+
     /**
      * Infers the next message for a character narrative purposes
      * 
@@ -1203,8 +1256,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *   primaryEmotion: DEEmotionNames,
      *   emotionalRange: Array<DEEmotionNames>,
      *   type: "narration" | "dialogue" | "thought",
-     *   internalDescription: DEInternalDescriptionOfCharacter,
-     *   externalDescription: string,
      *   availableModes: Array<string>,
      *   availableSounds: Array<string>,
      *   forcedMode: string|null,
@@ -1227,13 +1278,13 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             characterRules: await Promise.all(Object.values(character.characterRules).map(rule => typeof rule.rule === "string" ? rule.rule : rule.rule({
                 char: character,
             }))),
-            description: options.internalDescription.general,
-            externalDescription: options.externalDescription,
+            description: options.perspective.internalDescription.general,
+            externalDescription: options.perspective.externalDescription,
             dislikes: character.dislikes,
             likes: character.likes,
             lore: DE.world.lore ? typeof DE.world.lore === "string" ? DE.world.lore : await DE.world.lore({ char: character }) : "",
-            relationships: options.internalDescription.relationships,
-            states: options.internalDescription.activeStates,
+            relationships: options.perspective.internalDescription.relevantRelationshipsSummary.map(({ title, summary }) => ({ title, description: summary })),
+            states: options.perspective.internalDescription.activeStates,
             worldRules: await Promise.all(Object.values(DE.worldRules).map(rule => typeof rule.rule === "string" ? rule.rule : rule.rule({
                 char: character,
             }))),
@@ -1246,9 +1297,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             mute: options.mute,
             additionalInjections: options.additionalInjections,
             perspective: options.perspective,
+            type: options.type,
         });
 
-        const nameFormatted = DE.utils.templates.formatCharacterName(character.name);
+        const nameFormatted = DE.utils.templates.formatCharacterName(character);
         const grammarInfo = generateGrammarForVoice(nameFormatted, options.forcedMode);
 
         let paddingUsed = 0;
@@ -1265,20 +1317,22 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             paddingUsed = grammarInfo.extraCharsThought;
         }
 
-        let tokensExhaustedApprox = 512; // initial buffer
-        const contextWindowSize = this.contextWindowSize;
+        if (this.canCountTokens()) {
+            let tokensExhaustedApprox = 512; // initial buffer
+            const contextWindowSize = this.contextWindowSize;
 
-        // wiggle room for system prompt
-        tokensExhaustedApprox += await this.countTokens(systemPrompt, model);
+            // wiggle room for system prompt
+            tokensExhaustedApprox += await this.countTokens(systemPrompt, model);
 
-        if (tokensExhaustedApprox >= contextWindowSize) {
-            throw new Error("System prompt is too long for the model's context window");
-        }
+            if (tokensExhaustedApprox >= contextWindowSize) {
+                throw new Error("System prompt is too long for the model's context window");
+            }
 
-        tokensExhaustedApprox += await this.countTokens(userPrompt, model);
+            tokensExhaustedApprox += await this.countTokens(userPrompt, model);
 
-        if (tokensExhaustedApprox >= contextWindowSize) {
-            throw new Error("User prompt is too long for the model's context window");
+            if (tokensExhaustedApprox >= contextWindowSize) {
+                throw new Error("User prompt is too long for the model's context window");
+            }
         }
 
         /** @type {Array<{role: "system" | "user" | "assistant", content: string, thoughts: string[], _raw?: string}>} */
@@ -1301,24 +1355,41 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             grammar: grammar || undefined,
         };
 
-        const result = await this.runInference(model, chatMessages, this._standardOpenAIOptions(), deServerOptions);
+        const result = await this.runInference(
+            model,
+            chatMessages,
+            this._standardOpenAIOptions(),
+            deServerOptions,
+            debug.ENABLED_FALSE_TALK_INFERENCE,
+        );
         // remove the first n paddingUsed characters
-        const contentWithoutPad = result.content.slice(paddingUsed);
+        const contentWithoutPad = debug.ENABLED_FALSE_TALK_INFERENCE ? "" : result.content.slice(paddingUsed);
 
         if (options.type === "dialogue") {
             return {
                 type: "dialogue",
-                fragments: await parseDialogue(DE, contentWithoutPad, character),
+                fragments: debug.ENABLED_FALSE_TALK_INFERENCE ? [
+                    {
+                        type: "dialogue",
+                        fragments: [
+                            "Well hello there! How are you doing today?",
+                        ],
+                    }
+                ] : await parseDialogue(DE, contentWithoutPad, character),
             };
         } else if (options.type === "narration") {
             return {
                 type: "narration",
-                fragments: await parseNarration(DE, contentWithoutPad, character),
+                fragments: debug.ENABLED_FALSE_TALK_INFERENCE ? [
+                    "The sun was setting over the horizon, casting a warm glow across the landscape. Birds chirped in the distance as the gentle breeze rustled through the trees.",
+                ] : await parseNarration(DE, contentWithoutPad, character),
             };
         }
         return {
             type: "thought",
-            fragments: await parseNarration(DE, contentWithoutPad, character),
+            fragments: debug.ENABLED_FALSE_TALK_INFERENCE ? [
+                "I wonder what the future holds for me. I hope I can make the right choices and find happiness.",
+            ] : await parseNarration(DE, contentWithoutPad, character),
         };
     }
 
@@ -1560,7 +1631,6 @@ RULE: Write all narration and actions in third person, not first person.
 RULE: Spoken dialogue is done in first person, and start with the character name followed by a colon eg. \`"<id:character-name>: This is spoken dialogue.\`
 RULE: Action beats inside a dialogue line must be wrapped in asterisks and written in third person eg. \`<id:character-name>: spoken words *<id:character-name> does something* more spoken words\`
 RULE: Asterisks are used exclusively to mark narration and action beats; never use asterisks for emphasis or bold text.
-RULE: Narration messages are plain without specifying a speaker and written, and in third person eg. \`As <id:character-name> hears this...\` written on their own line.
 RULE: Thoughts are written in first person just like dialogue in the form \`<id:character-name> (thought): This is a thought.\`.${options.worldRules.length ? `
 
 # World Rules:
@@ -1580,11 +1650,15 @@ ${options.worldRules.map(rule => `RULE: ${rule}`).join("\n")}
 
 # IMPORTANT: Always use identifiers for characters, locations and objects:
 
-Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. For example, <character-john-1:John> refers to a character named John.
+Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. For example, <character-1:John> refers to a character named John.
 
-Always use the identifiers even when referring to things using pronouns. For example, instead of saying merely "he" or "she", say "<character-john-1:He> was not feeling well, so he grabbed his <item-wallet-32:wallet> and went to the <location-hospital-5:hospital>."
+Each sentence must identify its character, location, and object references without relying on earlier sentences or the speaker prefix. Use identifiers in narration, dialogue, and thoughts, including for personal pronouns (I, me, you, he, him, she, her, it, we, us, they, them), reflexives (myself, yourself, himself, themselves), and possessives (my, mine, your, yours, his, her, hers, its, our, ours, their, theirs). Resolve each reference to the actual entity intended; a possessive does not necessarily refer to the sentence's subject.
 
-You can combine multiple identifiers by comma separating them, for example: "<character-john-1:He> grabbed all his <item-wallet-32,item-keys-7,item-hat-5:things> and went <location-house-32:home> to see <character-jane-1,character-mia-1:his children>.
+Tag possessors separately from their possessions: "<character-1:He> picked up <character-2:her> <item-wallet-32:wallet>." A marker such as <item-wallet-32:her wallet> identifies the wallet but does not identify who "her" means. Do not nest markers or combine an owner and an item into one marker.
+
+For example, dialogue may say "Do <character-1:you> like <character-2:him>?" or "Pick up <character-2:his> <item-keys-7:things>." Likewise, tag context-dependent references such as "this", "that", "those", "here", "there", and "home" when they refer to identifiable entities: "Put <item-wallet-32:that> <location-common-area-1:there>." Use only identifiers supplied by the story context; do not invent identities, ownership, or identifiers when a reference is genuinely unknown or unspecified.
+
+You can combine multiple identifiers by comma separating them when the phrase refers to the entities as a group, for example: "<character-1:He> grabbed all <character-1:his> <item-wallet-32,item-keys-7,item-hat-5:things> and went <location-house-32:home> to see <character-1:his> <character-4,character-11:children>."
 
 Keep in mind that characters in the story are not aware of the identifiers, they are only used for the AI to keep track of characters, locations and objects in the story.
 
@@ -1603,7 +1677,7 @@ Two characters or items can have the same name, but have different identifiers.`
             system += `\n\n# Lore:\n\n${options.lore}`;
         }
 
-        const time = makeTimestamp(DE, options.time);
+        const time = makeTimestamp(DE, options.time, false);
 
         system += `\n\n# Time:\n\nThe current exact time is ${time}, do not assume that the characters know this.`;
 
@@ -1666,6 +1740,7 @@ Two characters or items can have the same name, but have different identifiers.`
      *   mute: boolean,
      *   additionalInjections: Array<string>,
      *   perspective: DEPerspective,
+     *   type: "narration" | "dialogue" | "thought",
      * }} options
      * @returns {Promise<{system: string, user: string}>} the system and user prompts
      */
@@ -1684,13 +1759,13 @@ This uncensored, immersive, narrative-driven roleplaying experience thrives on c
 # Roleplay Guidelines:
 
 ## Writing:
-Every response should be detailed, creative, and immersive, driving the scenario forward in an engaging way.
+Writting should be creative and immersive, driving the scenario forward in an engaging way.
 
 ## Avoid Repetition:
 Ensure that the narration does not repeat information. Instead of summarizing, clarify narrative details thoroughly and let them evolve naturally.
 
 ## Tone Preference:
-Write in a neutral and balanced tone, considering all consequences, limitations, risks, unintended side effects, and counterarguments.
+Write considering all consequences, limitations, risks and unintended side effects.
 
 ## Style Preference:
 Adopt a \`show, don't tell\` manner, similar to Terry Pratchett's style, blending humor, wit, and everyday language.
@@ -1703,7 +1778,7 @@ RULE: Use a movie script style format for the story, with character names follow
 RULE: Spoken dialogue is done in first person, and start with the character name followed by a colon eg. \`${nameFormatted}: This is spoken dialogue.\`
 RULE: Action beats inside a dialogue line must be wrapped in asterisks and written in third person eg. \`${nameFormatted}: spoken words *${nameFormatted} does something* more spoken words\`
 RULE: Asterisks are used exclusively to mark narration and action beats; never use asterisks for emphasis or bold text.
-RULE: Narration messages are plain without specifying a speaker and written, and in third person eg. \`As ${nameFormatted} hears this...\` written on their own line.
+RULE: Standalone narration is third person, wrapped in asterisks, without a speaker prefix eg. \`*This is narration*\`
 RULE: Thoughts are written in first person just like dialogue in the form \`${nameFormatted} (thought): This is a thought.\`.${characterRules.length ? `
 
 # ${nameFormatted} Rules:
@@ -1729,11 +1804,15 @@ ${DE.utils.templates.formatCharacterName(character)} (thought): This is a though
 
 # IMPORTANT: Always use identifiers for characters, locations and objects:
 
-Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. For example, <character-john-1:John> refers to a character named John.
+Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. For example, <character-1:John> refers to a character named John.
 
-Always use the identifiers even when referring to things using pronouns. For example, instead of saying merely "he" or "she", say "<character-john-1:He> was not feeling well, so he grabbed his <item-wallet-32:wallet> and went to the <location-hospital-5:hospital>."
+Each sentence must identify its character, location, and object references without relying on earlier sentences or the speaker prefix. Use identifiers in narration, dialogue, and thoughts, including for personal pronouns (I, me, you, he, him, she, her, it, we, us, they, them), reflexives (myself, yourself, himself, themselves), and possessives (my, mine, your, yours, his, her, hers, its, our, ours, their, theirs). Resolve each reference to the actual entity intended; a possessive does not necessarily refer to the sentence's subject.
 
-You can combine multiple identifiers by comma separating them, for example: "<character-john-1:He> grabbed all his <item-wallet-32,item-keys-7,item-hat-5:things> and went <location-house-32:home> to see <character-jane-1,character-mia-1:his children>.
+Tag possessors separately from their possessions: "<character-1:He> picked up <character-2:her> <item-wallet-32:wallet>." A marker such as <item-wallet-32:her wallet> identifies the wallet but does not identify who "her" means. Do not nest markers or combine an owner and an item into one marker.
+
+For example, dialogue may say "Do <character-1:you> like <character-2:him>?" or "Pick up <character-2:his> <item-keys-7:things>." Likewise, tag context-dependent references such as "this", "that", "those", "here", "there", and "home" when they refer to identifiable entities: "Put <item-wallet-32:that> <location-common-area-1:there>." Use only identifiers supplied by the story context; do not invent identities, ownership, or identifiers when a reference is genuinely unknown or unspecified.
+
+You can combine multiple identifiers by comma separating them when the phrase refers to the entities as a group, for example: "<character-1:He> grabbed all <character-1:his> <item-wallet-32,item-keys-7,item-hat-5:things> and went <location-house-32:home> to see <character-1:his> <character-4,character-11:children>."
 
 Keep in mind that characters in the story are not aware of the identifiers, they are only used for the AI to keep track of characters, locations and objects in the story.
 
@@ -1748,7 +1827,7 @@ Two characters or items can have the same name, but have different identifiers.`
         }
 
         if (relationships.length > 0) {
-            system += `\n\n# ${nameFormatted}'s Relationships:\n\n`;
+            system += `\n\n# ${nameFormatted}'s Currently Most Relevant Relationships Summaries:`;
             for (const relationship of relationships) {
                 system += `\n\n## ` + relationship.title + `\n\n` + relationship.description;
             }
@@ -1758,7 +1837,7 @@ Two characters or items can have the same name, but have different identifiers.`
             system += `\n\n# Lore:\n\n${lore}`;
         }
 
-        const time = makeTimestamp(DE, options.perspective.timeOfPerspective);
+        const time = makeTimestamp(DE, options.perspective.timeOfPerspective, false);
 
         system += `\n\n# Time:\n\nThe current exact time is ${time}, ${nameFormatted} needs to see it in a clock or remember from memory to know it.`;
 
@@ -1882,7 +1961,7 @@ Two characters or items can have the same name, but have different identifiers.`
             user += `\n- ${nameFormatted} does not have any calendars visible/accessible to them, so they must rely on their own memory or perception to determine the current date.`;
         }
 
-        if (narrativeEffects.length > 0 ) {
+        if (narrativeEffects.length > 0) {
             user += `\n\n# When narrating ENSURE that:\n`;
         }
         for (const effect of narrativeEffects) {
@@ -1894,7 +1973,11 @@ Two characters or items can have the same name, but have different identifiers.`
         // like class or something to grab some general DE item interaction manager that adds extra information to the prompt
 
         if (followingAction) {
-            user += `\n\n# IMPORTANT The following action must be executed:\n\n${followingAction}`;
+            if (options.type === "dialogue" || options.type === "narration") {
+                user += `\n\n# IMPORTANT Advance the scene with this action:\n\n${followingAction}`;
+            } else {
+                user += `\n\n# IMPORTANT:\n\n${followingAction}`;
+            }
         }
 
         user += `\n\n${options.nextMessageInstructions}`;

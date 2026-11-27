@@ -1,8 +1,9 @@
 /**
- * Adapter for vLLM servers exposing an OpenAI-compatible API, configured for
+ * Adapter for vLLM, llama.cpp and Fireworks OpenAI-compatible APIs, configured for
  * uncensored content generation.
  */
 
+import { debug } from '../debug.js';
 import { DEngine } from '../index.js';
 import { InferenceServerOpenAICompatible } from './adapter-openai-compatible.js';
 
@@ -32,6 +33,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      *     thinkingTags?: string[] | null;
      *     reasoningField?: string | null;
      *     nativeReasoning?: boolean | null;
+     *     reasoningEffortMap?: Partial<Record<"none" | "low" | "medium" | "high" | "xhigh" | "max", string>>;
      *     supportedLanguages?: string[];
      *     default?: boolean;
      *     defaultAnalysis?: boolean;
@@ -43,6 +45,10 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
         super(parent, options);
         /** @type {typeof options} */
         this.options = options;
+    }
+
+    canCountTokens() {
+        return this.serverType === 'vllm' || this.serverType === 'llama.cpp';
     }
 
     /**
@@ -64,7 +70,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
             throw new Error("Adapter is not initialized");
         }
 
-        const baseUrl = (this.options.host || 'http://127.0.0.1:8765').replace(/\/$/, '');
+        const baseUrl = this.baseUrl;
         const headers = /** @type {Record<string, string>} */ ({ 'Content-Type': 'application/json' });
         if (this.options.apiKey) {
             headers['Authorization'] = `Bearer ${this.options.apiKey}`;
@@ -136,6 +142,10 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
             //     payload.continue_final_message = true;
             //     payload.add_generation_prompt = false;
             // }
+        } else if (this.serverType === 'fireworks') {
+            // Fireworks rejects the local-server sentinel; omit it to use provider defaults.
+            if (payload.top_k === -1) delete payload.top_k;
+            if (grammar) payload.response_format = { type: 'grammar', grammar };
         } else if (this.serverType === 'llama.cpp') {
             // llama.cpp accepts a raw GBNF `grammar` field.
             if (grammar) payload.grammar = grammar;
@@ -201,7 +211,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
             return;
         }
 
-        const baseUrl = (this.options.host || 'http://127.0.0.1:8765').replace(/\/$/, '');
+        const baseUrl = this.baseUrl;
         const headers = /** @type {Record<string, string>} */ ({ 'Content-Type': 'application/json' });
         if (this.options.apiKey) {
             headers['Authorization'] = `Bearer ${this.options.apiKey}`;
@@ -235,10 +245,12 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
     /**
      * 
      * @param {Record<string, any>} payload
-     * @param {"none" | "low" | "medium" | "high" | "xhigh" | "max"} level
+     * @param {string} level
      */
-    async setReasoningEffort(payload, level) {
-        if (this.serverType === 'vllm') {
+    setReasoningEffort(payload, level) {
+        if (this.serverType === 'fireworks') {
+            payload.reasoning_effort = level;
+        } else if (this.serverType === 'vllm') {
             if (level === 'none') {
                 payload.reasoning_effort = "none";
                 payload.reasoning_budget = 0;
@@ -269,9 +281,14 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      * @returns {Promise<void>}
      */
     async _ensureGrammarAndThinking() {
-        if (this.serverType !== 'vllm' && this.serverType !== 'llama.cpp') {
+        if (!debug.ENABLED_STARTUP_GRAMMAR_CHECK) {
+            console.warn('InferenceAdapterVLLandLlamaMUncensored: Skipping grammar-constrained decoding and thinking verification (debug.ENABLED_STARTUP_GRAMMAR_CHECK is false)');
+            return;
+        }
+
+        if (this.serverType !== 'vllm' && this.serverType !== 'llama.cpp' && this.serverType !== 'fireworks') {
             const msg = `Grammar-constrained decoding is not supported by the detected server type: "${this.serverType}". ` +
-                `Only "vllm" and "llama.cpp" servers are supported.`;
+                `Only "vllm", "llama.cpp" and "fireworks" servers are supported.`;
             this.reason = msg;
             this.triggerOnConnectionStatusChange(false, msg);
             throw new Error(msg);
@@ -350,7 +367,9 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
             if (produced !== forcedLiteral) {
                 const hint = this.serverType === 'vllm'
                     ? 'Ensure vLLM honours the `structured_outputs.grammar` field with GBNF grammars and exposes reasoning separately from content.'
-                    : 'Ensure llama.cpp is built with grammar support and exposes reasoning separately from content.';
+                    : this.serverType === 'fireworks'
+                        ? 'Ensure Fireworks honours `response_format` with type "grammar" and the selected model supports reasoning with grammar enabled.'
+                        : 'Ensure llama.cpp is built with grammar support and exposes reasoning separately from content.';
                 const msg = `Grammar-constrained decoding verification failed for model "${modelId}": ` +
                     `expected the forced output "${forcedLiteral}" but got "${produced}". ${hint}`;
                 this.reason = msg;
@@ -385,7 +404,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
             return;
         }
 
-        const baseUrl = (this.options.host || 'http://127.0.0.1:8765').replace(/\/$/, '');
+        const baseUrl = this.baseUrl;
         const headers = /** @type {Record<string, string>} */ ({ 'Content-Type': 'application/json' });
         if (this.options.apiKey) {
             headers['Authorization'] = `Bearer ${this.options.apiKey}`;

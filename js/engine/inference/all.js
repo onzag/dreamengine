@@ -25,8 +25,8 @@ export const INFERENCE_ADAPTERS = {
         settings: async () => ({
             // ALWAYS USE HOST when adding more adapters, this is used across the app to determine the host regardless of the adapter
             host: {
-                label: "vLLM/Llama Host",
-                description: "The base URL of the vLLM server exposing an OpenAI-compatible API, e.g. https://myserver.com:8765",
+                label: "vLLM/Llama/Fireworks Host",
+                description: "The base URL of the OpenAI-compatible server, e.g. https://myserver.com:8765 or https://api.fireworks.ai/inference (without /v1).",
                 default: "https://localhost:8765",
                 type: "string",
                 placeholder: "Enter vLLM host",
@@ -104,7 +104,7 @@ export const INFERENCE_ADAPTERS = {
             },
             topK: {
                 label: "Top K",
-                description: "Limits sampling to the top K most likely tokens. -1 disables this.",
+                description: "Limits sampling to the top K most likely tokens. -1 disables this on local servers; Fireworks omits the parameter to use its default (explicit values: 0-100).",
                 default: -1,
                 type: "number",
                 integer: true,
@@ -119,7 +119,7 @@ export const INFERENCE_ADAPTERS = {
             },
             analysisTopK: {
                 label: "Analysis Top K",
-                description: "Same as Top K, but used for prompt analysis. -1 disables this.",
+                description: "Same as Top K, but used for prompt analysis. -1 uses the Fireworks default or disables top-k on local servers.",
                 default: -1,
                 type: "number",
                 integer: true,
@@ -162,9 +162,9 @@ export const INFERENCE_ADAPTERS = {
             },
             advancedVLLMLLAMA: {
                 label: "Advanced Model Configuration",
-                description: "Overrides to use for specific models. This is an advanced feature and should only be used if you know what you're doing. The format is a JSON object where keys are model IDs and values are objects with the following optional properties: `thinkingTags` (array of strings), `reasoningField` (string), `nativeReasoning` (boolean), `supportedLanguages` (array of language codes; use * for all languages), and `default`, `defaultAnalysis`, `defaultEmbedding` (booleans). These override metadata from /de-models (falling back to /v1/models). Multiple defaults can serve different languages.",
+                description: "Overrides to use for specific models. This is an advanced feature and should only be used if you know what you're doing. The format is a JSON object where keys are model IDs and values are objects with the following optional properties: `thinkingTags` (array of strings), `reasoningField` (string), `nativeReasoning` (boolean), `reasoningEffortMap` (object mapping none, low, medium, high, xhigh, or max to provider-specific strings, e.g. {\"xhigh\":\"high\",\"max\":\"high\"}; omitted levels pass through unchanged; applies to main and analysis requests on all server types), `supportedLanguages` (array of language codes; use * for all languages), and `default`, `defaultAnalysis`, `defaultEmbedding` (booleans). These override metadata from /de/models (falling back to /v1/models). Fireworks uses /v1/models directly and requires manual reasoning metadata. Multiple defaults can serve different languages.",
                 default: "",
-                type: "string",
+                type: "text",
                 placeholder: "Enter model metadata overrides as JSON, or leave blank to use server metadata",
             },
             useExperimentalTestMode: await gbnfDetectionPromise.then(() => (gbnfAvailable ? {
@@ -184,11 +184,11 @@ export const INFERENCE_ADAPTERS = {
             embeddingApiKey: await getConfigValue("embeddingApiKey"),
             temperature: await getConfigValue("temperature"),
             topP: await getConfigValue("topP") || 0.95,
-            topK: await getConfigValue("topK") || -1,
+            topK: await getConfigValue("topK") ?? -1,
             repetitionPenalty: await getConfigValue("repetitionPenalty") || 1.0,
             analysisTemperature: await getConfigValue("analysisTemperature") || 0.4,
             analysisTopP: await getConfigValue("analysisTopP") || 0.95,
-            analysisTopK: await getConfigValue("analysisTopK") || -1,
+            analysisTopK: await getConfigValue("analysisTopK") ?? -1,
             analysisRepetitionPenalty: await getConfigValue("analysisRepetitionPenalty") || 1.0,
             analysisReasoningEffort: await getConfigValue("analysisReasoningEffort") || "medium",
             useExperimentalTestMode: await getConfigValue("useExperimentalTestMode") || false,

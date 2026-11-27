@@ -10,8 +10,18 @@ import { convertMessagesToSimpleList, getHistoryFragment, getNameIdentificationF
 /**
  * @param {DEngine} engine 
  * @param {DECompleteCharacterReference} character
+ * @param {Array<{
+ *    actionObject: DEResolvedActionPromptInjection;
+ *    action: string | null;
+ *    narrativeAction: string | null;
+ * }>} actionsToTake
+ * @param {string|null} extraContext
+ * @returns {Promise<{
+ *    primaryEmotion: DEEmotionNames;
+ *    emotionalRange: DEEmotionNames[];
+ * }>}
  */
-export async function calculateEmotionForCharacter(engine, character) {
+export async function calculateEmotionForCharacter(engine, character, actionsToTake = [], extraContext = null) {
     if (!engine.deObject) {
         throw new Error("DEngine not initialized");
     } else if (!engine.inferenceAdapter) {
@@ -35,6 +45,26 @@ export async function calculateEmotionForCharacter(engine, character) {
      * @type {DEEmotionNames[]}
      */
     let emotionalRange = [];
+
+    for (const action of actionsToTake) {
+        if (action.actionObject.primaryEmotion) {
+            if ((action.actionObject.dominance || 0) > primaryEmotionDominance) {
+                primaryEmotion = action.actionObject.primaryEmotion;
+                primaryEmotionDominance = action.actionObject.dominance || 0;
+                emotionalRange = [];
+            } else if (action.actionObject.dominance === primaryEmotionDominance) {
+                emotionalRange.push(action.actionObject.primaryEmotion);
+            }
+        }
+
+        if (action.actionObject.emotionalRange) {
+            if ((action.actionObject.dominance || 0) > primaryEmotionDominance) {
+                emotionalRange = [...action.actionObject.emotionalRange];
+            } else if ((action.actionObject.dominance || 0) === primaryEmotionDominance) {
+                emotionalRange = emotionalRange.concat(action.actionObject.emotionalRange.filter((emotion) => !emotionalRange.includes(emotion)));
+            }
+        }
+    }
 
     for (const state of internalDescription.activeStates) {
         const stateDominance = state.stateInfo.dominance || 0;
@@ -70,6 +100,9 @@ export async function calculateEmotionForCharacter(engine, character) {
     });
 
     if (!primaryEmotion) {
+        const statesDescriptions = internalDescription.activeStates.filter((state) => state.expressive).map((state) => {
+            return `- ${ourCharacterName} is ${state.expressive}`;
+        }).join("\n");
         const systemPromptForEmotion = engine.inferenceAdapter.buildSystemPromptForQuestioningAgent(
             `You are an assistant that analyzes the emotional state of a character ${ourCharacterName} based on their current situation, active states, and the actions they are about to take.\n` +
             "You must decide which emotions from the list of potential emotions is the character about to primarily feel",
@@ -77,10 +110,15 @@ export async function calculateEmotionForCharacter(engine, character) {
                 "You must answer with a list of emotions that is comma separated, and the first emotion in the list will be the primary emotion that the character is feeling. The rest of the emotions in the list are also part of the emotional range of the character, but are not as strongly felt as the primary emotion.",
             ],
             ([
-                "## " + ourCharacterName + "'s Description:" +
+                "## " + ourCharacterName + "'s Description:\n\n" +
                 externalDescription.descriptionForUser,
                 internalDescription.general,
-            ]).join("\n\n"),
+                extraContext ? extraContext : null,
+                statesDescriptions ? "## Keep in mind:\n\n" + statesDescriptions : null,
+                actionsToTake.length ? "## Actions to be taken:\n\n" + actionsToTake.map((action) => {
+                    return " - " + action.action + (action.narrativeAction ? "\n - " + action.narrativeAction : "");
+                }).join("\n") : null,
+            ].filter((section) => !!section)).join("\n\n"),
         );
 
         const emotionsCharacterCantFeel = Object.keys(character.emotions).filter((emotion) =>
@@ -148,4 +186,9 @@ export async function calculateEmotionForCharacter(engine, character) {
 
     engine.deObject.stateFor[character.id].primaryEmotion = primaryEmotion || "neutral";
     engine.deObject.stateFor[character.id].emotionalRange = emotionalRange;
+
+    return {
+        primaryEmotion: primaryEmotion || "neutral",
+        emotionalRange: emotionalRange,
+    };
 }

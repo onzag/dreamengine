@@ -3,7 +3,7 @@
  * @property {string} label
  * @property {string} [placeholder]
  * @property {string} description
- * @property {"boolean" | "string" | "number" | "select"} type
+ * @property {"boolean" | "string" | "text" | "number" | "select"} type - Text renders as an auto-growing multiline field.
  * @property {string|boolean|number} [default]
  * @property {number} [min] - For number type: minimum allowed value
  * @property {number} [max] - For number type: maximum allowed value

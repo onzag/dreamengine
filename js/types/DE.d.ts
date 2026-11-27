@@ -1311,6 +1311,245 @@ declare interface DEVoiceDescription {
     modes: DEVoiceMode[];
 }
 
+declare interface DECharacterBondGraduation {
+    foe: number;
+    hostile: number;
+    antagonistic: number;
+    unfriendly: number;
+    unpleasant: number;
+    acquaintance: number;
+    friend: number;
+    goodFriend: number;
+    closeFriend: number;
+    bestFriend: number;
+}
+
+declare interface DECharacterBondSecondaryGraduation {
+    slight: number;
+    moderate: number;
+    strong: number;
+    veryStrong: number;
+}
+
+declare interface DECharacterBondRelevancy {
+    foe: boolean;
+    hostile: boolean;
+    antagonistic: boolean;
+    unfriendly: boolean;
+    unpleasant: boolean;
+    acquaintance: boolean;
+    friend: boolean;
+    goodFriend: boolean;
+    closeFriend: boolean;
+    bestFriend: boolean;
+}
+
+declare interface DECharacterBondSecondaryRelevancy {
+    none: boolean;
+    slight: boolean;
+    moderate: boolean;
+    strong: boolean;
+    veryStrong: boolean;
+}
+
+declare interface DECharacterBonds {
+    /**
+     * The bond system type, an arbitrary string to identify the bond system
+     * by default DE engine will provide "DEFAULT" and "DEFAULT_WITH_ROMANCE"
+     * this helps potential scripts and systems identify which bond system is being used
+     * and apply specific logic if needed
+     */
+    system: string;
+    /**
+     * The bond system is creepy if the second bond 2 graduation tracks a negative effect
+     * this is used to detect creeps, rather than romance
+     */
+    bond2DoesNotTrackAttraction: boolean;
+    /**
+     * The bond system is familyb creepy if the second bond 2 graduation tracks a negative effect but only for family members, this is used to detect creepy family trying
+     * to engage in inappropriate interactions with their family members
+     */
+    bond2DoesNotTrackAttractionForFamily: boolean;
+    /**
+     * The bond declarations that define how bonds evolve and their descriptions
+     * these get injected into reasoning prompts to help the character reason about
+     * their relationships
+     * 
+     * It is recommended to use a bond declaration template after all covering the entire bond spectrum
+     * can be very tedious, so using DE.utils.generateFrienshipOnlyBondDeclarationTemplate or
+     * DE.utils.generateRomanticEnabledBondDeclarationTemplate is recommended
+     * 
+     * The default is -100 to 0 for stranger bad bond, called the stranger bad bond.
+     * 0 to 5 for neutral stranger bond, called the stranger neutral bond.
+     * 5 to 100 for stranger good bond, called the stranger good bond.
+     * 
+     * It is recommended to set the stranger bond breakaway values to 10 by absolute weight,
+     * and something like 30 minutes to break away from stranger bonds to regular bonds and
+     * turn them into aquintance bonds (or unpleasant bonds if negative)
+     * 
+     * None of the stranger bonds have secondary bond levels
+     * 
+     * Other normal bonds are divided as follows by default:
+     * -100 to -50: foe bond
+     * -50 to -35: hostile bond
+     * -35 to -20: antagonistic bond
+     * -20 to -10: unfriendly bond
+     * -10 to 0: unpleasant bond
+     * 0 to 10: acquaintance bond
+     * 10 to 20: friendly bond
+     * 20 to 35: good friend bond
+     * 35 to 50: close friend bond
+     * 50 to 100: best friend bond
+     * 
+     * By default the secondary bond graduation goes as follows:
+     * 0 to 10: no romantic interest
+     * 10 to 20: slight romantic interest
+     * 20 to 35: romantic interest
+     * 35 to 50: strong romantic interest
+     * 50 to 100: deeply in love
+     * 
+     * In the negative side of the primary bond it could be used in a one-sided manner
+     * which basically indicates a romantic creep or stalker type of bond
+     * 0 to 10: no romance
+     * 10 to 20: creepy interest
+     * 20 to 35: obsessive interest
+     * 35 to 50: stalking interest
+     * 50 to 100: abuser interest
+     * 
+     * It is recommended to use the DE.utils.generateRomanticEnabledBondDeclarationTemplate function
+     * to generate a bond declaration template that covers the entire bond spectrum with both primary
+     * and secondary bonds, these bond systems can get very complex so they are expected to be defined
+     * manually in the spawn scripts of characters
+     * 
+     * There is also DE.utils.generateFrienshipOnlyBondDeclarationTemplate function that generates a bond declaration template
+     * without any romantic possibilities, this is useful for characters that should not have romantic bonds
+     * for example, children or asexual characters; still it is required that you define these hard limitations
+     * in each bond declaration description to avoid the LLM assuming romantic/sexual interactions are allowed
+     * 
+     * A romantic enabled bond declaration can also be used with children or asexual characters but
+     * used to find out creepy or obsessive bonds using the secondary graduation in both sides, so the characters
+     * can actually react to creepy or obsessive bonds towards them and react to consistent sexual or romantic advances
+     * that way if they break a threshold you may have the character go away from the abuser or stalker even if the interactions
+     * may seem well intentioned but accumulate into a creepy or obsessive bond over time; for example, a parent with a great
+     * bond towards their child may have a creepy bond if they keep making sexual advances towards them, and if you have a romatic
+     * enabled bond declaration template you can have the child character react to that creepy bond and try to avoid the parent
+     * and seek help from others even if it is in the positive graduation of the primary bond.
+     * 
+     * These will also affect the user so you can literally get the player character arrested if you use bonds
+     * this way to detect this and then have a NPC script that makes them call the police or similar authorities
+     * 
+     * If you have characters (eg. children) that should not have romantic bonds, you may use
+     * the DE.utils.generateFrienshipOnlyBondDeclarationTemplate function instead
+     * 
+     * You need to be explicit in each bond declaration that no sexual or romantic interactions should happen
+     * in the bond description, otherwise the LLM may assume romantic/sexual interactions are allowed
+     */
+    declarations: Array<DEBondDeclaration>;
+    /**
+     * Graduation of the bond 2 level for the romantic or creepy interest
+     */
+    bond2Graduation: DECharacterBondSecondaryGraduation;
+    bondGraduation: DECharacterBondGraduation;
+    bondAlwaysRelevant: DECharacterBondRelevancy;
+    bond2AlwaysRelevant: DECharacterBondSecondaryRelevancy;
+    /**
+     * When a neutral interaction happens, the bond changes by this amount (multiplied by the multipliers given and the fine tune value)
+     */
+    neutralInteractionBondChange: number;
+    /**
+     * The absolute weight that a bond has before breaking away from a stranger bond to a regular bond
+     * once the character has interacted enough with a stranger and the bond weight surpasses this value
+     * the bond type changes from stranger bond to regular bond
+     * 
+     * This is an absolute value, so both positive and negative bonds can break away from stranger bonds
+     * once they surpass this weight
+     */
+    strangerBreakawayBondWeightAbsolute: number;
+    /**
+     * The amount of time in minutes required with a stranger to break away from a stranger bond to a regular bond
+     * once the character has spent enough time with a stranger and the time spent surpasses this value
+     * the bond type changes from stranger bond to regular bond
+     */
+    strangerBreakawayTimeMinutes: number;
+    /**
+     * Once a stranger bond is broken away from, the bond weight is multiplied by this value
+     * to determine the starting bond weight of the new regular bond
+     * 
+     * For example, if the stranger bond was -10, and the multiplier is 1.5, the new regular bond
+     * will start at -15
+     * 
+     * It is recommended to have a value higher than 1 to emulate negative bias towards strangers that had a 
+     * negative first impression
+     */
+    strangerNegativeMultiplier: number;
+    /**
+     * Once a stranger bond is broken away from, the bond weight is multiplied by this value
+     * to determine the starting bond weight of the new regular bond
+     * 
+     * For example, if the stranger bond was 10, and the multiplier is 0.5, the new regular bond
+     * will start at 5
+     * 
+     * It is recommended to have a value lower than 1 to emulate the difficulty of building strong relationships
+     * from first impressions alone
+     */
+    strangerPositiveMultiplier: number;
+    /**
+     * A fine tune value that is multiplied to bond changes to make bonds evolve slightly faster or slower
+     * for example, a value of 1.2 makes bonds evolve 20% faster, while a value of 0.8 makes bonds evolve 20% slower
+     * this is useful to adjust the overall pacing of bond evolution in the story
+     * 
+     * The default value is 1.0 which means no fine tuning is applied
+     */
+    bondChangeFineTune: number;
+    /**
+     * A fine tune value that is multiplied to negative bond changes to make negative reactions have a stronger impact
+     * on bond evolution, for example, a value of 1.5 makes negative bond changes 50% stronger, while a value of 1.0 means no change
+     * this is useful to simulate negativity bias in human relationships where negative interactions tend to have a stronger impact
+     * than positive ones.
+     * 
+     * While these should be cooked in the bond declarations via their weight, this global multiplier allows to adjust the overall negativity bias
+     * in the story without having to modify each bond declaration individually
+     * 
+     * The default value is 1.0 which means no negativity bias is applied
+     */
+    bondChangeNegativityBias: number;
+    /**
+     * Used for general description that affect any bond towards anyone, and they do not get specified at a
+     * per character level
+     * 
+     * For example:
+     * 
+     * "{{char}} will not allow anyone to get too close to {{format_object_pronoun char}} and keeps people at arm's length."
+     * 
+     * or
+     * 
+     * "{{char}} is very cautious and takes time to build trust with others."
+     */
+    descriptionGeneralInjection: DEStringTemplateCharOnly | null;
+
+    /**
+     * A string template that describes generally how the character feels about the surrounding strangers
+     * this is used to inject into relationships, usually the title will be something like
+     * 
+     * <character-a:Stranger> (Other Surrounding Strangers)
+     * 
+     * or
+     * 
+     * <character-a,character-b,character-c:Everyone Else> (Other Surrounding Strangers)
+     * 
+     * And your description should be like
+     * 
+     * "{{char}} feels indifferent towards the surrounding strangers."
+     * 
+     * these strangers are non-interacting, basically just part of a crowd that the character doesn't know about and has had zero
+     * relationship or contact with ever.
+     * 
+     * You can even count the strangers by using DE.utils.characterInfo.getSurroundingCharacters and check for the total stranger count,
+     * you might want to use in perspective for an accurate list of what they actually see
+     */
+    totalStrangersBondDescription: DEStringTemplateCharAndOthers;
+};
+
 // confronted 
 
 declare interface DECompleteCharacterReference extends DEMinimalCharacterReference {
@@ -1526,216 +1765,7 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
      * just have bond between -100 to 0 (for stranger that give negative interactions) and 0 to 100 (for strangers that give positive interactions)
      * you can refer to bonds in the state conditions
      */
-    bonds: {
-        /**
-         * The bond system type, an arbitrary string to identify the bond system
-         * by default DE engine will provide "DEFAULT" and "DEFAULT_WITH_ROMANCE"
-         * this helps potential scripts and systems identify which bond system is being used
-         * and apply specific logic if needed
-         */
-        system: string;
-        /**
-         * The bond system is creepy if the second bond 2 graduation tracks a negative effect
-         * this is used to detect creeps, rather than romance
-         */
-        bond2DoesNotTrackAttraction: boolean;
-        /**
-         * The bond system is familyb creepy if the second bond 2 graduation tracks a negative effect but only for family members, this is used to detect creepy family trying
-         * to engage in inappropriate interactions with their family members
-         */
-        bond2DoesNotTrackAttractionForFamily: boolean;
-        /**
-         * The bond declarations that define how bonds evolve and their descriptions
-         * these get injected into reasoning prompts to help the character reason about
-         * their relationships
-         * 
-         * It is recommended to use a bond declaration template after all covering the entire bond spectrum
-         * can be very tedious, so using DE.utils.generateFrienshipOnlyBondDeclarationTemplate or
-         * DE.utils.generateRomanticEnabledBondDeclarationTemplate is recommended
-         * 
-         * The default is -100 to 0 for stranger bad bond, called the stranger bad bond.
-         * 0 to 5 for neutral stranger bond, called the stranger neutral bond.
-         * 5 to 100 for stranger good bond, called the stranger good bond.
-         * 
-         * It is recommended to set the stranger bond breakaway values to 10 by absolute weight,
-         * and something like 30 minutes to break away from stranger bonds to regular bonds and
-         * turn them into aquintance bonds (or unpleasant bonds if negative)
-         * 
-         * None of the stranger bonds have secondary bond levels
-         * 
-         * Other normal bonds are divided as follows by default:
-         * -100 to -50: foe bond
-         * -50 to -35: hostile bond
-         * -35 to -20: antagonistic bond
-         * -20 to -10: unfriendly bond
-         * -10 to 0: unpleasant bond
-         * 0 to 10: acquaintance bond
-         * 10 to 20: friendly bond
-         * 20 to 35: good friend bond
-         * 35 to 50: close friend bond
-         * 50 to 100: best friend bond
-         * 
-         * By default the secondary bond graduation goes as follows:
-         * 0 to 10: no romantic interest
-         * 10 to 20: slight romantic interest
-         * 20 to 35: romantic interest
-         * 35 to 50: strong romantic interest
-         * 50 to 100: deeply in love
-         * 
-         * In the negative side of the primary bond it could be used in a one-sided manner
-         * which basically indicates a romantic creep or stalker type of bond
-         * 0 to 10: no romance
-         * 10 to 20: creepy interest
-         * 20 to 35: obsessive interest
-         * 35 to 50: stalking interest
-         * 50 to 100: abuser interest
-         * 
-         * It is recommended to use the DE.utils.generateRomanticEnabledBondDeclarationTemplate function
-         * to generate a bond declaration template that covers the entire bond spectrum with both primary
-         * and secondary bonds, these bond systems can get very complex so they are expected to be defined
-         * manually in the spawn scripts of characters
-         * 
-         * There is also DE.utils.generateFrienshipOnlyBondDeclarationTemplate function that generates a bond declaration template
-         * without any romantic possibilities, this is useful for characters that should not have romantic bonds
-         * for example, children or asexual characters; still it is required that you define these hard limitations
-         * in each bond declaration description to avoid the LLM assuming romantic/sexual interactions are allowed
-         * 
-         * A romantic enabled bond declaration can also be used with children or asexual characters but
-         * used to find out creepy or obsessive bonds using the secondary graduation in both sides, so the characters
-         * can actually react to creepy or obsessive bonds towards them and react to consistent sexual or romantic advances
-         * that way if they break a threshold you may have the character go away from the abuser or stalker even if the interactions
-         * may seem well intentioned but accumulate into a creepy or obsessive bond over time; for example, a parent with a great
-         * bond towards their child may have a creepy bond if they keep making sexual advances towards them, and if you have a romatic
-         * enabled bond declaration template you can have the child character react to that creepy bond and try to avoid the parent
-         * and seek help from others even if it is in the positive graduation of the primary bond.
-         * 
-         * These will also affect the user so you can literally get the player character arrested if you use bonds
-         * this way to detect this and then have a NPC script that makes them call the police or similar authorities
-         * 
-         * If you have characters (eg. children) that should not have romantic bonds, you may use
-         * the DE.utils.generateFrienshipOnlyBondDeclarationTemplate function instead
-         * 
-         * You need to be explicit in each bond declaration that no sexual or romantic interactions should happen
-         * in the bond description, otherwise the LLM may assume romantic/sexual interactions are allowed
-         */
-        declarations: Array<DEBondDeclaration>;
-        /**
-         * Graduation of the bond 2 level for the romantic or creepy interest
-         */
-        bond2Graduation: {
-            slight: number;
-            moderate: number;
-            strong: number;
-        },
-        bondGraduation: {
-            foe: number;
-            hostile: number;
-            antagonistic: number;
-            unfriendly: number;
-            unpleasant: number;
-            acquaintance: number;
-            friend: number;
-            goodFriend: number;
-            closeFriend: number;
-            bestFriend: number;
-        },
-        /**
-         * When a neutral interaction happens, the bond changes by this amount (multiplied by the multipliers given and the fine tune value)
-         */
-        neutralInteractionBondChange: number;
-        /**
-         * The absolute weight that a bond has before breaking away from a stranger bond to a regular bond
-         * once the character has interacted enough with a stranger and the bond weight surpasses this value
-         * the bond type changes from stranger bond to regular bond
-         * 
-         * This is an absolute value, so both positive and negative bonds can break away from stranger bonds
-         * once they surpass this weight
-         */
-        strangerBreakawayBondWeightAbsolute: number;
-        /**
-         * The amount of time in minutes required with a stranger to break away from a stranger bond to a regular bond
-         * once the character has spent enough time with a stranger and the time spent surpasses this value
-         * the bond type changes from stranger bond to regular bond
-         */
-        strangerBreakawayTimeMinutes: number;
-        /**
-         * Once a stranger bond is broken away from, the bond weight is multiplied by this value
-         * to determine the starting bond weight of the new regular bond
-         * 
-         * For example, if the stranger bond was -10, and the multiplier is 1.5, the new regular bond
-         * will start at -15
-         * 
-         * It is recommended to have a value higher than 1 to emulate negative bias towards strangers that had a 
-         * negative first impression
-         */
-        strangerNegativeMultiplier: number;
-        /**
-         * Once a stranger bond is broken away from, the bond weight is multiplied by this value
-         * to determine the starting bond weight of the new regular bond
-         * 
-         * For example, if the stranger bond was 10, and the multiplier is 0.5, the new regular bond
-         * will start at 5
-         * 
-         * It is recommended to have a value lower than 1 to emulate the difficulty of building strong relationships
-         * from first impressions alone
-         */
-        strangerPositiveMultiplier: number;
-        /**
-         * A fine tune value that is multiplied to bond changes to make bonds evolve slightly faster or slower
-         * for example, a value of 1.2 makes bonds evolve 20% faster, while a value of 0.8 makes bonds evolve 20% slower
-         * this is useful to adjust the overall pacing of bond evolution in the story
-         * 
-         * The default value is 1.0 which means no fine tuning is applied
-         */
-        bondChangeFineTune: number;
-        /**
-         * A fine tune value that is multiplied to negative bond changes to make negative reactions have a stronger impact
-         * on bond evolution, for example, a value of 1.5 makes negative bond changes 50% stronger, while a value of 1.0 means no change
-         * this is useful to simulate negativity bias in human relationships where negative interactions tend to have a stronger impact
-         * than positive ones.
-         * 
-         * While these should be cooked in the bond declarations via their weight, this global multiplier allows to adjust the overall negativity bias
-         * in the story without having to modify each bond declaration individually
-         * 
-         * The default value is 1.0 which means no negativity bias is applied
-         */
-        bondChangeNegativityBias: number;
-        /**
-         * Used for general description that affect any bond towards anyone, and they do not get specified at a
-         * per character level
-         * 
-         * For example:
-         * 
-         * "{{char}} will not allow anyone to get too close to {{format_object_pronoun char}} and keeps people at arm's length."
-         * 
-         * or
-         * 
-         * "{{char}} is very cautious and takes time to build trust with others."
-         */
-        descriptionGeneralInjection: DEStringTemplateCharOnly | null;
-
-        /**
-         * A string template that describes generally how the character feels about the surrounding strangers
-         * this is used to inject into relationships, usually the title will be something like
-         * 
-         * <character-a:Stranger> (Other Surrounding Strangers)
-         * 
-         * or
-         * 
-         * <character-a,character-b,character-c:Everyone Else> (Other Surrounding Strangers)
-         * 
-         * And your description should be like
-         * 
-         * "{{char}} feels indifferent towards the surrounding strangers."
-         * 
-         * these strangers are non-interacting, basically just part of a crowd that the character doesn't know about and has had zero
-         * relationship or contact with ever.
-         * 
-         * You can even count the strangers by using DE.utils.characterInfo.getSurroundingCharacters and check for the total stranger count,
-         * you might want to use in perspective for an accurate list of what they actually see
-         */
-        totalStrangersBondDescription: DEStringTemplateCharAndOthers;
-    };
+    bonds: DECharacterBonds;
 
     /**
      * TODO add in sysprompt about the character emotional profile
@@ -1916,9 +1946,9 @@ declare type DECharacterQuestionWithAskPerForCharacters = {
      */
     runAfterDeath?: boolean;
 } & (
-    | { askPer: Exclude<DEAskPerTypeCharacters, "potential_character_causants_of_state" | "character_causants_of_state"> }
-    | { askPer: "potential_character_causants_of_state" | "character_causants_of_state"; askPerState: string }
-);
+        | { askPer: Exclude<DEAskPerTypeCharacters, "potential_character_causants_of_state" | "character_causants_of_state"> }
+        | { askPer: "potential_character_causants_of_state" | "character_causants_of_state"; askPerState: string }
+    );
 
 declare type DECharacterQuestionWithAskPerForCharactersWithLikelyhoodAndCorrection = DECharacterQuestionWithAskPerForCharacters & {
     /**
@@ -1976,8 +2006,8 @@ declare type DECharacterQuestionWithoutAskPer = DECharacterQuestionBase & {
  */
 declare type DEChainedQuestion<TQuestion> = TQuestion extends unknown
     ? Omit<TQuestion, "askPer" | "askPerState" | "onValue" | "onNumber" | "onText">
-        & Partial<Pick<TQuestion, Extract<keyof TQuestion, "onValue" | "onNumber" | "onText">>>
-        & { askPer?: never; askPerState?: never }
+    & Partial<Pick<TQuestion, Extract<keyof TQuestion, "onValue" | "onNumber" | "onText">>>
+    & { askPer?: never; askPerState?: never }
     : never;
 
 declare type DEQuestionAnswer = { yes_no: boolean; numeric: number; text: string };
@@ -4169,10 +4199,6 @@ declare interface DEPerspectiveCharacter {
      */
     familyRelation: DEFamilyRelation | null;
     /**
-     * Description of the bond between the perspective character and this character at the time, this includes how they feel about each other, their history, and other relevant information
-     */
-    bondDescription: string;
-    /**
      * Whether the perspective character can tell the height of the other character at that moment in time, this is based on their perception
      */
     canTellHeight: boolean;
@@ -4286,9 +4312,38 @@ declare interface DEPerspectiveCharacter {
     }> | null;
 
     isDead: boolean;
+
+    /**
+     * Relationship between our own character and this character
+     */
+    relationship: DEPerspectiveCharacterRelationship;
 }
 
+declare interface DEPerspectiveCharacterRelationship {
+    firstBond: "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend";
+    secondBond: "none" | "slight" | "moderate" | "strong" | "veryStrong";
+    stranger: boolean;
+    /**
+     * Title, normally the name of the other character, or however they know them, as well as the realionship, to use as title type
+     */
+    title: string;
+    /**
+     * The description of the relationship, the basic information that is retrieved based on
+     * the bond definition template
+     */
+    basic: string;
+    /**
+     * Extra information that is calculated for the relationship
+     */
+    all: string;
+    /** Perceived and actual solo capabilities, relative power, and unarmed damage. */
+    combatDynamics: string;
+};
+
 declare interface DEPerspectiveCharacterMemory {
+    bond: number;
+    bond2: number;
+    relationship: DEPerspectiveCharacterRelationship;
     /** Total time in view across all known encounters, excluding time apart. */
     timeSpentTogetherTotal: DETimeDurationDescription;
     /** Earliest known sighting, preserved across subsequent encounters. */
@@ -4748,6 +4803,12 @@ declare interface DEPerspective {
      */
     worldMetadata: Record<string, any>;
     /**
+     * Internal description of the character in perspective, this includes all the character's attributes, states, and other properties, but not their actions
+     */
+    internalDescription: Omit<DEInternalDescriptionOfCharacter, "actions">;
+    externalDescription: string;
+    externalDescriptionForUser: string;
+    /**
      * Any changes between the last perspective and this one, this includes changes in the world, characters, locations, and items
      */
     changes: {
@@ -4991,30 +5052,27 @@ declare interface DEAddedConversationMessageResult {
 declare type DEInferenceToolParameter = DEInferenceToolBooleanParameter | DEInferenceToolStringParameter | DEInferenceToolNumberParameter | DEInferenceToolArrayParameter;
 
 declare interface DEInferenceTools {
-    talk: {
-        [fnName: string]: {
-            /**
-             * Description of the function, use {{char}} to refer to the character in perspective
-             */
-            description: string;
-            /**
-             * Parameters of the function, use {{char}} to refer to the character in perspective
-             * in any description
-             */
-            parameters: Record<string, DEInferenceToolParameter>;
-            /**
-             * required parameters of the function
-             */
-            requiredParameters: string[];
-            /**
-             * Function to call
-             * @param perspective the perspective of the character 
-             * @param args the arguments given to the function, the keys are the parameter names and the values are the parameter values
-             * @returns a string to provide to the LLM, this string will be used as the output of the function and will be used to generate the next prompt for the LLM
-             */
-            fn: (perspective: DEPerspective, args: Record<string, any>) => Promise<string> | string;
-        },
-    }
+    [fnName: string]: {
+        /**
+         * Description of the function, use {{char}} to refer to the character in perspective
+         */
+        description: string;
+        /**
+         * Parameters of the function, use {{char}} to refer to the character in perspective
+         * in any description
+         */
+        parameters: Record<string, DEInferenceToolParameter>;
+        /**
+         * required parameters of the function
+         */
+        requiredParameters: string[];
+        /**
+         * Function to call
+         * @param args the arguments given to the function, the keys are the parameter names and the values are the parameter values
+         * @returns a string to provide to the LLM, this string will be used as the output of the function and will be used to generate the next prompt for the LLM
+         */
+        fn: (args: Record<string, any>) => Promise<string> | string;
+    },
 };
 
 declare interface DEUtils {
@@ -5258,7 +5316,7 @@ declare interface DEUtils {
         whatCanTheyMakeOfAnotherCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string): DECharacterPerception;
         /** Resolve character visibility using location, sensory resolution and awareness of conversation partners or carriers. */
         canSeeCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf?: DECompleteCharacterReference | string | null): DEVisibility;
-        getInternalDescriptionOfCharacter(char: DECompleteCharacterReference | string): Promise<DEInternalDescriptionOfCharacter>;
+        getInternalDescriptionOfCharacter(char: DECompleteCharacterReference | string, perspectiveCharacters?: DEPerspectiveCharacter[], rememberedCharacters?: DEPerspectiveCharacterMemory[]): Promise<DEInternalDescriptionOfCharacter>;
         getExternalDescriptionOfCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string, onlyBasics?: boolean, hideCurrentPosture?: boolean): Promise<string>;
         getExternalDescriptionOfCharacterLocationSpecifics(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string, hideCurrentPosture?: boolean, noName?: boolean): string;
 
@@ -5335,10 +5393,10 @@ declare interface DEUtils {
         getPosture(char: string | DECompleteCharacterReference): DEPosture;
 
         /**
-         * String indicating the id of a location where another character should be at according to the character's knowledge
+         * Location ID of the observer's latest perceived or remembered sighting.
          * @returns eg. eldoria, shadowfen, or empty string if they have no idea
          */
-        lastSaw(povChar: string | DECompleteCharacterReference, char: string | DECompleteCharacterReference): Promise<string>;
+        lastRemembersSeeing(povChar: string | DECompleteCharacterReference, char: string | DECompleteCharacterReference): Promise<string>;
         /**
          * Whether the observer has no current or remembered location for the character.
          * @returns true or false
@@ -5577,6 +5635,7 @@ declare interface DEUtils {
     };
 
     narrationAndDialogue: {
+        isEquivalentNarration(left: DEConversationMessageNarrationFragment[], right: DEConversationMessageNarrationFragment[]): boolean;
         /**
          * Parses a raw narration message into structured narration fragments,
          * resolving embedded entity identifiers (<identifier:name> markers) in the
@@ -5715,17 +5774,25 @@ declare interface DEInternalDescriptionOfCharacter {
     stateDominance: number;
 
     /**
-     * Relationship descriptions for each known bond and visible total stranger.
+     * Includes perceived characters and memories with an always-relevant primary or secondary bond.
+     * Equivalent template descriptions share a summary, ranked by the strongest member's
+     * absolute primary bond plus secondary bond.
+     *
+     * These relevant relationships likely should appear in the character's sysprompt as a baseline
      */
-    relationships: Array<{
+    relevantRelationshipsSummary: Array<{
         /**
-         * Title, normally the name of the other character, or however they know them, as well as the realionship, to use as title type
+         * the ids covered
+         */
+        ids: string[];
+        /**
+         * The title
          */
         title: string;
         /**
-         * The description of the relationship, including the bond level and any relevant context or history.
+         * The summary of the relationship
          */
-        description: string;
+        summary: string;
     }>;
 
     /**
@@ -5808,9 +5875,7 @@ declare interface DEObject {
      * we don't use uuids because they are harder for the LLM and we just need to guarantee uniqueness within the world
      */
     counters: {
-        characterId: {
-            [charName: string]: number;
-        };
+        characters: number;
         itemId: {
             [itemName: string]: number;
         };
@@ -5881,16 +5946,12 @@ declare interface DEDatabaseConversationFns {
 }
 
 declare interface DEDatabasePerspectiveFns {
-    /** Serialize a character perspective snapshot as a JSON document and return its new storage id. */
-    storePerspective(perspective: DEPerspective): Promise<string>;
+    /** Serialize a character perspective snapshot as a JSON document and return its new storage id. If deleteAllPrevious is true, remove earlier snapshots for the same observer. */
+    storePerspective(perspective: DEPerspective, deleteAllPrevious: boolean): Promise<string>;
     /** Retrieve a stored character perspective snapshot by its id, or null if absent. */
     getPerspectiveById(perspectiveId: string): Promise<DEPerspective | null>;
     /** This observer's most recently stored snapshot, without memory filtering; null if absent. */
     getLastPerspectiveOfCharacter(charId: string): Promise<DEPerspective | null>;
-    /** This observer's most recently stored sighting of the character; null if absent. */
-    getLatestPerspectiveWithCharacter(charId: string, otherCharId: string): Promise<DEPerspective | null>;
-    /** This observer's most recently stored sighting of the item; null if absent. */
-    getLatestPerspectiveWithItem(charId: string, itemId: string): Promise<DEPerspective | null>;
 }
 
 declare interface DEDatabase extends DEDatabaseConversationFns, DEDatabasePerspectiveFns, DETransactionFns {

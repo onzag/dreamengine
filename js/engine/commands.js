@@ -1,5 +1,5 @@
 import { DEngine } from "./index.js";
-import { getCharacterSurroundingInformation, getExternalDescriptionOfCharacter, getFamilyBondRelation, getInternalDescriptionOfCharacter, isCharacterShelteredFromWeather, whatIsWeatherLikeForCharacter } from "./util/character-info.js";
+import { getExternalDescriptionOfCharacter, getFamilyBondRelation, isCharacterShelteredFromWeather, whatIsWeatherLikeForCharacter } from "./util/character-info.js";
 import { makeTimestamp } from "./util/messages.js";
 import { getWeatherSystemForLocationAndWeather } from "./util/world.js";
 
@@ -177,21 +177,6 @@ export const commands = {
         cheat: true,
         args: ["<character id>"],
     },
-    "whatissurroundingme": {
-        run: async (engine, args) => {
-            if (!engine.deObject) {
-                throw new Error("DEngine not initialized");
-            }
-            if (!engine.deObject.user) {
-                throw new Error("DEngine has no user character defined");
-            }
-            const info = await getCharacterSurroundingInformation(engine.deObject, engine.deObject.user);
-            return info.everything;
-        },
-        help: "Lists the objects you can see in your current location.",
-        cheat: false,
-        args: [],
-    },
     "whoiswithme": {
         run: async (engine, args) => {
             if (!engine.deObject) {
@@ -262,38 +247,6 @@ export const commands = {
             return (await getExternalDescriptionOfCharacter(engine.deObject, characterId, characterId, false, false)).descriptionForUser;
         },
         help: "Displays the current external description for a given character (by id), which is the description of them by their own perspective.",
-        cheat: true,
-        args: ["<character id>"],
-    },
-    "internaldescriptionfor": {
-        run: async (engine, args) => {
-            if (!engine.deObject) {
-                throw new Error("DEngine not initialized");
-            }
-            if (args.length === 0) {
-                return "Usage: /internaldescriptionfor <character id>";
-            }
-            const characterId = args.join(" ");
-
-            return (await getInternalDescriptionOfCharacter(engine.deObject, characterId)).general;
-        },
-        help: "Displays the current internal description for a given character (by id), which is the description that they themselves would have of themself.",
-        cheat: true,
-        args: ["<character id>"],
-    },
-    "relationshipsfor": {
-        run: async (engine, args) => {
-            if (!engine.deObject) {
-                throw new Error("DEngine not initialized");
-            }
-            if (args.length === 0) {
-                return "Usage: /relationshipsfor <character id>";
-            }
-            const characterId = args.join(" ");
-            const result = (await getInternalDescriptionOfCharacter(engine.deObject, characterId)).relationships.join("\n\n");
-            return result || `No relationships found for character "${characterId}".`;
-        },
-        help: "Displays the current relationships for a given character (by id), which are the relationships that they themselves would have of themself that are relevant to how they interact with others.",
         cheat: true,
         args: ["<character id>"],
     },

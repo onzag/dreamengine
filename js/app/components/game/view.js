@@ -275,6 +275,10 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
 .items-toggle:hover { background-color: rgba(80, 130, 180, .35); }
 .items-toggle { min-width: 0; flex-wrap: wrap; overflow-wrap: anywhere; }
 
+.lost-message { display: none; }
+:host(.dream-data-lost) .container { background: black; }
+:host(.dream-data-lost) :is(.sidebar, app-game-character-surrounding-view, app-game-background) { display: none; }
+:host(.dream-data-lost) .lost-message { display: block; grid-area: 1 / 1 / 2 / -1; place-self: center; }
 .black-overlay { position: absolute; inset: 0; z-index: 1000; background: #000; }
             </style>
             <div class="container" inert style="visibility: hidden">
@@ -288,6 +292,7 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
                 </div>
                 <app-game-character-surrounding-view></app-game-character-surrounding-view>
                 <app-game-over hidden></app-game-over>
+                <div class="lost-message" role="status">Dream data lost</div>
                 <div class="story">
                     <app-game-message-view></app-game-message-view>
                 </div>
@@ -318,7 +323,7 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
         overlay.addEventListener('toggle', () => {
             button.setAttribute('aria-expanded', String(overlay.open));
             const container = /** @type {HTMLElement} */ (this.root.querySelector('.container'));
-            container.inert = !this.currentPerspective || overlay.open;
+            container.inert = !this.currentPerspectiveId || overlay.open;
         });
         this.controller = new AbortController();
         button.addEventListener("mouseenter", () => playHoverSound());
@@ -430,7 +435,7 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
 
     get waitingForAfter() {
         return isWaitingForAfter(this.currentConversationMessage, this.currentUserId,
-            this.currentConversationMessageContentIndex, this.currentPerspective ? this.loadedPerspectiveId : '',
+            this.currentConversationMessageContentIndex,
             !!this.nextConversationMessageContent);
     }
 
@@ -453,26 +458,13 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
             return;
         }
         const version = ++this.perspectiveVersion;
-        // Disable forward navigation immediately, including while the after ID is being fetched.
-        this.renderMessageView();
-        let loadedId = id;
-        let perspective = id ? await window.ENGINE_WORKER_CLIENT.queryDEObject({
+        const perspective = id ? await window.ENGINE_WORKER_CLIENT.queryDEObject({
             path: ['utils', 'characterInfo', 'getStoredPerspective'], call: [id],
         }) : null;
         if (!this.isConnected || version !== this.perspectiveVersion || id !== this.currentPerspectiveId) return;
-        if (!perspective) {
-            // Keep the scene readable while waiting, but never label this fallback as after.
-            const before = this.currentConversationMessage?.perspectiveByCharacterId?.[this.currentUserId]?.before;
-            if (before && before !== id) {
-                loadedId = before;
-                perspective = await window.ENGINE_WORKER_CLIENT.queryDEObject({
-                    path: ['utils', 'characterInfo', 'getStoredPerspective'], call: [before],
-                });
-                if (!this.isConnected || version !== this.perspectiveVersion || id !== this.currentPerspectiveId) return;
-            }
-        }
         this.currentPerspective = perspective;
-        this.loadedPerspectiveId = perspective ? loadedId : '';
+        this.loadedPerspectiveId = perspective ? id : '';
+        this.classList.toggle('dream-data-lost', !!id && !perspective);
         const background = /** @type {import('./view/background.js').Background | null} */ (this.root.querySelector('app-game-background'));
         const surroundings = /** @type {import('./view/character-surrounding-view.js').CharacterSurroundingView | null} */ (this.root.querySelector('app-game-character-surrounding-view'));
         const stats = /** @type {import('./view/stats.js').Stats | null} */ (this.root.querySelector('app-game-stats'));
@@ -489,7 +481,7 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
         gameOver?.updatePerspective(perspective?.gameOver ? this.loadedPerspectiveId : '');
         if (perspective && !perspective.gameOver) this.playThemeSongOfPerspective(perspective);
 
-        if (perspective) this.removePotentialBlackOverlay();
+        if (id) this.removePotentialBlackOverlay();
         else this.showBlackOverlay();
     }
 
@@ -571,7 +563,6 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
     }
 
     removePotentialBlackOverlay() {
-        if (!this.currentPerspective) return;
         const container = /** @type {HTMLElement | null} */ (this.root.querySelector('.container'));
         const items = /** @type {import('./view/items-overlay.js').ItemsOverlay | null} */ (this.root.querySelector('app-game-items-overlay'));
         if (container) { container.style.visibility = ''; container.inert = !!items?.open; }
