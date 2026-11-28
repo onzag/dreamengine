@@ -1216,7 +1216,11 @@ declare interface DEVoiceMode extends DEVoiceModeMin {
  */
 declare interface DEVoiceDescription {
     /**
-     * This makes the character mute
+     * This makes the character mute, physically deemed unable to talk
+     * the character dialogue likelihood should be zero if this is set to true
+     * 
+     * this is physical muteness, whereas dialogueLikelihood 0, is social muteness, settting this to
+     * true is equivalent to setting dialoguelikelihood to zero as well
      */
     mute: boolean;
     /**
@@ -1225,8 +1229,18 @@ declare interface DEVoiceDescription {
      * the default is 1, meaning the character will always talk, if you set it to 0.5, the character will talk half of the time, if you set it to 0.9, the character will talk 90% of the time, etc...
      * 
      * This is useful for characters that are shy, or have a low bond level with the other character, or are in a state that makes them less likely to talk, for example, if the character is sad, they may be less likely to talk, so you can set this to 0.2 for example
+     * 
+     * Check out the dialogueLikelihoodNegationReason for more information on why the character may not talk, provide a reason there
      */
     dialogueLikelihood?: number;
+    /**
+     * In case dialogue is not generated because the dialogueLikelihood threshold was not surpassed in the random roll, write the reason here why the character will not talk
+     * should be a simple string, eg. "shyness", "sadness", "anger", "fear", "tiredness", "disinterest", etc...
+     * 
+     * Comma separated values are allowed, for example, "shyness, sadness" would mean the character is shy and sad and therefore will not talk
+     */
+    dialogueLikelihoodNegationReason?: string;
+
     /**
      * A list of words that the character commonly uses.
      * 

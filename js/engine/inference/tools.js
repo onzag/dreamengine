@@ -1,7 +1,11 @@
 /**
  * @typedef {{
- *   grammar?: string, maxParagraphs?: number, maxCharacters?: number,
- *   maxCharactersCutOnDot?: boolean, stopAt?: string[], stopAfter?: string[]
+ *   grammar?: string,
+ *   maxParagraphs?: number,
+ *   maxCharacters?: number,
+ *   maxCharactersCutOnDot?: boolean,
+ *   stopAt?: string[],
+ *   stopAfter?: string[]
  * }} ResponseConstraints
  */
 

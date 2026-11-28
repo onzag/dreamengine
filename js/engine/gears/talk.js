@@ -157,11 +157,35 @@ export async function talk(engine, character, options) {
         }
     }
 
-    const {primaryEmotion, emotionalRange} = await calculateEmotionForCharacter(engine, character, actions, microInjectionsAsText);
+    const { primaryEmotion, emotionalRange } = await calculateEmotionForCharacter(engine, character, actions, microInjectionsAsText);
 
     let considerMute = false;
-    if ((baseVoice?.mute || baseVoice?.dialogueLikelihood === 0) && !baseVoice?.description) {
+    /**
+     * @type {"physically-now" |
+     *    "physically-always" |
+     *    "socially-now" |
+     *    "socially-always" |
+     *    "physically-usually-not-now" |
+     *    "socially-usually-not-now" |
+     *    "no"
+     * }
+     */
+    let muteConsideration = "no";
+    if (baseVoice?.mute || baseVoice?.dialogueLikelihood === 0) {
         considerMute = true;
+        if (baseVoice?.mute) {
+            if (character.voice.mute) {
+                muteConsideration = "physically-always";
+            } else {
+                muteConsideration = "physically-now";
+            }
+        } else {
+            if (character.voice.dialogueLikelihood === 0) {
+                muteConsideration = "socially-always";
+            } else {
+                muteConsideration = "socially-now";
+            }
+        }
     } else {
         if (baseVoice?.description) {
             const description = typeof baseVoice.description === "string" ? baseVoice.description : await baseVoice.description({
@@ -173,7 +197,7 @@ export async function talk(engine, character, options) {
             }
         }
     }
-    
+
     /**
      * @type {typeof actions}
      * 
@@ -251,7 +275,7 @@ export async function talk(engine, character, options) {
 
     let totalToGenerate = narrationStyle.minParagraphs + Math.floor(Math.random() * (narrationStyle.maxParagraphs - narrationStyle.minParagraphs + 1));
 
-    
+
 
     /**
      * @type {Array<"narration" | "dialogue">}
@@ -390,6 +414,22 @@ export async function talk(engine, character, options) {
         };
     }
 
+    /**
+     * @type {Array<{
+     *    type: "narration" | "dialogue",
+     *    action: string | null,
+     *    narrativeAction: string | null,
+     *    think: boolean,
+     * }>}
+     */
+    const nextToGenerateResolved = [];
+
+    let nextGenerated = getNextToGenerate();
+    while (nextGenerated) {
+        nextToGenerateResolved.push(nextGenerated);
+        nextGenerated = getNextToGenerate();
+    }
+
     const conversationObject = await engine.dataManager.getConversation(charState.conversationId);
 
     const participantsThatJustStartedTalkingTo = [];
@@ -424,18 +464,29 @@ export async function talk(engine, character, options) {
                 if (isHumanoid && isFullyNaked) {
                     narrativeEffects.push(`Keep in mind that ${participantName} is currently fully naked${isAStrangerMessage}, and ${ourCharacterName} MUST react and point that fact.`);
                 } else if (isHumanoid && isBottomNaked) {
+                    // TODO? this needs to be generalized, to some nakedness reactivity or something, this is not good
                     narrativeEffects.push(`Keep in mind ${participantName} is currently not wearing any pants or underwear${isAStrangerMessage}, and ${ourCharacterName} MUST react and point that fact.`);
                 }
             }
         }
     }
 
-    let nextToGenerate = getNextToGenerate();
+    const willGenerateDialogue = nextToGenerateResolved.filter((entry) => entry.type === "dialogue").length === 0;
+    if (!willGenerateDialogue) {
+        if (muteConsideration === "physically-now" || muteConsideration === "physically-always") {
+            muteConsideration = "physically-usually-not-now";
+        } else if (muteConsideration === "socially-now" || muteConsideration === "socially-always") {
+            muteConsideration = "socially-usually-not-now";
+        }
+    }
+
+    const muteSocialReasoning = baseVoice?.dialogueLikelihoodNegationReason || "shyness";
+
     /**
      * @type {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>}
      */
     const generatedResults = [];
-    if (nextToGenerate) {
+    if (nextToGenerateResolved.length > 0) {
         const history = await getHistoryFragment(engine, character, {
             includeRejectedMessages: false,
             msgLimit: "ALL",
@@ -448,7 +499,9 @@ export async function talk(engine, character, options) {
             narrativeEffects,
             primaryEmotion: primaryEmotion || "neutral",
             emotionalRange,
-            mute: considerMute,
+            mute: muteConsideration,
+            muteSocialReasoning: muteSocialReasoning,
+            willNotGenerateDialogue: !willGenerateDialogue,
             additionalInjections: options.microInjections,
         });
         const reweightedVoice = reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRange, activeStates);
@@ -463,12 +516,44 @@ export async function talk(engine, character, options) {
         try {
             // Prime once. The adapter retains the tool results and each generated fragment.
             await session.next();
-            while (nextToGenerate) {
+            for (const nextToGenerate of nextToGenerateResolved) {
                 const { type, action, narrativeAction, think } = nextToGenerate;
                 if (think) {
-                    const followingAction = action
-                        ? `${ourCharacterName} must think about the following action they will take next: ${action}`
-                        : `${ourCharacterName} must think about what action they will take next`;
+                    let dialogueReasoning = "";
+                    if (!willGenerateDialogue) {
+                        if (muteConsideration === "physically-now") {
+                            dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk at this moment";
+                        } else if (muteConsideration === "physically-always") {
+                            dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk";
+                        } else if (muteConsideration === "socially-now" || muteConsideration === "socially-always") {
+                            dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteSocialReasoning;
+                        } else {
+                            console.warn(`Warning: The character is not physically or socially mute, but will not generate dialogue. This may be unintended.`);
+                            // this should not happen.
+                            if (muteConsideration === "physically-usually-not-now") {
+                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk at this moment";
+                            } else if (muteConsideration === "socially-usually-not-now") {
+                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteSocialReasoning;
+                            } else {
+                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step.";
+                            }
+                        }
+                    } else {
+                        const thisStepIndex = nextToGenerateResolved.findIndex((entry) => entry !== nextToGenerate);
+                        const nextStepAfterThis = nextToGenerateResolved[thisStepIndex + 1];
+                        const secondNextStepAfterThis = nextToGenerateResolved[thisStepIndex + 2];
+                        if (nextStepAfterThis && nextStepAfterThis.type === "dialogue") {
+                            dialogueReasoning = "Our character is expected to generate dialogue right after this step";
+                        } else if (nextStepAfterThis && secondNextStepAfterThis && secondNextStepAfterThis.type === "dialogue" && nextStepAfterThis.type === "narration") {
+                            dialogueReasoning = "Our character is expected to generate narration in the next step, followed by dialogue after that";
+                        } else {
+                            dialogueReasoning = "Our character is expected generate dialogue at some later step, but not in the next two steps";
+                        }
+                    }
+
+                    let followingAction = action
+                        ? `${ourCharacterName} must think about the following action they will take next: ${action}. ${dialogueReasoning}`
+                        : `${ourCharacterName} must think about what action they will take next. ${dialogueReasoning}`;
                     await generateFragment({ type: "thought", followingAction });
                 }
 
@@ -487,7 +572,6 @@ export async function talk(engine, character, options) {
                 if (narrativeAction) {
                     await generateFragment({ type: "narration", followingAction: narrativeAction });
                 }
-                nextToGenerate = getNextToGenerate();
             }
         } finally {
             await session.next(null);

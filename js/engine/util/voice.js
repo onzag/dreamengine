@@ -43,7 +43,9 @@ export function mergeVoicesFrom(a, b) {
         narrationStyleDominance: Math.max(a.narrationStyleDominance || 0, b.narrationStyleDominance || 0),
         muteDominance: Math.max(a.muteDominance || 0, b.muteDominance || 0),
         soundsDominance: a.soundsDominance,
-        modesDominance: a.modesDominance
+        modesDominance: a.modesDominance,
+        dialogueLikelihood: Math.max(a.dialogueLikelihood || 0, b.dialogueLikelihood || 0),
+        dialogueLikelihoodNegationReason: (a.dialogueLikelihoodNegationReason && b.dialogueLikelihoodNegationReason) ? `${a.dialogueLikelihoodNegationReason}, ${b.dialogueLikelihoodNegationReason}` : (a.dialogueLikelihoodNegationReason || b.dialogueLikelihoodNegationReason),
     };
 
     if ((newOne.soundsDominance || 0) < (b.soundsDominance || 0)) {

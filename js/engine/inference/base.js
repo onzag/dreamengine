@@ -51,7 +51,9 @@ import { DEngine } from "../index.js";
  * @property {string[]} narrativeEffects
  * @property {DEEmotionNames} primaryEmotion
  * @property {DEEmotionNames[]} emotionalRange
- * @property {boolean} mute
+ * @property {"physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now"} mute
+ * @property {string} muteSocialReasoning
+ * @property {boolean} willNotGenerateDialogue - Whether the character will not generate dialogue at all, in the step
  * @property {string[]} additionalInjections
  */
 
