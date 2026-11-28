@@ -62,7 +62,6 @@ export async function talk(engine, character, options) {
         ? storedPerspective : await getPerspective(engine.deObject, character.id, [], undefined, storedPerspective);
     const internalDescription = await getInternalDescriptionOfCharacter(engine.deObject, character.id,
         characterPerspective.perspectiveCharacters, characterPerspective.rememberedCharacters);
-    const externalDescription = await getExternalDescriptionOfCharacter(engine.deObject, character.id, character.id, false, false);
 
     /**
      * @type {string[]}
@@ -160,32 +159,8 @@ export async function talk(engine, character, options) {
     const { primaryEmotion, emotionalRange } = await calculateEmotionForCharacter(engine, character, actions, microInjectionsAsText);
 
     let considerMute = false;
-    /**
-     * @type {"physically-now" |
-     *    "physically-always" |
-     *    "socially-now" |
-     *    "socially-always" |
-     *    "physically-usually-not-now" |
-     *    "socially-usually-not-now" |
-     *    "no"
-     * }
-     */
-    let muteConsideration = "no";
-    if (baseVoice?.mute || baseVoice?.dialogueLikelihood === 0) {
+    if (baseVoice?.mute || baseVoice?.dialogueLikelihood?.probability === 0) {
         considerMute = true;
-        if (baseVoice?.mute) {
-            if (character.voice.mute) {
-                muteConsideration = "physically-always";
-            } else {
-                muteConsideration = "physically-now";
-            }
-        } else {
-            if (character.voice.dialogueLikelihood === 0) {
-                muteConsideration = "socially-always";
-            } else {
-                muteConsideration = "socially-now";
-            }
-        }
     } else {
         if (baseVoice?.description) {
             const description = typeof baseVoice.description === "string" ? baseVoice.description : await baseVoice.description({
@@ -196,6 +171,10 @@ export async function talk(engine, character, options) {
                 narrativeEffects.push(`'${character}' voice description: ${description}`);
             }
         }
+    }
+
+    if (baseVoice?.narrationStyle?.narrativeEffects) {
+        narrativeEffects.push(...baseVoice.narrationStyle.narrativeEffects);
     }
 
     /**
@@ -274,8 +253,6 @@ export async function talk(engine, character, options) {
     }
 
     let totalToGenerate = narrationStyle.minParagraphs + Math.floor(Math.random() * (narrationStyle.maxParagraphs - narrationStyle.minParagraphs + 1));
-
-
 
     /**
      * @type {Array<"narration" | "dialogue">}
@@ -471,16 +448,46 @@ export async function talk(engine, character, options) {
         }
     }
 
-    const willGenerateDialogue = nextToGenerateResolved.filter((entry) => entry.type === "dialogue").length === 0;
-    if (!willGenerateDialogue) {
-        if (muteConsideration === "physically-now" || muteConsideration === "physically-always") {
+    const willGenerateDialogue = nextToGenerateResolved.filter((entry) => entry.type === "dialogue").length > 0;
+    /**
+     * @type {"physically-now" |
+     *    "physically-always" |
+     *    "socially-now" |
+     *    "socially-always" |
+     *    "physically-usually-not-now" |
+     *    "socially-usually-not-now" |
+     *    "no"
+     * }
+     */
+    let muteConsideration = "no";
+    if (willGenerateDialogue) {
+        if (character.voice.mute) {
             muteConsideration = "physically-usually-not-now";
-        } else if (muteConsideration === "socially-now" || muteConsideration === "socially-always") {
+        } else if ((character.voice.dialogueLikelihood?.probability || 1) < 0.75 && !(character.voice.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
             muteConsideration = "socially-usually-not-now";
+        } else {
+            muteConsideration = "no";
+        }
+    } else {
+        if (character.voice.mute) {
+            muteConsideration = "physically-always";
+        } else if (baseVoice?.mute) {
+            muteConsideration = "physically-now";
+        } else if ((character.voice.dialogueLikelihood?.probability || 1) === 0 && !(character.voice.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
+            muteConsideration = "socially-always";
+        } else if ((baseVoice?.dialogueLikelihood?.probability || 1) === 0 && !(baseVoice?.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
+            muteConsideration = "socially-now";
+        } else {
+            // why did he not generate dialogue then? this should not happen
+            // well now there is a possibility, we only got narration to generate either by dialogueLikelihood or the action to generate last could
+            // only be delivered through narration and it consumed all paragraphs, so even when it wasn't mute, it didn't generate dialogue at all
+            muteConsideration = "no";
         }
     }
 
-    const muteSocialReasoning = baseVoice?.dialogueLikelihoodNegationReason || "shyness";
+    const muteReasoning = baseVoice?.dialogueLikelihood?.negationReason ?? (
+        baseVoice?.dialogueLikelihood?.negationIsNarrativeEffect ? "focus on narration" : "shyness"
+    );
 
     /**
      * @type {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>}
@@ -500,7 +507,7 @@ export async function talk(engine, character, options) {
             primaryEmotion: primaryEmotion || "neutral",
             emotionalRange,
             mute: muteConsideration,
-            muteSocialReasoning: muteSocialReasoning,
+            muteReasoning: muteReasoning,
             willNotGenerateDialogue: !willGenerateDialogue,
             additionalInjections: options.microInjections,
         });
@@ -526,16 +533,17 @@ export async function talk(engine, character, options) {
                         } else if (muteConsideration === "physically-always") {
                             dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk";
                         } else if (muteConsideration === "socially-now" || muteConsideration === "socially-always") {
-                            dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteSocialReasoning;
+                            dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteReasoning;
                         } else {
-                            console.warn(`Warning: The character is not physically or socially mute, but will not generate dialogue. This may be unintended.`);
-                            // this should not happen.
                             if (muteConsideration === "physically-usually-not-now") {
+                                // this should not happen, it says not-now
+                                console.warn(`Unexpected mute consideration for character ${character.id}: ${muteConsideration}; they don't have dialogue in any step`);
                                 dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk at this moment";
                             } else if (muteConsideration === "socially-usually-not-now") {
-                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteSocialReasoning;
+                                console.warn(`Unexpected mute consideration for character ${character.id}: ${muteConsideration}; they don't have dialogue in any step`);
+                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteReasoning;
                             } else {
-                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step.";
+                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteReasoning;
                             }
                         }
                     } else {
@@ -547,7 +555,7 @@ export async function talk(engine, character, options) {
                         } else if (nextStepAfterThis && secondNextStepAfterThis && secondNextStepAfterThis.type === "dialogue" && nextStepAfterThis.type === "narration") {
                             dialogueReasoning = "Our character is expected to generate narration in the next step, followed by dialogue after that";
                         } else {
-                            dialogueReasoning = "Our character is expected generate dialogue at some later step, but not in the next two steps";
+                            dialogueReasoning = "Our character is expected generate dialogue at some later step.";
                         }
                     }
 

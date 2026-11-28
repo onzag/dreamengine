@@ -36,6 +36,7 @@ export function mergeVoicesFrom(a, b) {
             maxParagraphs: Math.max(a.narrationStyle?.maxParagraphs || 0, b.narrationStyle?.maxParagraphs || 0),
             narrativeBias: Math.max(a.narrationStyle?.narrativeBias || 0, b.narrationStyle?.narrativeBias || 0),
             minParagraphs: Math.max(a.narrationStyle?.minParagraphs || 0, b.narrationStyle?.minParagraphs || 0),
+            narrativeEffects: [...new Set([...(a.narrationStyle?.narrativeEffects || []), ...(b.narrationStyle?.narrativeEffects || [])])],
         } : narrationStyleOfHigherDominance,
         modes: a.modes,
         sounds: a.sounds,
@@ -44,8 +45,10 @@ export function mergeVoicesFrom(a, b) {
         muteDominance: Math.max(a.muteDominance || 0, b.muteDominance || 0),
         soundsDominance: a.soundsDominance,
         modesDominance: a.modesDominance,
-        dialogueLikelihood: Math.max(a.dialogueLikelihood || 0, b.dialogueLikelihood || 0),
-        dialogueLikelihoodNegationReason: (a.dialogueLikelihoodNegationReason && b.dialogueLikelihoodNegationReason) ? `${a.dialogueLikelihoodNegationReason}, ${b.dialogueLikelihoodNegationReason}` : (a.dialogueLikelihoodNegationReason || b.dialogueLikelihoodNegationReason),
+        dialogueLikelihood: {
+            probability: Math.max(a.dialogueLikelihood?.probability ?? 1, b.dialogueLikelihood?.probability ?? 1),
+            negationReason: (a.dialogueLikelihood?.negationReason && b.dialogueLikelihood?.negationReason) ? `${a.dialogueLikelihood.negationReason}, ${b.dialogueLikelihood.negationReason}` : (a.dialogueLikelihood?.negationReason || b.dialogueLikelihood?.negationReason || ""),
+        },
     };
 
     if ((newOne.soundsDominance || 0) < (b.soundsDominance || 0)) {

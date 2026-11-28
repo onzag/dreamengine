@@ -275,16 +275,6 @@ declare interface DEActionPromptInjection<TemplateType> {
      */
     narrativeEffect?: TemplateType;
     /**
-     * A number from 0 to 1 that represents how much the narrative effect will bias towards making more narration
-     * instead of dialogue, a value of 1 will cause the narrative effect to turn the whole thing into narration
-     * 
-     * This is fine for when a narrative effect is to set a scene where we dont want characters to talk
-     * for example a romantic scene where the characters are in a passionate embrace and we want to describe the scene in detail instead of having them talk
-     * 
-     * Note that having an action that mustBe "dialogue" will still generate the action in dialogue despite the narrative effect bias
-     */
-    narrativeEffectNarrationBias?: number;
-    /**
      * A narrative action that gets applied in narration instead of in the character dialogue
      * 
      * Narrative actions should be specific and explicit, they are injected into story master
@@ -338,12 +328,7 @@ declare interface DEActionPromptInjection<TemplateType> {
      */
     emotionalRange: DEEmotionNames[];
     /**
-     * Limit vocabulary to these specific words or grammatical tokens, ensure to double quote strings
-     * that match specific words, these are used for grammar control so they should be in
-     * the form of grammatical patterns eg. "specific word", [A-Z]+, etc... they will be used a pipe
-     * in the grammar limit
-     * 
-     * Do not specify this if you do not want to limit vocabulary
+     * Specifies how the character voice should be when performing this action
      */
     voice?: DEVoiceDescription;
 }
@@ -1229,17 +1214,29 @@ declare interface DEVoiceDescription {
      * the default is 1, meaning the character will always talk, if you set it to 0.5, the character will talk half of the time, if you set it to 0.9, the character will talk 90% of the time, etc...
      * 
      * This is useful for characters that are shy, or have a low bond level with the other character, or are in a state that makes them less likely to talk, for example, if the character is sad, they may be less likely to talk, so you can set this to 0.2 for example
-     * 
-     * Check out the dialogueLikelihoodNegationReason for more information on why the character may not talk, provide a reason there
      */
-    dialogueLikelihood?: number;
-    /**
-     * In case dialogue is not generated because the dialogueLikelihood threshold was not surpassed in the random roll, write the reason here why the character will not talk
-     * should be a simple string, eg. "shyness", "sadness", "anger", "fear", "tiredness", "disinterest", etc...
-     * 
-     * Comma separated values are allowed, for example, "shyness, sadness" would mean the character is shy and sad and therefore will not talk
-     */
-    dialogueLikelihoodNegationReason?: string;
+    dialogueLikelihood?: {
+        /**
+         * probability
+         */
+        probability: number;
+        /**
+         * In case dialogue is not generated because the dialogueLikelihood threshold was not surpassed in the random roll, write the reason here why the character will not talk
+         * should be a simple string, eg. "shyness", "sadness", "anger", "fear", "tiredness", "disinterest", etc...
+         * 
+         * Comma separated values are allowed, for example, "shyness, sadness" would mean the character is shy and sad and therefore will not talk
+         * 
+         * Pass an empty string if there is no specific reason, you can also specify custom reasons like "the scene focuses on narration in a poetic manner"
+         */
+        negationReason: string;
+        /**
+         * Normally the negation reason is considered social, meaning the character is not talking because of a social reason, but if this is set to true.
+         * But if this is true it will be deemed a narrative effect, meaning the character is not talking because of a narrative reason, for example, the scene is focused on narration and not dialogue.
+         * 
+         * Use in tandem with negationReason to specify the reason, for example, "the scene focuses on narration in a poetic manner" and set this to true, meaning the character is not talking because of a narrative effect
+         */
+        negationIsNarrativeEffect?: boolean;
+    };
 
     /**
      * A list of words that the character commonly uses.
@@ -4105,6 +4102,10 @@ declare interface DENarrationStyle {
      * The maximum number of paragraphs to generate when narrating, either dialogue or narration
      */
     maxParagraphs: number;
+    /**
+     * Optional narrative effects to apply to the narration
+     */
+    narrativeEffects?: string[];
 }
 
 /** What an observer can discern about an item, including access to its children. */
