@@ -7,7 +7,7 @@
 
 import { DEngine } from '../index.js';
 import { BaseInferenceAdapter } from './base.js';
-import { emotions } from '../util/emotions.js';
+import { emotions, mergeEmotionSuggestions } from '../util/emotions.js';
 import { generateGrammarForVoice, generateNarrativeGrammar } from '../util/grammar.js';
 import { parseDialogue, parseNarration } from '../util/narration-and-dialogue.js';
 import { whatIsWeatherLikeForCharacter } from '../util/character-info.js';
@@ -68,8 +68,8 @@ const DUMMY_SENTENCES_BONDS = [
  * package.json, so it may or may not be installed at runtime. We attempt a
  * dynamic ESM import using a relative path that resolves identically under
  * both electron (file://) and the web server (which mounts node_modules/gbnf
- * at /node_modules/gbnf). The promise always resolves — to the module
- * namespace if available, or to `null` if not — so callers can simply
+ * at /node_modules/gbnf). The promise always resolves â€” to the module
+ * namespace if available, or to `null` if not â€” so callers can simply
  * `await` it before using grammar features.
  *
  * @type {Promise<any | null>}
@@ -130,6 +130,8 @@ function buildNextMessageInstructions(DE, character, options, includeThirdPerson
         instructions.push("Write internal thoughts only in first person, without action beats or asterisks; the thoughts must help the character reason about their situation.");
     }
 
+    const feelings = [options.primaryEmotion, ...options.emotionalRange].join(", ");
+    instructions.push(`Let ${formattedCharacterName}'s response reflect these feelings, strongest first: ${feelings}.`);
     if (options.type !== "thought") {
         instructions.push("Advance the scene with new events. Do not repeat, summarize, or paraphrase previous text.");
     }
@@ -150,7 +152,9 @@ export function buildVoiceTagInstructions(options) {
             instructions.push(`Optionally use one relevant voice mode tag from ${formatVoiceTags(options.availableModes)}.`);
         }
         instructions.push(`Use the tag [normal] or [${options.primaryEmotion}] to reset or specify the ${options.primaryEmotion} voice (primary emotion of the character).`);
-        instructions.push(`Other common tags include ${formatVoiceTags(options.emotionalRange)} to indicate the emotion (the character experiences these currently)`);
+        if (options.emotionalRange.length) {
+            instructions.push(`Use ${formatVoiceTags(options.emotionalRange)} for the character's secondary emotions when appropriate.`);
+        }
         const remainingEmotions = emotions.filter((e) => !options.emotionalRange.includes(e) && e !== options.primaryEmotion);
         instructions.push(`and you might use ${formatVoiceTags(remainingEmotions)} to indicate other emotions.\n`);
     }
@@ -171,7 +175,7 @@ export function buildVoiceTagInstructions(options) {
         instructions.push("Do not use [sound tags] as they are not applicable in the next dialogue.");
     }
 
-    instructions.push("To indicate a pause in speech, write the bracket tag [pause] (or [short pause], [medium pause], [long pause] for length). Always write pauses as bracket tags — never as *pause* with asterisks, since asterisks are reserved for third-person action sentences.");
+    instructions.push("To indicate a pause in speech, write the bracket tag [pause] (or [short pause], [medium pause], [long pause] for length). Always write pauses as bracket tags â€” never as *pause* with asterisks, since asterisks are reserved for third-person action sentences.");
 
     return instructions.join("\n");
 }
@@ -579,7 +583,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 });
                 const lookup = { ...payload };
                 this.addExtraOptions(lookup, options);
-                const id = await this.requestStepInstruction(lookup, modelEntry, history, step.tools ?? {});
+                const { id } = await this.requestStepInstruction(lookup, modelEntry, history, step.tools ?? {});
                 history.push({ role: "tool", tool_call_id: id, content: step.instruction });
             }
 
@@ -628,8 +632,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {OpenAIModelEntry} modelEntry
      * @param {ChatMessage[]} history
      * @param {DEInferenceTools} tools
+     * @param {string[]} [availableEmotions] - Collect emotions during character priming.
      */
-    async requestStepInstruction(lookup, modelEntry, history, tools) {
+    async requestStepInstruction(lookup, modelEntry, history, tools, availableEmotions) {
         lookup.tools = Object.entries(tools).map(([name, tool]) => ({
             type: "function",
             function: { name, description: tool.description, parameters: {
@@ -637,7 +642,18 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 additionalProperties: false,
             } },
         }));
-        lookup.tools.push({ type: "function", function: nextStepTool });
+        const emotion = { type: "string", enum: availableEmotions };
+        const stepTool = availableEmotions ? {
+            ...nextStepTool,
+            description: "After reviewing all discovery results, submit the character's primary and secondary emotions to receive the first writing instruction.",
+            parameters: {
+                type: "object",
+                properties: { primaryEmotion: emotion, emotionalRange: { type: "array", items: emotion } },
+                required: ["primaryEmotion", "emotionalRange"],
+                additionalProperties: false,
+            },
+        } : nextStepTool;
+        lookup.tools.push({ type: "function", function: stepTool });
         lookup.tool_choice = "required";
         lookup.parallel_tool_calls = false;
         while (true) {
@@ -647,12 +663,27 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             if (!calls?.length) throw new Error("Expected a tool call while preparing the next step.");
             history.push(assistant);
             let pendingStepId;
+            /** @type {import('./base.js').StoryFragmentEmotions | undefined} */
+            let selectedEmotions;
             for (const call of calls) {
                 const name = call.function.name;
                 if (name === nextStepTool.name) {
                     if (pendingStepId) throw new Error("Duplicate get_next_step call.");
                     const args = JSON.parse(call.function.arguments);
-                    if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length) {
+                    if (availableEmotions) {
+                        if (calls.length > 1) {
+                            history.push({ role: "tool", tool_call_id: call.id, content: "Review all lookup results, then call get_next_step on its own with the resulting emotions." });
+                            continue;
+                        }
+                        if (!availableEmotions.includes(args?.primaryEmotion) || !Array.isArray(args.emotionalRange) ||
+                            !args.emotionalRange.every((/** @type {string} */ value) => availableEmotions.includes(value))) {
+                            throw new Error("Expected a supported primary emotion and emotional range from get_next_step.");
+                        }
+                        selectedEmotions = {
+                            primaryEmotion: args.primaryEmotion,
+                            emotionalRange: [...new Set(/** @type {DEEmotionNames[]} */ (args.emotionalRange))].filter(value => value !== args.primaryEmotion),
+                        };
+                    } else if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length) {
                         throw new Error("get_next_step expects an empty arguments object.");
                     }
                     pendingStepId = call.id;
@@ -675,7 +706,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 const content = await tool.fn(args);
                 history.push({ role: "tool", tool_call_id: call.id, content });
             }
-            if (pendingStepId) return pendingStepId;
+            if (pendingStepId) return { id: pendingStepId, selectedEmotions };
         }
     }
 
@@ -1150,12 +1181,12 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             throw error;
         }
 
-        // ── Step 5: detect server flavour ──
+        // â”€â”€ Step 5: detect server flavour â”€â”€
         this.serverType = await this._detectServerType(baseUrl, headers);
 
         await this._ensureGrammarAndThinking();
 
-        // ── Step 6: resolve the model's context window size ──
+        // â”€â”€ Step 6: resolve the model's context window size â”€â”€
         await this._resolveContextWindowSize(baseUrl, headers);
 
         this.connected = true;
@@ -1386,6 +1417,18 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const model = this.selectedModel?.id;
         if (!model) throw new Error('Adapter is not initialized, no model selected');
 
+        const unavailable = Object.entries(character.emotions).filter(([, definition]) => definition.unable).map(([name]) => name);
+        const availableEmotions = emotions.filter(emotion => !unavailable.includes(emotion));
+        if (!availableEmotions.length) throw new Error(`No available emotions for ${character.id}.`);
+        const actions = options.actionsExpected.flatMap(({ action, narrativeAction }) =>
+            [action, narrativeAction].filter(Boolean).map(text => `- ${text}`)
+        );
+        const suggestion = mergeEmotionSuggestions(options.actionsExpected, options.perspective.internalDescription.activeStates);
+        const emotionGuidance = [
+            suggestion.primaryEmotion && `Suggested primary emotion: ${suggestion.primaryEmotion}.`,
+            suggestion.emotionalRange.length && `Suggested emotional range: ${suggestion.emotionalRange.join(", ")}.`,
+        ].filter(Boolean).join(" ");
+
         const { system: systemPrompt, user: userPrompt } = await this.buildPrompt(DE, character, {
             characterRules: await Promise.all(Object.values(character.characterRules).map(rule => typeof rule.rule === "string" ? rule.rule : rule.rule({
                 char: character,
@@ -1401,10 +1444,13 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 char: character,
             }))),
             messages: options.messages,
-            nextMessageInstructions: `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use any tools you need to gather necessary information, specially get_details_of_relationship for establishing relationship knowledge between characters, there is also search_in_memory for historical information about beliefs and knowledge. When you are ready to write, call get_next_step once.`,
+            nextMessageInstructions: [
+                `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use get_details_of_relationship and search_in_memory as needed to understand the situation and upcoming actions.`,
+                actions.length && "Upcoming actions for this turn:\n" + actions.join("\n"),
+                emotionGuidance && `Strong emotional suggestion for the whole turn: ${emotionGuidance}`,
+                "Finish discovery and review everything you learned before calling get_next_step. Choose the emotions that fit the character's situation, active states and upcoming actions taken together. Adjust any suggested emotions if what you learned supports a different reaction. Call get_next_step once with the primary emotion and any distinct secondary emotions the character feels (an empty range is fine).",
+            ].filter(Boolean).join("\n\n"),
             narrativeEffects: options.narrativeEffects,
-            primaryEmotion: options.primaryEmotion,
-            emotionalRange: options.emotionalRange,
             mute: options.mute,
             muteReasoning: options.muteReasoning,
             willNotGenerateDialogue: options.willNotGenerateDialogue,
@@ -1442,25 +1488,29 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         });
         const fragmentOptions = { ...inferenceOptions, reasoningEffort: lowerEffort[inferenceOptions.reasoningEffort ?? "medium"] };
         const perspectiveTools = getToolsForPerspective(DE, options.perspective);
-        const requestInstruction = async () => {
+        /** @param {string[]} [emotionChoices] */
+        const requestInstruction = async (emotionChoices) => {
             if (this.useExperimentalTestMode) return null;
             const { modelEntry, payload } = this.buildInferenceRequest(model, inferenceOptions);
             this.addExtraOptions(payload, inferenceOptions);
-            return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools);
+            return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools, emotionChoices);
         };
 
         // The priming request stops at the assistant's tool call. Its tool result
         // will be the instruction built from the first step the caller sends.
-        let pendingId = await requestInstruction();
-        let step = yield null;
+        const primed = await requestInstruction(availableEmotions);
+        const selectedEmotions = primed?.selectedEmotions ?? {
+            primaryEmotion: /** @type {DEEmotionNames} */ (availableEmotions[0]), emotionalRange: [],
+        };
+        let pendingId = primed?.id;
+        let step = yield selectedEmotions;
         const name = DE.utils.templates.formatCharacterName(character);
         while (step !== null) {
             if (!step) throw new Error("Send a fragment step or null after priming.");
             const includeBeat = step.type === "dialogue" && Math.random() >= 0.5;
             let instruction = buildNextMessageInstructions(DE, character, {
                 ...step,
-                primaryEmotion: options.primaryEmotion,
-                emotionalRange: options.emotionalRange,
+                ...selectedEmotions,
             }, includeBeat);
             if (step.followingAction) {
                 const heading = step.type === "thought" ? "IMPORTANT" : "IMPORTANT Advance the scene with this action";
@@ -1491,11 +1541,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 step = yield { type: step.type, fragments: await parseNarration(DE, content, character) };
             }
 
-            pendingId = null;
+            pendingId = undefined;
             if (step?.followingAction != null && step.followingAction !== previousAction) {
                 const lookupInstruction = "Use any perspective tools you need, then call get_next_step once for the next fragment.";
                 chatMessages.push({ role: "user", content: lookupInstruction + "\n\nUpcoming action: " + step.followingAction });
-                pendingId = await requestInstruction();
+                pendingId = (await requestInstruction())?.id;
             }
         }
     }
@@ -1835,8 +1885,6 @@ Two characters or items can have the same name, but have different identifiers.`
      *   messages: Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>,
      *   nextMessageInstructions: string,
      *   narrativeEffects: Array<string>,
-     *   primaryEmotion: DEEmotionNames,
-     *   emotionalRange: Array<DEEmotionNames>,
      *   mute: "physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now",
      *   muteReasoning: string,
      *   willNotGenerateDialogue: boolean,
@@ -1961,12 +2009,6 @@ Two characters or items can have the same name, but have different identifiers.`
         for (const state of expressiveActiveStates) {
             user += `\n- ` + `${nameFormatted} is ` + state.expressive + (state.injection ? `: ` + state.injection : ``);
         }
-        if (options.emotionalRange.length > 0) {
-            user += `\n- ${nameFormatted} should feel and act ${options.primaryEmotion}, and showcases the following emotional range: ${options.emotionalRange.join(", ")}`;
-        } else {
-            user += `\n- ${nameFormatted} should feel and act ${options.primaryEmotion}.`;
-        }
-
         const reason = options.muteReasoning ? `, reason: ${options.muteReasoning}` : "";
         if (options.mute !== "no") {
             if (options.mute === "physically-always") {
@@ -2151,7 +2193,7 @@ Two characters or items can have the same name, but have different identifiers.`
      * embedding host and model (resolved during initialize() into
      * `this.embeddingBaseUrl` and `this.embeddingModel`).
      *
-     * Not implemented yet — only the host/model wiring is resolved during
+     * Not implemented yet â€” only the host/model wiring is resolved during
      * initialization. Left unimplemented intentionally.
      *
      * @param {string} text

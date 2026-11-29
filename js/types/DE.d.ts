@@ -1920,6 +1920,18 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
      * Self asked questions to evolve bond system and trigger states
      */
     triggers: Array<DECharacterYesNoQuestion | DECharacterNumericQuestion | DECharacterTextQuestion>;
+
+    /**
+     * Interactions with the memory system of the agent
+     * 
+     * TODO this needs to evolve
+     */
+    memorySystem: {
+        interactions: {
+            noMemories: DEStringTemplateCharOnly,
+            fewMemories: DEStringTemplateCharOnly,
+        },
+    };
 }
 
 declare type DEAskPerTypeCharacters = "conversing_or_mentioned_character" | "conversing_character" | "potential_character_causants_of_state" | "character_causants_of_state" | "conversing_family_members";

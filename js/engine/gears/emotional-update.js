@@ -3,7 +3,7 @@
 
 import { DEngine } from "../index.js";
 import { getExternalDescriptionOfCharacter, getInternalDescriptionOfCharacter } from "../util/character-info.js";
-import { emotions } from "../util/emotions.js";
+import { emotions, mergeEmotionSuggestions } from "../util/emotions.js";
 import { createGrammarFromList, parseListFromGrammarResponse } from "../util/grammar.js";
 import { convertMessagesToSimpleList, getHistoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
 
@@ -36,70 +36,23 @@ export async function calculateEmotionForCharacter(engine, character, actionsToT
     const externalDescription = await getExternalDescriptionOfCharacter(engine.deObject, character.id, character.id);
     const ourCharacterName = getNameIdentificationForOneCharacterTowardsAnother(engine.deObject, character, character);
 
-    /**
-     * @type {DEEmotionNames | null}
-     */
-    let primaryEmotion = null;
-    let primaryEmotionDominance = -1;
-    /**
-     * @type {DEEmotionNames[]}
-     */
-    let emotionalRange = [];
-
-    for (const action of actionsToTake) {
-        if (action.actionObject.primaryEmotion) {
-            if ((action.actionObject.dominance || 0) > primaryEmotionDominance) {
-                primaryEmotion = action.actionObject.primaryEmotion;
-                primaryEmotionDominance = action.actionObject.dominance || 0;
-                emotionalRange = [];
-            } else if (action.actionObject.dominance === primaryEmotionDominance) {
-                emotionalRange.push(action.actionObject.primaryEmotion);
-            }
-        }
-
-        if (action.actionObject.emotionalRange) {
-            if ((action.actionObject.dominance || 0) > primaryEmotionDominance) {
-                emotionalRange = [...action.actionObject.emotionalRange];
-            } else if ((action.actionObject.dominance || 0) === primaryEmotionDominance) {
-                emotionalRange = emotionalRange.concat(action.actionObject.emotionalRange.filter((emotion) => !emotionalRange.includes(emotion)));
-            }
-        }
-    }
-
-    for (const state of internalDescription.activeStates) {
-        const stateDominance = state.stateInfo.dominance || 0;
-        if (state.stateInfo.primaryEmotion) {
-            if (stateDominance > primaryEmotionDominance) {
-                primaryEmotion = state.stateInfo.primaryEmotion;
-                primaryEmotionDominance = stateDominance;
-                emotionalRange = [];
-            } else if (stateDominance === primaryEmotionDominance) {
-                emotionalRange.push(state.stateInfo.primaryEmotion);
-            }
-        }
-
-        if (state.stateInfo.emotionalRange) {
-            if (stateDominance > primaryEmotionDominance) {
-                emotionalRange = [...state.stateInfo.emotionalRange];
-            } else if (stateDominance === primaryEmotionDominance) {
-                emotionalRange = emotionalRange.concat(state.stateInfo.emotionalRange.filter((emotion) => !emotionalRange.includes(emotion)));
-            }
-        }
-    }
+    const suggestion = mergeEmotionSuggestions(actionsToTake, internalDescription.activeStates);
+    let primaryEmotion = suggestion.primaryEmotion;
+    const emotionalRange = suggestion.emotionalRange;
 
     if (!primaryEmotion && emotionalRange.length > 0) {
         // pick one emotion at random
         primaryEmotion = emotionalRange[Math.floor(Math.random() * emotionalRange.length)];
     }
 
-    const allMessagesForStory = await getHistoryFragment(engine, character, {
-        includeRejectedMessages: false,
-        msgLimit: "ALL",
-        useExponentialShrinkingSelectiveContextWindowStrategy: true,
-        perspective: "character",
-    });
-
     if (!primaryEmotion) {
+        const allMessagesForStory = await getHistoryFragment(engine, character, {
+            includeRejectedMessages: false,
+            msgLimit: "ALL",
+            useExponentialShrinkingSelectiveContextWindowStrategy: true,
+            perspective: "character",
+        });
+
         const statesDescriptions = internalDescription.activeStates.filter((state) => state.expressive).map((state) => {
             return `- ${ourCharacterName} is ${state.expressive}`;
         }).join("\n");

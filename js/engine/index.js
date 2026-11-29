@@ -139,6 +139,12 @@ export function createCharacterFromUser(user) {
         rangeMeters: user.rangeMeters,
         generalCharacterDescriptionInjection: {},
         thinkBeforeAct: 0,
+        memorySystem: {
+            interactions: {
+                fewMemories: "",
+                noMemories: "",
+            },
+        },
         bonds: {
             totalStrangersBondDescription: "",
             system: "UNKNOWN",

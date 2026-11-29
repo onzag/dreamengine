@@ -22,6 +22,7 @@ export const nextStepTool = {
  * @returns {DEInferenceTools}
  */
 export function getToolsForPerspective(DE, perspective) {
+    const character = DE.characters[perspective.ownId];
     const characterNameFormatted = `<${perspective.ownId}:${perspective.ownName}>`;
     return {
         search_in_memory: {
@@ -35,8 +36,11 @@ export function getToolsForPerspective(DE, perspective) {
             requiredParameters: ["query"],
             fn: (params) => {
                 const query = params.query;
-                // TODO implement this
-                return "There are no memories stored about " + JSON.stringify(query) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it, they know they have no past events, history or experiences, no knowledge or beliefs; they just began to exist right now";
+                // TODO implement this properly
+                const specificBehaviour = typeof character.memorySystem.interactions.noMemories === "string" ? character.memorySystem.interactions.noMemories : character.memorySystem.interactions.noMemories({
+                    char: character,
+                });
+                return "There are no memories stored about " + JSON.stringify(query) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + specificBehaviour; 
             },
         },
         get_details_of_relationship: {

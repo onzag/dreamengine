@@ -52,6 +52,7 @@ import { DEngine } from "../index.js";
  * @property {"physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now"} mute
  * @property {string} muteReasoning
  * @property {boolean} willNotGenerateDialogue - Whether the character will not generate dialogue at all, in the step
+ * @property {{actionObject: DEResolvedActionPromptInjection, action: string | null, narrativeAction: string | null}[]} actionsExpected
  * @property {string[]} additionalInjections
  */
 
@@ -69,9 +70,13 @@ import { DEngine } from "../index.js";
  */
 
 /**
- * The first next() primes the perspective and yields null when get_next_step is pending.
+ * @typedef {{primaryEmotion: DEEmotionNames, emotionalRange: DEEmotionNames[]}} StoryFragmentEmotions
+ */
+
+/**
+ * The first next() yields the emotions selected after discovery, with get_next_step pending.
  * Each next(step) yields its fragment. Send next(null) to close the conversation.
- * @typedef {AsyncGenerator<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | null, void, StoryFragmentStep | null>} StoryFragmentGenerator
+ * @typedef {AsyncGenerator<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | StoryFragmentEmotions, void, StoryFragmentStep | null>} StoryFragmentGenerator
  */
 
 export class BaseInferenceAdapter {

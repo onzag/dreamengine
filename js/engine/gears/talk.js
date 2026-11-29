@@ -8,7 +8,6 @@ import { getPerspective } from "../util/perspective.js";
 import { minimizeSoundDescription, minimizeModeDescription } from "../util/voice.js";
 import { mergeVoicesFrom, reweightVoiceForEmotion, selectForcedVoiceEffects } from "../util/voice.js";
 import { markCharacterAsDeadEnded } from "../utils.js";
-import { calculateEmotionForCharacter } from "./emotional-update.js";
 
 /**
  * @param {DEngine} engine 
@@ -439,20 +438,25 @@ export async function talk(engine, character, options) {
             muteReasoning: muteReasoning,
             willNotGenerateDialogue: !willGenerateDialogue,
             additionalInjections: options.microInjections,
+            actionsExpected: actions,
         });
 
         /** @param {import("../inference/base.js").StoryFragmentStep} step */
         const generateFragment = async (step) => {
             const { value: fragment, done } = await session.next(step);
-            if (done || !fragment) throw new Error(`Expected a ${step.type} fragment for ${character.id}.`);
+            if (done || !fragment || !("fragments" in fragment)) throw new Error(`Expected a ${step.type} fragment for ${character.id}.`);
             generatedResults.push(fragment);
         };
 
         try {
             // Prime once. The adapter retains the tool results and each generated fragment.
-            const { primaryEmotion, emotionalRange } = await session.next(actions);
-
-            // const { primaryEmotion, emotionalRange } = await calculateEmotionForCharacter(engine, character, actions, microInjectionsAsText);
+            const { value, done } = await session.next();
+            if (done || !value || !("primaryEmotion" in value)) {
+                throw new Error(`Expected emotions after priming for ${character.id}.`);
+            }
+            const { primaryEmotion, emotionalRange } = value;
+            charState.primaryEmotion = primaryEmotion;
+            charState.emotionalRange = emotionalRange;
 
             /**
              * @type {string[]}
@@ -520,8 +524,8 @@ export async function talk(engine, character, options) {
         canOnlyBeSeenByCharacters: null,
         characterId: character.id,
         content: generatedResults,
-        emotion: primaryEmotion || "neutral",
-        emotionalRange,
+        emotion: charState.primaryEmotion || "neutral",
+        emotionalRange: charState.emotionalRange || [],
         isCharacter: true,
         isRejectedMessage: false,
         isStoryMasterMessage: false,

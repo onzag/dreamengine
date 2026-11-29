@@ -110,6 +110,12 @@ engine.exports = {
         function demaTie(base) { return { family: base, nonFamily: base }; }
 
         const Dema = DE.utils.characters.newCharacter(fss.setup(DE, {
+            memorySystem: {
+                interactions: {
+                    noMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} has no memories of any past events, history of experiences. They will become distressed about the nature of their existence and question what they are, where they are and what is happening. Override any other action they were supposed to take.`,
+                    fewMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} has very few memories of past events, history of experiences. They feel calmer now but remain deeply confused about the nature of their existence.`,
+                },
+            },
             metadata: stdapp.buildCharacterMetadata({
                 assets: {
                     neutral: "@assets/characters/dema-basic/profile",

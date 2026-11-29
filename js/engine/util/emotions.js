@@ -294,3 +294,41 @@ export const emotionsToProfilePromptDescription = {
     indifferent: "A closeup profile portrait of the face of the character with an indifferent expression, a flat detached gaze, relaxed brows and an uninterested, blank mouth",
     detached: "A closeup profile portrait of the face of the character with a detached expression, distant vacant eyes, an emotionless face and a cool, aloof stillness"
 }
+
+/**
+ * Merge action hints for the whole turn, then apply the active states at their dominance.
+ * @param {{actionObject: DEResolvedActionPromptInjection}[]} actions
+ * @param {DEInternalDescriptionOfCharacterActiveState[]} activeStates
+ */
+export function mergeEmotionSuggestions(actions, activeStates) {
+    /** @type {DEEmotionNames | null} */
+    let primaryEmotion = null;
+    /** @type {DEEmotionNames[]} */
+    let emotionalRange = [];
+    let primaryDominance = -1;
+
+    const sources = [...actions.map(action => action.actionObject), ...activeStates.map(state => state.stateInfo)];
+    for (const source of sources) {
+        const dominance = source.dominance || 0;
+        if (dominance < primaryDominance) continue;
+
+        if (source.primaryEmotion) {
+            if (dominance > primaryDominance) {
+                primaryEmotion = source.primaryEmotion;
+                primaryDominance = dominance;
+                emotionalRange = [];
+            } else {
+                emotionalRange.push(source.primaryEmotion);
+            }
+        }
+
+        if (source.emotionalRange) {
+            if (dominance > primaryDominance) {
+                emotionalRange = [...source.emotionalRange];
+            } else {
+                emotionalRange = emotionalRange.concat(source.emotionalRange.filter(emotion => !emotionalRange.includes(emotion)));
+            }
+        }
+    }
+    return { primaryEmotion, emotionalRange };
+}
