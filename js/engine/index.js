@@ -1594,7 +1594,9 @@ export class DEngine {
             }
 
             // we do this at first so that characters can all have their emotions updated first
-            await calculateEmotionForCharacter(this, character);
+            if (characterId !== this.deObject.user) {
+                await calculateEmotionForCharacter(this, character);
+            }
         }
 
         // this will include everyone involved in the conversation
@@ -1660,7 +1662,10 @@ export class DEngine {
                 results.followup[characterId].microVoices.push(...triggersOutcome.microVoices);
             }
 
-            await calculatePostureChange(this, character);
+            const isPotentiallyActingCharacter = lastMessages.potentialActors.includes(characterId);
+            if (isPotentiallyActingCharacter) {
+                await calculatePostureChange(this, character);
+            }
             await calculateStateChange(this, character);
             await calculateBondsChange(this, character);
         }

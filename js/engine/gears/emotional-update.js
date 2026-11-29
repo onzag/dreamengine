@@ -32,7 +32,7 @@ export async function calculateEmotionForCharacter(engine, character, actionsToT
         throw new Error("Data manager not initialized");
     }
 
-    const internalDescription = await getInternalDescriptionOfCharacter(engine.deObject, character.id);
+    const internalDescription = await getInternalDescriptionOfCharacter(engine.deObject, character.id, [], []);
     const externalDescription = await getExternalDescriptionOfCharacter(engine.deObject, character.id, character.id);
     const ourCharacterName = getNameIdentificationForOneCharacterTowardsAnother(engine.deObject, character, character);
 

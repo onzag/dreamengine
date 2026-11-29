@@ -69,6 +69,7 @@ export default async function calculatePostureChange(engine, character) {
         grammar: yesNoGrammarObject.grammar,
         stopAt: [],
         instructions: "Make sure to answer 'yes' if it is highly likely that the character posture changed even if it is not explicitly stated in the story fragment, otherwise answer 'no'.",
+        reasoningEffort: "none",
     });
 
     if (answer.done) {
@@ -85,11 +86,12 @@ export default async function calculatePostureChange(engine, character) {
             maxCharacters: 100,
             maxParagraphs: 1,
             maxSafetyCharacters: 100,
-            nextQuestion: "What is the new posture of the character? Answer with the most likely posture from the list of potential postures.",
+            nextQuestion: "What is the new posture of the character? Answer with the most likely posture from the list of potential postures",
             stopAfter: basicPosturesGrammar.stopAfter,
             grammar: basicPosturesGrammar.grammar,
             stopAt: [],
             instructions: "Make sure to answer with one of the following postures: " + basicPostures.map(p => JSON.stringify(p)).join(", "),
+            reasoningEffort: "low",
         });
 
         if (answer.done) {

@@ -1437,6 +1437,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         ];
 
         const inferenceOptions = { ...this._standardOpenAIOptions(), maxSafetyCharacters: 1000 };
+        const lowerEffort = /** @type {const} */ ({
+            none: "none", low: "none", medium: "low", high: "medium", xhigh: "high", max: "xhigh",
+        });
+        const fragmentOptions = { ...inferenceOptions, reasoningEffort: lowerEffort[inferenceOptions.reasoningEffort ?? "medium"] };
         const perspectiveTools = getToolsForPerspective(DE, options.perspective);
         const requestInstruction = async () => {
             if (this.useExperimentalTestMode) return null;
@@ -1462,12 +1466,16 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 const heading = step.type === "thought" ? "IMPORTANT" : "IMPORTANT Advance the scene with this action";
                 instruction += `\n\n# ${heading}:\n\n${step.followingAction}`;
             }
-            if (pendingId) chatMessages.push({ role: "tool", tool_call_id: pendingId, content: instruction });
+            if (pendingId) {
+                chatMessages.push({ role: "tool", tool_call_id: pendingId, content: instruction });
+            } else {
+                chatMessages.push({ role: "user", content: instruction });
+            }
 
             const voice = generateGrammarForVoice(name, step.type === "dialogue" ? step.forcedMode : null);
             const grammar = step.type === "narration" ? voice.narrative : voice[step.type];
             const padding = { narration: voice.extraCharsNarrative, dialogue: voice.extraCharsDialogue, thought: voice.extraCharsThought };
-            const reply = await firstInferenceResult(this.runInference(model, chatMessages, inferenceOptions, [{
+            const reply = await firstInferenceResult(this.runInference(model, chatMessages, fragmentOptions, [{
                 grammar,
                 maxParagraphs: 1,
                 maxCharacters: 200,
@@ -1476,15 +1484,17 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }]));
             chatMessages.push(reply);
             const content = reply.content.slice(padding[step.type]);
+            const previousAction = step.followingAction ?? null;
             if (step.type === "dialogue") {
                 step = yield { type: "dialogue", fragments: await parseDialogue(DE, content, character) };
             } else {
                 step = yield { type: step.type, fragments: await parseNarration(DE, content, character) };
             }
 
-            // Wait for the caller's decision before spending another lookup turn.
-            if (step) {
-                chatMessages.push({ role: "user", content: "Use any perspective tools you need, then call get_next_step once for the next fragment." });
+            pendingId = null;
+            if (step?.followingAction != null && step.followingAction !== previousAction) {
+                const lookupInstruction = "Use any perspective tools you need, then call get_next_step once for the next fragment.";
+                chatMessages.push({ role: "user", content: lookupInstruction + "\n\nUpcoming action: " + step.followingAction });
                 pendingId = await requestInstruction();
             }
         }
