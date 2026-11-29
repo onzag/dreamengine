@@ -26,7 +26,7 @@ export function isWaitingForAfter(message, userId, index, hasNextMessage = false
 
 /** Only actual changes with descriptions become notifications (older saves may lack changes).
  * @param {DEPerspective['changes'] | undefined} changes
- * @returns {Array<{label: string, description: string}>}
+ * @returns {Array<{label: string, description: string, plainText?: boolean}>}
  */
 export function getChangeNotifications(changes) {
     if (!changes) return [];
@@ -45,6 +45,13 @@ export function getChangeNotifications(changes) {
     ]);
     for (const [key, label] of groups) {
         for (const entry of changes[key] || []) entries.push({ label, description: entry.description });
+    }
+    for (const { learnedName, isNickname } of changes.charactersLearnedNames || []) {
+        entries.push({
+            label: isNickname ? 'Nickname learned' : 'Name learned',
+            description: `You learned the ${isNickname ? 'nickname' : 'name'} “${learnedName}”.`,
+            plainText: true,
+        });
     }
     return entries.filter(entry => entry.description?.trim());
 }

@@ -49,8 +49,6 @@ import { DEngine } from "../index.js";
  * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} messages
  * @property {DEPerspective} perspective
  * @property {string[]} narrativeEffects
- * @property {DEEmotionNames} primaryEmotion
- * @property {DEEmotionNames[]} emotionalRange
  * @property {"physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now"} mute
  * @property {string} muteReasoning
  * @property {boolean} willNotGenerateDialogue - Whether the character will not generate dialogue at all, in the step

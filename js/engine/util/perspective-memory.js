@@ -358,6 +358,7 @@ export function convertCharacterToMemory(character, perspective) {
         bond: character.bond,
         bond2: character.bond2,
         relationship: character.relationship,
+        allNames: character.allNames,
         characterNameComplex: character.nameComplex,
         characterNameSimple: character.nameSimple,
         characterNameDefinite: character.nameDefinite,

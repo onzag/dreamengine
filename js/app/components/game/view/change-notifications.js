@@ -88,7 +88,7 @@ button:hover { background: #b4ddff22; color: white; }
         if (!entry) return;
         const version = ++this.version;
         let fragments;
-        try { fragments = await parsePerspectiveNarration(entry.description); }
+        try { fragments = entry.plainText ? [entry.description] : await parsePerspectiveNarration(entry.description); }
         catch {
             // Keep descriptions readable even if the worker is temporarily unavailable.
             fragments = [entry.description.replace(/<[^:<>]+:([^<>]*)>/g, '$1')];

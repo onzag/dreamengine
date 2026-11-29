@@ -4187,7 +4187,7 @@ declare interface DEPerspectiveCharacter {
     /**
      * All the names of the character as known by the perspective character at the time, this includes nicknames, aliases, and other names that the character might be known by
      */
-    allNames: string[];
+    allNames: Array<{name: string, isNickname: boolean}>;
     /**
      * Bond level at the time, for self it is 0
      */
@@ -4365,6 +4365,8 @@ declare interface DEPerspectiveCharacterMemory {
     bond: number;
     bond2: number;
     relationship: DEPerspectiveCharacterRelationship;
+    /** Names currently known to the observer. Older snapshots may omit this list. */
+    allNames?: DEPerspectiveCharacter['allNames'];
     /** Total time in view across all known encounters, excluding time apart. */
     timeSpentTogetherTotal: DETimeDurationDescription;
     /** Earliest known sighting, preserved across subsequent encounters. */
@@ -4888,6 +4890,12 @@ declare interface DEPerspective {
              * eg. "<id:char> just met <id:char> for the first time"
              */
             description: string;
+        }>;
+        /** Names the observer newly knows for perceived or remembered characters. */
+        charactersLearnedNames: Array<{
+            id: string;
+            learnedName: string;
+            isNickname: boolean;
         }>;
         /**
          * An array of items that moved on their own, this includes items that moved due to gravity, items that moved due to being pushed or pulled by other items, and items that moved due to being carried by other characters

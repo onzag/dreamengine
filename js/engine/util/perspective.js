@@ -232,6 +232,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
             atNewLocation: { case: false, firstTime: false, description: '' },
             justStartedSpeakingWith: [], itemsMoved: [], itemsDroppedByCharacters: [],
             itemsPickedUpByCharacters: [], charactersArrived: [], charactersLeft: [], charactersMoved: [],
+            charactersLearnedNames: [],
         },
         internalDescription: {
             activeStates: [],
@@ -254,13 +255,14 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
     const previouslySeen = new Set(previousPerspective?.perspectiveCharacters
         .filter(character => character.perceptionForm !== 'invisible')
         .map(character => character.characterId));
+    const bonds = DE.bonds[ownId];
     for (const memory of activePerspective.rememberedCharacters) {
+        const bond = bonds?.active.find(entry => entry.towards === memory.characterId)
+            ?? bonds?.ex.find(entry => entry.towards === memory.characterId) ?? null;
+        memory.allNames = getPerspectiveNames(bond);
         if (memory.relationship && !previouslySeen.has(memory.characterId)) continue;
         const target = DE.characters[memory.characterId];
         if (!target) continue;
-        const bonds = DE.bonds[ownId];
-        const bond = bonds?.active.find(entry => entry.towards === target.id)
-            ?? bonds?.ex.find(entry => entry.towards === target.id) ?? null;
         memory.bond = bond?.bond ?? 0;
         memory.bond2 = bond?.bond2 ?? 0;
         memory.relationship = await buildPerspectiveRelationship(DE, ownChar, target, bond, {
@@ -273,7 +275,15 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
 }
 
 /**
- * Compare observations only; remembered and missing entities are not new events.
+ * @param {DESingleBondDescription | null} bond
+ * @returns {DEPerspectiveCharacter['allNames']}
+ */
+function getPerspectiveNames(bond) {
+    return (bond?.knowsAs ?? []).map(({ name, nickname }) => ({ name, isNickname: !!nickname }));
+}
+
+/**
+ * Compare observations and names known for perceived and remembered characters.
  * With no previous snapshot there is no evidence of a change.
  * @param {DEObject} DE
  * @param {DEPerspective} perspective
@@ -293,6 +303,7 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
         atNewLocation: { case: false, firstTime: false, description: '' },
         justStartedSpeakingWith: [], itemsMoved: [], itemsDroppedByCharacters: [],
         itemsPickedUpByCharacters: [], charactersArrived: [], charactersLeft: [], charactersMoved: [],
+        charactersLearnedNames: [],
     };
     if (!previousPerspective) return changes;
 
@@ -310,6 +321,32 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
     }
     const oldCharacters = new Map([previousPerspective.self, ...previousPerspective.perspectiveCharacters].map(c => [c.characterId, c]));
     const newCharacters = new Map([perspective.self, ...perspective.perspectiveCharacters].map(c => [c.characterId, c]));
+
+    /** @param {DEPerspective} snapshot */
+    const charactersKnownToObserver = snapshot => new Map([
+        ...(snapshot.rememberedCharacters ?? []),
+        ...snapshot.perspectiveCharacters.filter(character => character.perceptionForm !== 'invisible'),
+    ].map(character => [character.characterId, character]));
+    /** @param {string} name */
+    const nameKey = name => name.trim().toLowerCase();
+    const previouslyKnown = charactersKnownToObserver(previousPerspective);
+    for (const [id, character] of charactersKnownToObserver(perspective)) {
+        if (id === perspective.ownId || !character.allNames?.length) continue;
+        const previous = previouslyKnown.get(id);
+        /** @type {DEPerspectiveCharacter['allNames'] | string[] | undefined} */
+        const previousNames = previous?.allNames;
+        // Old saves used strings on sightings and stored only display names on memories.
+        const names = previousNames ?? (previous && 'characterNameSimple' in previous
+            ? [previous.characterNameSimple, previous.characterNameComplex] : []);
+        const known = new Set(names.map(entry => nameKey(typeof entry === 'string' ? entry : entry.name)));
+        for (const { name: learnedName, isNickname } of character.allNames) {
+            const key = nameKey(learnedName);
+            if (!key || known.has(key)) continue;
+            known.add(key);
+            changes.charactersLearnedNames.push({ id, learnedName, isNickname });
+        }
+    }
+
     for (const id of new Set(perspective.socialGroups.ownGroup)) {
         if (previousPerspective.socialGroups.ownGroup.includes(id)) continue;
         const character = newCharacters.get(id);
@@ -645,15 +682,7 @@ async function buildPerspectiveCharacter(
     const characterNameDefinite = DE.utils.templates.formatCharacterName(target, observer, { type: 'definite', capitalize: true, justName: true });
     const characterNameIndefinite = DE.utils.templates.formatCharacterName(target, observer, { type: 'indefinite', capitalize: true, justName: true });
 
-    /** @type {string[]} */
-    let characterAllNames;
-    if (isSelf) {
-        characterAllNames = [target.name];
-    } else if (bond && bond.knowsAs.length > 0) {
-        characterAllNames = [...new Set(bond.knowsAs.map(k => k.name))];
-    } else {
-        characterAllNames = [];
-    }
+    const characterAllNames = isSelf ? [{ name: target.name, isNickname: false }] : getPerspectiveNames(bond);
 
     const familyRelation = isSelf ? null : getFamilyBondRelation(observer, target);
 

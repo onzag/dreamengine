@@ -1,4 +1,4 @@
-import { getSurroundingCharacters, getPowerLevelFromCharacter, getRelationship, getExternalDescriptionOfCharacter, whatCanTheyMakeOfALocation, whatCanTheyMakeOfAnotherCharacter, whatCanTheyMakeOfAnItem, getCharacterExactLocation, getExternalDescriptionOfCharacterPostureOnly, getInternalDescriptionOfCharacter, getPerceivedGenderOfCharacterFromPerspective } from "./util/character-info.js";
+import { getSurroundingCharacters, getPowerLevelFromCharacter, getRelationship, getExternalDescriptionOfCharacter, whatCanTheyMakeOfALocation, whatCanTheyMakeOfAnotherCharacter, whatCanTheyMakeOfAnItem, getCharacterExactLocation, getExternalDescriptionOfCharacterPostureOnly, getInternalDescriptionOfCharacter } from "./util/character-info.js";
 import { generateIntSeedFromString, weightedRandomByLikelihood } from "../util/random.js";
 import { getCharacterVolume, getCharacterWeight } from "./util/weight-and-volume.js";
 import { emotions } from "./util/emotions.js";
@@ -2486,7 +2486,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     bond2: 0,
                     createdAt: DE.currentTime,
                     knowsAs: [],
-                    seesAs: getPerceivedGenderOfCharacterFromPerspective(DE, towardsRef, char1Ref),
+                    seesAs: null,
                     stranger: true,
                     believesDead: false,
                     undoableShifts: {},

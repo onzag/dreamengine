@@ -1401,7 +1401,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 char: character,
             }))),
             messages: options.messages,
-            nextMessageInstructions: `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use any tools you need to gather necessary information, specially get_details_of_relationship for establishing relationship knowledge between characters. When you are ready to write, call get_next_step once.`,
+            nextMessageInstructions: `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use any tools you need to gather necessary information, specially get_details_of_relationship for establishing relationship knowledge between characters, there is also search_in_memory for historical information about beliefs and knowledge. When you are ready to write, call get_next_step once.`,
             narrativeEffects: options.narrativeEffects,
             primaryEmotion: options.primaryEmotion,
             emotionalRange: options.emotionalRange,

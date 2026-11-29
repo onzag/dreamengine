@@ -103,11 +103,6 @@ export async function talk(engine, character, options) {
         actions = [deadEndAction];
     }
 
-    let microInjectionsAsText = "";
-    if (!deadEndAction && options.microInjections && options.microInjections.length > 0) {
-        microInjectionsAsText = "# Additionally:\n\n - " + options.microInjections.join("\n - ");
-    }
-
     let baseVoice = engine.deObject.characters[character.id].voice;
     for (const microVoice of options.microVoices || []) {
         baseVoice = baseVoice ? mergeVoicesFrom(baseVoice, microVoice) : microVoice;
@@ -156,23 +151,10 @@ export async function talk(engine, character, options) {
         }
     }
 
-    const { primaryEmotion, emotionalRange } = await calculateEmotionForCharacter(engine, character, actions, microInjectionsAsText);
-
     const likelihood = baseVoice?.dialogueLikelihood;
     const probability = likelihood?.probability ?? 1;
     const failedDialogueRoll = !baseVoice?.mute && probability < 1 && (probability === 0 || Math.random() >= probability);
     let likelihoodBlockedDialogue = false;
-    if (!baseVoice?.mute && probability !== 0) {
-        if (baseVoice?.description) {
-            const description = typeof baseVoice.description === "string" ? baseVoice.description : await baseVoice.description({
-                char: character,
-                emotion: primaryEmotion,
-            });
-            if (description) {
-                narrativeEffects.push(`'${character}' voice description: ${description}`);
-            }
-        }
-    }
 
     if (baseVoice?.narrationStyle?.narrativeEffects) {
         narrativeEffects.push(...baseVoice.narrationStyle.narrativeEffects);
@@ -453,14 +435,11 @@ export async function talk(engine, character, options) {
             messages: convertMessagesToSimpleList(history.messages),
             perspective: characterPerspective,
             narrativeEffects,
-            primaryEmotion: primaryEmotion || "neutral",
-            emotionalRange,
             mute: muteConsideration,
             muteReasoning: muteReasoning,
             willNotGenerateDialogue: !willGenerateDialogue,
             additionalInjections: options.microInjections,
         });
-        const reweightedVoice = reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRange, activeStates);
 
         /** @param {import("../inference/base.js").StoryFragmentStep} step */
         const generateFragment = async (step) => {
@@ -471,7 +450,27 @@ export async function talk(engine, character, options) {
 
         try {
             // Prime once. The adapter retains the tool results and each generated fragment.
-            await session.next();
+            const { primaryEmotion, emotionalRange } = await session.next(actions);
+
+            // const { primaryEmotion, emotionalRange } = await calculateEmotionForCharacter(engine, character, actions, microInjectionsAsText);
+
+            /**
+             * @type {string[]}
+             */
+            const voiceDescriptions = [];
+            if (!baseVoice?.mute && probability !== 0) {
+                if (baseVoice?.description) {
+                    const description = typeof baseVoice.description === "string" ? baseVoice.description : await baseVoice.description({
+                        char: character,
+                        emotion: primaryEmotion,
+                    });
+                    if (description) {
+                        voiceDescriptions.push(`'${character}' voice description: ${description}`);
+                    }
+                }
+            }
+            const reweightedVoice = reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRange, activeStates);
+            
             for (const [stepIndex, nextToGenerate] of nextToGenerateResolved.entries()) {
                 const { type, action, narrativeAction, think } = nextToGenerate;
                 if (think) {
