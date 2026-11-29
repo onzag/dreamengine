@@ -1945,6 +1945,11 @@ declare type DECharacterQuestionWithAskPerForCharacters = {
      */
     question: DEStringTemplateCharAndOther;
     /**
+     * Restrict character targets to potential actors. Use "unfiltered" to skip this filter.
+     * @default "potential_actors"
+     */
+    askPerFilter?: "potential_actors" | "unfiltered";
+    /**
      * Run the question only if this condition is met
      * @param character 
      * @param otherChar 
@@ -1989,6 +1994,11 @@ declare type DECharacterQuestionWithAskPerForObjects = {
     askPer: "object_causants_of_state";
     askPerState: string;
     /**
+     * Objects cannot be potential actors.
+     * @default "unfiltered"
+     */
+    askPerFilter?: "unfiltered";
+    /**
      * Run the question only if this condition is met
      * @param character 
      * @param otherChar 
@@ -2008,6 +2018,7 @@ declare type DECharacterQuestionWithoutAskPer = DECharacterQuestionBase & {
      */
     question: DEStringTemplateCharOnly;
     askPer?: undefined;
+    askPerFilter?: never;
 };
 
 /**
@@ -5642,6 +5653,20 @@ declare interface DEUtils {
             inPerspectiveOf?: DECompleteCharacterReference | string | null,
             options?: { type?: "default" | "indefinite" | "definite", capitalize?: boolean, justName?: boolean }
         ): string;
+    };
+
+    grammar: {
+        /** Match one choice from the list, ignoring ASCII letter case. */
+        createGrammarFromList(list: string[]): string;
+        /** Match a comma-separated list of choices, with up to five entries by default. */
+        createGrammarListFromList(list: string[], limit?: number): string;
+        /** Split a comma-separated response, trim entries, and remove empty and duplicate entries. */
+        parseListFromGrammarResponse(response: string): string[];
+        yesNoGrammar(): string;
+        /** Match one or more decimal digits. */
+        numberGrammar(): string;
+        /** Check whether the answer contains "yes", ignoring case. */
+        isYes(answer: string): boolean;
     };
 
     narrationAndDialogue: {

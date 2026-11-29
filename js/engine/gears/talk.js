@@ -158,10 +158,11 @@ export async function talk(engine, character, options) {
 
     const { primaryEmotion, emotionalRange } = await calculateEmotionForCharacter(engine, character, actions, microInjectionsAsText);
 
-    let considerMute = false;
-    if (baseVoice?.mute || baseVoice?.dialogueLikelihood?.probability === 0) {
-        considerMute = true;
-    } else {
+    const likelihood = baseVoice?.dialogueLikelihood;
+    const probability = likelihood?.probability ?? 1;
+    const failedDialogueRoll = !baseVoice?.mute && probability < 1 && (probability === 0 || Math.random() >= probability);
+    let likelihoodBlockedDialogue = false;
+    if (!baseVoice?.mute && probability !== 0) {
         if (baseVoice?.description) {
             const description = typeof baseVoice.description === "string" ? baseVoice.description : await baseVoice.description({
                 char: character,
@@ -286,6 +287,7 @@ export async function talk(engine, character, options) {
      * } | null)}
      */
     const getNextToGenerate = () => {
+        const hasPendingAction = actionsLeftToConsume.length > 0;
         let toConsume = actionsLeftToConsume.shift() || null;
         if (!toConsume && lastActionConsumed) {
             toConsume = lastActionConsumed;
@@ -295,14 +297,11 @@ export async function talk(engine, character, options) {
         const narrativeAction = toConsume && toConsume.narrativeAction ? toConsume.narrativeAction : null;
         const action = toConsume ? toConsume.action : null;
 
-        let canDeliverThroughDialogue = !considerMute ?
-            (toConsume ? (toConsume.actionObject.actionMustBe === "dialogue" || toConsume.actionObject.actionMustBe === "any" || !toConsume.actionObject.actionMustBe) : true) : false;
-
-        const canDeliverThroughNarration = toConsume ?
-            (toConsume.actionObject.actionMustBe === "narration" || toConsume.actionObject.actionMustBe === "any" || !toConsume.actionObject.actionMustBe) : true;
-
-        if (canDeliverThroughDialogue && baseVoice && typeof baseVoice.dialogueLikelihood === "number") {
-            canDeliverThroughDialogue = Math.random() <= baseVoice.dialogueLikelihood;
+        const requiredType = toConsume?.actionObject.actionMustBe;
+        const allowsDialogue = requiredType !== "narration";
+        const canDeliverThroughDialogue = allowsDialogue && !baseVoice?.mute && !failedDialogueRoll;
+        if (allowsDialogue && failedDialogueRoll) {
+            likelihoodBlockedDialogue = true;
         }
 
         // only think again if it not the same action as before, including the "non-action"
@@ -317,68 +316,22 @@ export async function talk(engine, character, options) {
             };
         }
 
-        if (generated.length >= totalToGenerate) {
-            if (!generated.includes("dialogue") && canDeliverThroughDialogue) {
-                // force dialogue if we haven't generated any yet
-                generated.push("dialogue");
-                if (narrativeAction) {
-                    generated.push("narration");
-                }
-
-                return {
-                    type: "dialogue",
-                    action,
-                    narrativeAction,
-                    think: willThink,
-                }
-            } else if (actionsLeftToConsume.length > 0) {
-                if (canDeliverThroughDialogue && !canDeliverThroughNarration) {
-                    generated.push("dialogue");
-                } else if (!canDeliverThroughDialogue && canDeliverThroughNarration) {
-                    generated.push("narration");
-                } else {
-                    // if both are possible, choose based on whatever was previously generated, preferring to weave
-                    const previousType = generated[generated.length - 1];
-                    if (previousType === "dialogue") {
-                        generated.push("narration");
-                    } else if (previousType === "narration") {
-                        generated.push("dialogue");
-                    } else {
-                        // otherwise, just randomly choose
-                        generated.push(Math.random() < 0.5 ? "dialogue" : "narration");
-                    }
-                }
-                if (narrativeAction) {
-                    generated.push("narration");
-                }
-                return {
-                    type: "narration",
-                    action,
-                    narrativeAction,
-                    think: willThink,
-                }
-            }
+        const reachedTarget = generated.length >= totalToGenerate;
+        const needsDialogue = reachedTarget && !generated.includes("dialogue") && canDeliverThroughDialogue;
+        if (reachedTarget && !needsDialogue && !hasPendingAction) {
             return null;
         }
 
-        const lastGenerated = generated.length > 0 ? generated[generated.length - 1] : null;
-
-        // always switch from dialogue to narration, and always start in narration
-        if ((lastGenerated && lastGenerated === "dialogue") || generated.length === 0) {
-            generated.push("narration");
-            if (narrativeAction) {
-                generated.push("narration");
-            }
-            return {
-                type: "narration",
-                action,
-                narrativeAction,
-                think: willThink,
+        /** @type {"dialogue" | "narration"} */
+        let nextType = "narration";
+        if (canDeliverThroughDialogue) {
+            const last = generated[generated.length - 1];
+            const consecutiveNarration = last === "narration" && generated[generated.length - 2] === "narration";
+            if (needsDialogue || requiredType === "dialogue" || (last === "narration" &&
+                (reachedTarget || consecutiveNarration || Math.random() >= narrationStyle.narrativeBias))) {
+                nextType = "dialogue";
             }
         }
-
-        const areLastTwoElementsNarration = generated.length >= 2 && generated[generated.length - 1] === "narration" && generated[generated.length - 2] === "narration";
-        const nextType = considerMute ? "narration" : (areLastTwoElementsNarration ? "dialogue" : (Math.random() < narrationStyle.narrativeBias ? "narration" : "dialogue"));
         generated.push(nextType);
         if (narrativeAction) {
             generated.push("narration");
@@ -463,7 +416,7 @@ export async function talk(engine, character, options) {
     if (willGenerateDialogue) {
         if (character.voice.mute) {
             muteConsideration = "physically-usually-not-now";
-        } else if ((character.voice.dialogueLikelihood?.probability || 1) < 0.75 && !(character.voice.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
+        } else if ((character.voice.dialogueLikelihood?.probability ?? 1) < 0.75 && !(character.voice.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
             muteConsideration = "socially-usually-not-now";
         } else {
             muteConsideration = "no";
@@ -473,21 +426,17 @@ export async function talk(engine, character, options) {
             muteConsideration = "physically-always";
         } else if (baseVoice?.mute) {
             muteConsideration = "physically-now";
-        } else if ((character.voice.dialogueLikelihood?.probability || 1) === 0 && !(character.voice.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
-            muteConsideration = "socially-always";
-        } else if ((baseVoice?.dialogueLikelihood?.probability || 1) === 0 && !(baseVoice?.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
-            muteConsideration = "socially-now";
-        } else {
-            // why did he not generate dialogue then? this should not happen
-            // well now there is a possibility, we only got narration to generate either by dialogueLikelihood or the action to generate last could
-            // only be delivered through narration and it consumed all paragraphs, so even when it wasn't mute, it didn't generate dialogue at all
-            muteConsideration = "no";
+        } else if (likelihoodBlockedDialogue && probability === 0 && !likelihood?.negationIsNarrativeEffect) {
+            muteConsideration = character.voice.dialogueLikelihood?.probability === 0 ? "socially-always" : "socially-now";
         }
     }
 
-    const muteReasoning = baseVoice?.dialogueLikelihood?.negationReason ?? (
-        baseVoice?.dialogueLikelihood?.negationIsNarrativeEffect ? "focus on narration" : "shyness"
-    );
+    let muteReasoning = "";
+    if (likelihoodBlockedDialogue) {
+        muteReasoning = likelihood?.negationReason ?? (likelihood?.negationIsNarrativeEffect ? "focus on narration" : "shyness");
+    } else if (muteConsideration === "socially-usually-not-now") {
+        muteReasoning = character.voice.dialogueLikelihood?.negationReason ?? "";
+    }
 
     /**
      * @type {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>}
@@ -523,7 +472,7 @@ export async function talk(engine, character, options) {
         try {
             // Prime once. The adapter retains the tool results and each generated fragment.
             await session.next();
-            for (const nextToGenerate of nextToGenerateResolved) {
+            for (const [stepIndex, nextToGenerate] of nextToGenerateResolved.entries()) {
                 const { type, action, narrativeAction, think } = nextToGenerate;
                 if (think) {
                     let dialogueReasoning = "";
@@ -532,31 +481,13 @@ export async function talk(engine, character, options) {
                             dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk at this moment";
                         } else if (muteConsideration === "physically-always") {
                             dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk";
-                        } else if (muteConsideration === "socially-now" || muteConsideration === "socially-always") {
-                            dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteReasoning;
                         } else {
-                            if (muteConsideration === "physically-usually-not-now") {
-                                // this should not happen, it says not-now
-                                console.warn(`Unexpected mute consideration for character ${character.id}: ${muteConsideration}; they don't have dialogue in any step`);
-                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk at this moment";
-                            } else if (muteConsideration === "socially-usually-not-now") {
-                                console.warn(`Unexpected mute consideration for character ${character.id}: ${muteConsideration}; they don't have dialogue in any step`);
-                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteReasoning;
-                            } else {
-                                dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, reason: " + muteReasoning;
-                            }
+                            dialogueReasoning = "The character will only generate narration this turn" + (muteReasoning ? ", reason: " + muteReasoning : ".");
                         }
-                    } else {
-                        const thisStepIndex = nextToGenerateResolved.findIndex((entry) => entry !== nextToGenerate);
-                        const nextStepAfterThis = nextToGenerateResolved[thisStepIndex + 1];
-                        const secondNextStepAfterThis = nextToGenerateResolved[thisStepIndex + 2];
-                        if (nextStepAfterThis && nextStepAfterThis.type === "dialogue") {
-                            dialogueReasoning = "Our character is expected to generate dialogue right after this step";
-                        } else if (nextStepAfterThis && secondNextStepAfterThis && secondNextStepAfterThis.type === "dialogue" && nextStepAfterThis.type === "narration") {
-                            dialogueReasoning = "Our character is expected to generate narration in the next step, followed by dialogue after that";
-                        } else {
-                            dialogueReasoning = "Our character is expected generate dialogue at some later step.";
-                        }
+                    } else if (type === "dialogue") {
+                        dialogueReasoning = "The character will speak immediately after this thought.";
+                    } else if (nextToGenerateResolved.slice(stepIndex + 1).some(entry => entry.type === "dialogue")) {
+                        dialogueReasoning = "The character will narrate next and speak later this turn.";
                     }
 
                     let followingAction = action

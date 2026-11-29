@@ -107,8 +107,8 @@ export async function runQuestion(engine, character, question, options) {
         perspective: "character",
     });
 
-    const yesNoGrammarObject = yesNoGrammar(engine);
-    const numberGrammarObject = numberGrammar(engine);
+    const yesNoGrammarObject = yesNoGrammar();
+    const numberGrammarObject = numberGrammar();
 
     /**
      * @type {QuestionTarget[]}
@@ -126,12 +126,24 @@ export async function runQuestion(engine, character, question, options) {
                 return; // skip this question if there are no conversing characters
             }
             others = conversingCharactersRelevant.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
+
+            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
+                others = others.filter(other => {
+                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
+                });
+            }
         } else if (question.askPer === "conversing_character") {
             const conversingCharactersRelevant = lastCycleMessagesInfo.conversingCharacters.filter(c => c !== character.id);
             if (conversingCharactersRelevant.length === 0) {
                 return; // skip this question if there are no conversing characters
             }
             others = conversingCharactersRelevant.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
+
+            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
+                others = others.filter(other => {
+                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
+                });
+            }
         } else if (question.askPer === "conversing_family_members") {
             const conversingCharactersRelevant = lastCycleMessagesInfo.conversingCharacters.filter(c => c !== character.id);
             if (conversingCharactersRelevant.length === 0) {
@@ -147,6 +159,12 @@ export async function runQuestion(engine, character, question, options) {
                 return; // skip this question if there are no family members
             }
             others = familyMembers.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
+
+            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
+                others = others.filter(other => {
+                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
+                });
+            }
         } else if (question.askPer === "potential_character_causants_of_state") {
             const stateInQuestion = question.askPerState;
             if (!stateInQuestion) {
@@ -167,6 +185,12 @@ export async function runQuestion(engine, character, question, options) {
                 .map(c => deObject.characters[c]).filter(c => !!c);
 
             others = determinePotentialCharacterCausants(engine, character, stateDef, allCharactersInAnalysis).map(c => ({ type: "character", id: c.id, name: c.name }));
+
+            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
+                others = others.filter(other => {
+                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
+                });
+            }
         } else if (question.askPer === "character_causants_of_state") {
             const stateForCharacter = deObject.stateFor[character.id];
 
@@ -187,6 +211,12 @@ export async function runQuestion(engine, character, question, options) {
                 id: causant.id,
                 name: deObject.characters[causant.id]?.name || causant.id,
             }] : []);
+
+            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
+                others = others.filter(other => {
+                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
+                });
+            }
         } else if (question.askPer === "object_causants_of_state") {
             const stateForCharacter = deObject.stateFor[character.id];
 
@@ -235,7 +265,6 @@ export async function runQuestion(engine, character, question, options) {
         const objectChain = /** @type {DEQuestionChain<"object_causants_of_state">} */ (chain);
         const characterChain = /** @type {DEQuestionChain<DEAskPerTypeCharacters>} */ (chain);
         const selfChain = /** @type {DEQuestionChain} */ (chain);
-
         
         let shouldRun = true;
         if (shouldRun && !question.runAfterDeath && engine.deObject.stateFor[character.id]?.dead) {

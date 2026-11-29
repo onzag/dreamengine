@@ -10,6 +10,7 @@ import { findBestIdentifier } from "./util/identifiers.js";
 import { isEquivalentNarration, parseNarration, parseDialogue, putNarrationInPerspective, putDialogueInPerspective } from "./util/narration-and-dialogue.js";
 import { isPerspectiveMemoryRetained } from "./util/perspective-memory.js";
 import { getPerspective } from "./util/perspective.js";
+import { createGrammarFromList, createGrammarListFromList, parseListFromGrammarResponse, yesNoGrammar, numberGrammar, isYes } from "./util/grammar.js";
 
 // NOTE: DE.characters, DE.bonds, DE.stateFor are all keyed by character id (character.id), not character name.
 // DESingleBondDescription.towards is a character id.
@@ -2934,6 +2935,15 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
             return characterRef.state[accumulatorName] || 0;
         },
+    },
+
+    grammar: {
+        createGrammarFromList: (list) => createGrammarFromList(list).grammar,
+        createGrammarListFromList: (list, limit) => createGrammarListFromList(list, limit).grammar,
+        parseListFromGrammarResponse,
+        yesNoGrammar: () => yesNoGrammar().grammar,
+        numberGrammar: () => numberGrammar().grammar,
+        isYes,
     },
 
     narrationAndDialogue: {

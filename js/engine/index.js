@@ -1446,8 +1446,6 @@ export class DEngine {
             ],
         };
 
-        throw new Error("Debug error");
-
         const sideEffectsFollowUp = await this.calculateSideEffects({ moveTimeForwards: true }, nextCycle, nextInterrupters, winner);
         
         for (const charId of Object.keys(sideEffectsFollowUp.followup)) {

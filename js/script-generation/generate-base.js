@@ -364,7 +364,7 @@ export async function generateBase(engine, scriptgenerator, guider, language) {
     }
 
 
-    const emotionsGrammar = createGrammarListFromList(engine, emotions, 7);
+    const emotionsGrammar = createGrammarListFromList(emotions, 7);
 
     const emotionsSection = insertSection(newCharacterSection.body, "emotions", (s) => {
         s.head.push(`emotions: {`);

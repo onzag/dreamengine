@@ -24,7 +24,7 @@ export default async function calculatePostureChange(engine, character) {
     const characterState = engine.deObject.stateFor[character.id];
     const currentPosture = characterState.posture;
 
-    const yesNoGrammarObject = yesNoGrammar(engine);
+    const yesNoGrammarObject = yesNoGrammar();
 
     const systemPrompt = engine.inferenceAdapter.buildSystemPromptForQuestioningAgent(
         "You are an assistant that checks for changes in posture of a character named " + character.name + " in a story who is identified with the character id " + JSON.stringify(character.id) + ", you will be asked questions about which basic posture the character has changed to",

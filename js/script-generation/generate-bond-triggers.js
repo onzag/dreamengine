@@ -357,7 +357,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
                         stopAfter: [],
                         stopAt: [],
                         instructions: "Answer with a comma separated list of the 2 most likely of the following emotions: " + randomSortList(EMOTIONAL_STATES_TO_CHECK_AGAINST).join(", "),
-                        grammar: createGrammarListFromList(engine, EMOTIONAL_STATES_TO_CHECK_AGAINST, 2).grammar,
+                        grammar: createGrammarListFromList(EMOTIONAL_STATES_TO_CHECK_AGAINST, 2).grammar,
                     });
 
                     if (listOfEmotions.done) {
@@ -390,7 +390,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
                             stopAfter: [],
                             stopAt: [],
                             instructions: "Answer with a comma separated list of the 2 most likely of the following emotions: " + randomSortList(EMOTIONAL_STATES_TO_CHECK_AGAINST).join(", "),
-                            grammar: createGrammarListFromList(engine, EMOTIONAL_STATES_TO_CHECK_AGAINST, 2).grammar,
+                            grammar: createGrammarListFromList(EMOTIONAL_STATES_TO_CHECK_AGAINST, 2).grammar,
                         });
 
                         if (listOfEmotions2.done) {

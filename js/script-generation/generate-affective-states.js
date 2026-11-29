@@ -37,7 +37,7 @@ export async function generateAffectiveStates(engine, scriptgenerator, guider) {
         `# Character Card:\n\n${scriptgenerator.state.card}`
     );
 
-    const yesNo = yesNoGrammar(engine);
+    const yesNo = yesNoGrammar();
 
     const initializeSection = getSection(scriptgenerator.body, "initialize");
 

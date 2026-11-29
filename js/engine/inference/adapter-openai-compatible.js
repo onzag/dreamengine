@@ -1401,7 +1401,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 char: character,
             }))),
             messages: options.messages,
-            nextMessageInstructions: `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use any perspective tools you need to gather necessary information, specially get_details_of_relationship for establishing relationship knowledge between characters. When you are ready to write, call get_next_step once.`,
+            nextMessageInstructions: `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use any tools you need to gather necessary information, specially get_details_of_relationship for establishing relationship knowledge between characters. When you are ready to write, call get_next_step once.`,
             narrativeEffects: options.narrativeEffects,
             primaryEmotion: options.primaryEmotion,
             emotionalRange: options.emotionalRange,
@@ -1957,6 +1957,7 @@ Two characters or items can have the same name, but have different identifiers.`
             user += `\n- ${nameFormatted} should feel and act ${options.primaryEmotion}.`;
         }
 
+        const reason = options.muteReasoning ? `, reason: ${options.muteReasoning}` : "";
         if (options.mute !== "no") {
             if (options.mute === "physically-always") {
                 user += `\n- ${nameFormatted} is mute and cannot speak.`;
@@ -1971,13 +1972,13 @@ Two characters or items can have the same name, but have different identifiers.`
                     user += `. Yet somehow ${nameFormatted} will still generate dialogue in this turn.`;
                 }
             } else if (options.mute === "socially-always") {
-                user += `\n- ${nameFormatted} does not speak, reason: ${options.muteReasoning}.`;
+                user += `\n- ${nameFormatted} does not speak${reason}.`;
                 if (!options.willNotGenerateDialogue) {
                     console.warn(`Warning: ${nameFormatted} is socially mute, but will still generate dialogue. This may be unintended.`);
                     user += `. Yet somehow ${nameFormatted} will still generate dialogue in this turn.`;
                 }
             } else if (options.mute === "socially-now") {
-                user += `\n- ${nameFormatted} will not speak, reason: ${options.muteReasoning}.`;
+                user += `\n- ${nameFormatted} will not speak${reason}.`;
                 if (!options.willNotGenerateDialogue) {
                     console.warn(`Warning: ${nameFormatted} is socially mute, but will still generate dialogue. This may be unintended.`);
                     user += `. Yet somehow ${nameFormatted} will still generate dialogue in this turn.`;
@@ -1985,22 +1986,22 @@ Two characters or items can have the same name, but have different identifiers.`
             } else if (options.mute === "physically-usually-not-now") {
                 if (options.willNotGenerateDialogue) {
                     console.warn(`Warning: ${nameFormatted} is not mute currently, but is marked as physically-usually-not-now muteness, this may be unintended.`);
-                    user += `\n- ${nameFormatted} usually cannot speak, reason: ${options.muteReasoning}, but is able to speak now, but they will not speak anyway.`;
+                    user += `\n- ${nameFormatted} usually cannot speak${reason}, but is able to speak now, but they will not speak anyway.`;
                 } else {
-                    user += `\n- ${nameFormatted} usually cannot speak, reason: ${options.muteReasoning}, but is able to speak now.`;
+                    user += `\n- ${nameFormatted} usually cannot speak${reason}, but is able to speak now.`;
                 }
             } else if (options.mute === "socially-usually-not-now") {
                 if (options.willNotGenerateDialogue) {
                     console.warn(`Warning: ${nameFormatted} is not mute currently, but is marked as socially-usually-not-now muteness, this may be unintended.`);
-                    user += `\n- ${nameFormatted} usually does not speak, reason: ${options.muteReasoning}, but may be able to speak now, but they will not speak anyway.`;
+                    user += `\n- ${nameFormatted} usually does not speak${reason}, but may be able to speak now, but they will not speak anyway.`;
                 } else {
-                    user += `\n- ${nameFormatted} usually does not speak, reason: ${options.muteReasoning}, but may be able to speak now.`;
+                    user += `\n- ${nameFormatted} usually does not speak${reason}, but may be able to speak now.`;
                 }
             } else {
                 console.error(`Unknown mute option: ${options.mute}`);
             }
-        } else if (!options.willNotGenerateDialogue) {
-            user += `\n- ${nameFormatted} is able to speak, but will not generate dialogue in this turn, reason: ${options.muteReasoning}.`;
+        } else if (options.willNotGenerateDialogue) {
+            user += `\n- ${nameFormatted} is able to speak, but will not generate dialogue in this turn${reason}.`;
         }
 
         if (character.blindness === "full") {

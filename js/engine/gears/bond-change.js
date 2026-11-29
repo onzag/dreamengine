@@ -121,7 +121,7 @@ export default async function calculateBondsChange(engine, character) {
         }
     };
 
-    const yesNoGrammarObject = yesNoGrammar(engine);
+    const yesNoGrammarObject = yesNoGrammar();
 
     for (const interactedCharacterId of allUnprocessedMessages.mentionedCharacters) {
         const bond = engine.deObject.bonds[character.id].active.find(b => b.towards === interactedCharacterId);

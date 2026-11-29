@@ -518,7 +518,7 @@ export function convertMessagesToSimpleList(messages) {
  *   enrichedMode?: boolean,
  *   perspective: "character" | "story-master"
  * }} options
- * @returns {Promise<{messages: Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>, name: string, characterId: string | null, storyMaster: boolean, id: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>, conversingCharacters: string[], mentionedCharacters: string[], lastPerspectiveId: string | null}>}
+ * @returns {Promise<{messages: Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>, name: string, characterId: string | null, storyMaster: boolean, id: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>, conversingCharacters: string[], mentionedCharacters: string[], potentialActors: string[], lastPerspectiveId: string | null}>}
  */
 export async function getHistoryFragment(engine, character, options) {
     if (!engine.deObject) {
@@ -544,6 +544,10 @@ export async function getHistoryFragment(engine, character, options) {
      * @type {string[]}
      */
     const mentionedCharacters = [];
+    /**
+     * @type {string[]}
+     */
+    const potentialActors = [];
 
     // TODO implement useExponentialShrinkingSelectiveContextWindowStrategy
     // if (options.useExponentialShrinkingSelectiveContextWindowStrategy) {
@@ -593,19 +597,21 @@ export async function getHistoryFragment(engine, character, options) {
                     onlySeenByCharacterIdNames: generator.value.onlySeenByCharacterIdNames,
                     unprocessed: !generator.value.processed,
                 });
-                
+
                 if (generator.value.characterId) {
-                    if (!conversingCharacters.includes(generator.value.characterId) && !generator.value.storyMaster) {
-                        conversingCharacters.push(generator.value.characterId);
+                    if (!generator.value.storyMaster) {
+                        if (!conversingCharacters.includes(generator.value.characterId)) {
+                            conversingCharacters.push(generator.value.characterId);
+                        }
+                        if (!potentialActors.includes(generator.value.characterId)) {
+                            potentialActors.push(generator.value.characterId);
+                        }
                         if (!mentionedCharacters.includes(generator.value.characterId)) {
                             mentionedCharacters.push(generator.value.characterId);
                         }
                     }
                 }
                 for (const charId of generator.value.conversationParticipants) {
-                    if (!mentionedCharacters.includes(charId)) {
-                        mentionedCharacters.push(charId);
-                    }
                     if (!conversingCharacters.includes(charId)) {
                         conversingCharacters.push(charId);
                     }
@@ -615,8 +621,17 @@ export async function getHistoryFragment(engine, character, options) {
                         for (const fragment of contentBit.fragments) {
                             if (typeof fragment !== "string" && fragment.type === "identifier") {
                                 for (const identifier of fragment.identifiers) {
-                                    if (!mentionedCharacters.includes(identifier) && identifier.startsWith("character-")) {
-                                        mentionedCharacters.push(identifier);
+                                    if (identifier.startsWith("character-")) {
+                                        if (!mentionedCharacters.includes(identifier)) {
+                                            mentionedCharacters.push(identifier);
+                                        }
+
+                                        // story master mentioned characters could be potentially acting characters, so we add them to the actingCharacters list as well
+                                        if (generator.value.storyMaster) {
+                                            if (!potentialActors.includes(identifier)) {
+                                                potentialActors.push(identifier);
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -627,8 +642,17 @@ export async function getHistoryFragment(engine, character, options) {
                                 for (const subFragment of fragment.fragments) {
                                     if (typeof subFragment !== "string" && subFragment.type === "identifier") {
                                         for (const identifier of subFragment.identifiers) {
-                                            if (!mentionedCharacters.includes(identifier) && identifier.startsWith("character-")) {
-                                                mentionedCharacters.push(identifier);
+                                            if (identifier.startsWith("character-")) {
+                                                if (!mentionedCharacters.includes(identifier)) {
+                                                    mentionedCharacters.push(identifier);
+                                                }
+
+                                                // story master mentioned characters could be potentially acting characters, so we add them to the actingCharacters list as well
+                                                if (generator.value.storyMaster) {
+                                                    if (!potentialActors.includes(identifier)) {
+                                                        potentialActors.push(identifier);
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -637,8 +661,17 @@ export async function getHistoryFragment(engine, character, options) {
                                 for (const subFragment of fragment.fragments) {
                                     if (typeof subFragment !== "string" && subFragment.type === "identifier") {
                                         for (const identifier of subFragment.identifiers) {
-                                            if (!mentionedCharacters.includes(identifier) && identifier.startsWith("character-")) {
-                                                mentionedCharacters.push(identifier);
+                                            if (identifier.startsWith("character-")) {
+                                                if (!mentionedCharacters.includes(identifier)) {
+                                                    mentionedCharacters.push(identifier);
+                                                }
+
+                                                // story master mentioned characters could be potentially acting characters, so we add them to the actingCharacters list as well
+                                                if (generator.value.storyMaster) {
+                                                    if (!potentialActors.includes(identifier)) {
+                                                        potentialActors.push(identifier);
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -663,6 +696,7 @@ export async function getHistoryFragment(engine, character, options) {
         messages: messagesToAdd,
         conversingCharacters,
         mentionedCharacters,
+        potentialActors,
         lastPerspectiveId,
     }
 }

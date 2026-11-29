@@ -473,56 +473,55 @@ engine.exports = {
             },
         }), "@characters/dema-basic/Dema");
 
+        const listOfInteractionTriggers = [
+            "been neglectful",
+            "been helpful",
+            "spent quality time with",
+            "been dismissive",
+            "caused harm",
+            "been considerate",
+            "been rude to its robot nature",
+        ];
+
+        const listOfInteractionTriggersWithNone = [
+            "none",
+            ...listOfInteractionTriggers,
+        ];
+
         DE.utils.characters.newTrigger(Dema, {
-            type: "yes_no",
-            question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} been nice towards ${DE.utils.templates.formatCharacterName(info.char, info.char)} and respected its nature as a robot?`,
+            type: "text",
+            question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} done any of the following in their interactions with ${DE.utils.templates.formatCharacterName(info.char, info.char)}? ${listOfInteractionTriggers.map((p) => JSON.stringify(p)).join(", ")}, Answer exactly with one of the options or "none" if none applies.`,
             askPer: "conversing_character",
-            onValue: async (answer, char, other, o, f, chain) => {
-                if (answer) {
-                    DE.utils.bonds.shiftBond(char, other, 0.3, 0);
-                } else {
-                    const hasHelped = await chain({
-                        type: "yes_no",
-                        question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} helped ${DE.utils.templates.formatCharacterName(info.char, info.char)} with tasks or shown consideration for its feelings?`,
-                    });
-
-                    if (hasHelped) {
+            askPerFilter: "potential_actors",
+            grammar: DE.utils.grammar.createGrammarFromList(listOfInteractionTriggersWithNone),
+            onText: async (answer, char, other) => {
+                const parsedAnswer = DE.utils.grammar.parseListFromGrammarResponse(answer).map((p) => p.toLowerCase());
+                switch (parsedAnswer[0]) {
+                    case "been neglectful":
+                        DE.utils.bonds.shiftBond(char, other, -1, 0);
+                        break;
+                    case "been helpful":
                         DE.utils.bonds.shiftBond(char, other, 1, 0);
-                    } else {
-                        const hasSpentQualityTime = await chain({
-                            type: "yes_no",
-                            question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} spent quality time with ${DE.utils.templates.formatCharacterName(info.char, info.char)} and engaged in meaningful interactions?`,
-                        });
-
-                        if (hasSpentQualityTime) {
-                            DE.utils.bonds.shiftBond(char, other, 0.5, 0);
-                        } else {
-                            const hasBeenDismissive = await chain({
-                                type: "yes_no",
-                                question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} been rude or dismissive towards ${DE.utils.templates.formatCharacterName(info.char, info.char)} and its nature as a robot?`,
-                            });
-                            if (hasBeenDismissive) {
-                                DE.utils.bonds.shiftBond(char, other, -1, 0);
-                            } else {
-                                const hasNeglected = await chain({
-                                    type: "yes_no",
-                                    question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} neglected ${DE.utils.templates.formatCharacterName(info.char, info.char)}'s needs or ignored its feelings?`,
-                                });
-
-                                if (hasNeglected) {
-                                    DE.utils.bonds.shiftBond(char, other, -1, 0);
-                                } else {
-                                    const hasCausedHarm = await chain({
-                                        type: "yes_no",
-                                        question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} caused harm or distress to ${DE.utils.templates.formatCharacterName(info.char, info.char)}, either intentionally or unintentionally?`,
-                                    });
-                                    if (hasCausedHarm) {
-                                        DE.utils.bonds.shiftBond(char, other, -1, 0);
-                                    }
-                                }
-                            }
-                        }
-                    }
+                        break;
+                    case "spent quality time with":
+                        DE.utils.bonds.shiftBond(char, other, 0.5, 0);
+                        break;
+                    case "been dismissive":
+                        DE.utils.bonds.shiftBond(char, other, -1, 0);
+                        break;
+                    case "caused harm":
+                        DE.utils.bonds.shiftBond(char, other, -1, 0);
+                        break;
+                    case "been considerate":
+                        DE.utils.bonds.shiftBond(char, other, 0.3, 0);
+                        break;
+                    case "been rude to its robot nature":
+                        DE.utils.bonds.shiftBond(char, other, -1, 0);
+                        break;
+                    case "none":
+                        break;
+                    default:
+                        console.warn(`Unexpected answer to interaction question: ${answer}`);
                 }
             }
         });

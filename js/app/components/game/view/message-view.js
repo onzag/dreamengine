@@ -194,7 +194,7 @@ kbd { opacity: .7; margin-left: 1vh; }
         if (nextLabel.textContent !== label) nextLabel.textContent = label;
         this.loading.hidden = !this.next.hidden;
         const status = /** @type {HTMLElement} */ (this.loading.querySelector('.status'));
-        const statusText = this.frozenKey ? 'Waiting\u2026' : waitingForTurn ? 'Building messages\u2026' : this.waitingForAfter ? 'Generating perspective\u2026' : 'Loading messages\u2026';
+        const statusText = this.frozenKey ? 'Waiting\u2026' : waitingForTurn ? 'Simulating\u2026' : this.waitingForAfter ? 'Updating perspective\u2026' : 'Loading messages\u2026';
         if (status.textContent !== statusText) status.textContent = statusText;
     }
 

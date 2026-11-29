@@ -3,9 +3,45 @@
  * uncensored content generation.
  */
 
-import { debug } from '../debug.js';
 import { DEngine } from '../index.js';
 import { InferenceServerOpenAICompatible } from './adapter-openai-compatible.js';
+
+/**
+ * Reads a successful probe from IndexedDB, or records it after validation.
+ * Cache access is best effort, including when storage is disabled for the worker.
+ * @param {string | null} baseUrl
+ * @param {string} modelId
+ * @param {string} fingerprint
+ * @param {boolean} [write]
+ * @returns {Promise<boolean>}
+ */
+async function accessValidationCache(baseUrl, modelId, fingerprint, write = false) {
+    if (typeof self === 'undefined' || !baseUrl) return false;
+    try {
+        if (!self.indexedDB) return false;
+        const endpoint = new URL(baseUrl, self.location.href);
+        const key = [endpoint.origin + endpoint.pathname.replace(/\/+$/, ''), modelId];
+        const database = await new Promise(/** @param {(db: IDBDatabase) => void} resolve */ (resolve, reject) => {
+            const request = self.indexedDB.open('rstory-inference-cache', 1);
+            request.onupgradeneeded = () => request.result.createObjectStore('validatedModels');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        try {
+            return await new Promise((resolve, reject) => {
+                const transaction = database.transaction('validatedModels', write ? 'readwrite' : 'readonly');
+                const store = transaction.objectStore('validatedModels');
+                const request = write ? store.put(fingerprint, key) : store.get(key);
+                transaction.oncomplete = () => resolve(write || request.result === fingerprint);
+                transaction.onabort = () => reject(transaction.error);
+            });
+        } finally {
+            database.close();
+        }
+    } catch {
+        return false;
+    }
+}
 
 export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenAICompatible {
     /**
@@ -278,11 +314,6 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      * @returns {Promise<void>}
      */
     async _ensureGrammarAndThinking() {
-        if (!debug.ENABLED_STARTUP_GRAMMAR_CHECK) {
-            console.warn('InferenceAdapterVLLandLlamaMUncensored: Skipping grammar-constrained decoding and thinking verification (debug.ENABLED_STARTUP_GRAMMAR_CHECK is false)');
-            return;
-        }
-
         if (this.serverType !== 'vllm' && this.serverType !== 'llama.cpp' && this.serverType !== 'fireworks') {
             const msg = `Grammar-constrained decoding is not supported by the detected server type: "${this.serverType}". ` +
                 `Only "vllm", "llama.cpp" and "fireworks" servers are supported.`;
@@ -344,6 +375,16 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
                 throw new Error(msg);
             }
 
+            const fingerprint = JSON.stringify([
+                1, // Bump when the probe changes.
+                this.serverType,
+                modelRelevant.nativeReasoning,
+                modelRelevant.reasoningField,
+                modelRelevant.thinkingTags,
+                modelRelevant.reasoningEffortMap?.low ?? 'low',
+            ]);
+            if (await accessValidationCache(this.baseUrl, modelId, fingerprint)) continue;
+
             const steps = literals.map(literal => ({
                 instruction: `Reply with exactly ${literal}`,
                 grammar: `root ::= "${literal}"`,
@@ -373,6 +414,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
                 throw new Error(msg);
             }
 
+            await accessValidationCache(this.baseUrl, modelId, fingerprint, true);
             console.log(`InferenceAdapterVLLandLlamaMUncensored: Grammar-constrained decoding and thinking verified for model "${modelId}" (${this.serverType}).`);
         }
     }

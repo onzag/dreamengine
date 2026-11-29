@@ -95,7 +95,7 @@ export default async function calculatePhysicalChanges(engine) {
 
     // we also get the location name for the character state location, since we will need it for the questioning agent context
     const location = engine.deObject.world.locations[charState.location];
-    const yesNoGrammarObject = yesNoGrammar(engine);
+    const yesNoGrammarObject = yesNoGrammar();
 
     const lastCycleMessagesInfo = await getHistoryFragment(engine, userCharacter, {
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",

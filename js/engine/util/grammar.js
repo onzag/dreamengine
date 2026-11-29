@@ -109,15 +109,11 @@ export function createGrammarFromList(list) {
 }
 
 /**
- * @param {DEngine} engine
  * @param {string[]} list
  * @param {number} limit - maximum number of items from the list to include in the grammar (to prevent excessively large grammars)
  * @returns {{grammar: string, stopAfter: string[]}}
  */
-export function createGrammarListFromList(engine, list, limit = 5) {
-    if (!engine.inferenceAdapter) {
-        throw new Error("Inference adapter is required to create grammar");
-    }
+export function createGrammarListFromList(list, limit = 5) {
     let suffix = '';
     for (let i = 1; i < limit; i++) {
         suffix = ` (", " LISTELEMENT${suffix})?`;
@@ -139,13 +135,9 @@ export function parseListFromGrammarResponse(response) {
 }
 
 /**
- * @param {DEngine} engine
  * @returns {{grammar: string, stopAfter: string[]}}
  */
-export function yesNoGrammar(engine) {
-    if (!engine.inferenceAdapter) {
-        throw new Error("Inference adapter is required to create grammar");
-    }
+export function yesNoGrammar() {
     return {
         grammar: `root ::= ("yes" | "no" | "Yes" | "No" | "YES" | "NO")`,
         stopAfter: ["yes", "no", "Yes", "No", "YES", "NO"],
@@ -153,13 +145,9 @@ export function yesNoGrammar(engine) {
 }
 
 /**
- * @param {DEngine} engine
  * @returns {{grammar: string, stopAfter: string[]}}
  */
-export function numberGrammar(engine) {
-    if (!engine.inferenceAdapter) {
-        throw new Error("Inference adapter is required to create grammar");
-    }
+export function numberGrammar() {
     return {
         grammar: `root ::= [0-9]+`,
         stopAfter: [],
