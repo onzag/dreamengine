@@ -993,6 +993,7 @@ export class DEngine {
      *          cycle: number,
      *       }>,
      *    }>,
+     *    emotionalUpdate: (omit: string[]) => Promise<void>
      * }} followup
      * @param {Record<string, Array<{action: DEResolvedActionPromptInjection, cycle: number}>>} previousInternalStateActions
      * @param {Record<string, Array<{action: DEResolvedActionPromptInjection, cycle: number}>>} accumulatedExecutedActions
@@ -1320,7 +1321,10 @@ export class DEngine {
                 // state. mutating them in place would corrupt that deep source, so we only ever touch
                 // our own shallow copies here.
                 /** @type {typeof followup} */
-                const nextFollowup = { followup: {} };
+                const nextFollowup = {
+                    followup: {},
+                    emotionalUpdate: async (omit) => {},
+                };
                 for (const charId in followup.followup) {
                     const charFollowup = followup.followup[charId];
                     nextFollowup.followup[charId] = {
@@ -1366,6 +1370,10 @@ export class DEngine {
                     target.action = strippedAction;
                 }
 
+                // do the emotional update omitting those who have combinable actions, because they will update
+                // in that combined action
+                await followup.emotionalUpdate(Array.from(characters));
+
                 // TODO make brand new special mode narration talk
                 // TODO run side effects and alter nextFollowup accordingly
                 // TODO run follow up again until exhausted
@@ -1405,9 +1413,12 @@ export class DEngine {
         }
 
         if (!winner) {
+            await followup.emotionalUpdate([]);
             // we are done
             return;
         }
+
+        await followup.emotionalUpdate([winner]);
 
         // single character mode...
         const winnerFollowup = cleanedFollowup[winner] || {
@@ -1420,10 +1431,15 @@ export class DEngine {
         const nextCharactersToForceTalk = charactersToForceTalk.filter(charId => charId !== winner);
         const nextInterrupters = [...interrupters, [winner]];
         const nextCycle = currentCycle + 1;
+
+        /**
+         * @type {typeof followup}
+         */
         const nextFollowup = {
             followup: {
                 ...followup.followup
-            }
+            },
+            emotionalUpdate: async (omit) => {},
         };
         nextFollowup.followup[winner] = {
             injectedActions: [],
@@ -1468,6 +1484,8 @@ export class DEngine {
                 }
             }
         }
+
+        nextFollowup.emotionalUpdate = sideEffectsFollowUp.emotionalUpdate;
 
         return await this.runFollowUpInteractions(nextFollowup, internalStateActions, nextExecutedActions, nextCycle, nextInterrupters, nextCharactersToForceTalk);
     }
@@ -1540,7 +1558,12 @@ export class DEngine {
      * @param {string[][]} interruptersAccumulated
      * @param {string | null} characterIdThatJustTalked
      */
-    async calculateSideEffects(options, cycle, interruptersAccumulated, characterIdThatJustTalked = null) {
+    async calculateSideEffects(
+        options,
+        cycle,
+        interruptersAccumulated,
+        characterIdThatJustTalked = null,
+    ) {
         if (!this.deObject) {
             throw new Error("DEngine not initialized");
         } else if (!this.inferenceAdapter) {
@@ -1563,6 +1586,30 @@ export class DEngine {
         const { destroyedItemIds: destroyedItems } = await calculatePhysicalChanges(this);
 
         /**
+         * @param {string[]} omit
+         */
+        const emotionalUpdate = async (omit) => {
+            for (const characterId of lastMessages.conversingCharacters) {
+                const character = this.getDEObject().characters[characterId];
+
+                if (character.id === characterIdThatJustTalked || omit.includes(character.id)) {
+                    continue;
+                }
+
+                // the character was already dead ended, so we don't need to process them
+                const isDeadEndedAndNotDead = this.getDEObject().stateFor[characterId]?.deadEnded && !this.getDEObject().stateFor[characterId]?.dead;
+                if (isDeadEndedAndNotDead) {
+                    continue;
+                }
+
+                // we do this at first so that characters can all have their emotions updated first
+                if (characterId !== this.getDEObject().user) {
+                    await calculateEmotionForCharacter(this, character);
+                }
+            }
+        }
+
+        /**
          * @type {{
          *    followup: Record<string, {
          *       microInjections: string[],
@@ -1571,32 +1618,15 @@ export class DEngine {
          *          action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
          *          cycle: number,
          *       }>
-         *    }>
+         *    }>,
+         *    emotionalUpdate: (omit: string[]) => Promise<void>,
          * }}
          */
         const results = {
             followup: {
 
-            }
-        }
-
-        for (const characterId of lastMessages.conversingCharacters) {
-            const character = this.deObject.characters[characterId];
-
-            if (character.id === characterIdThatJustTalked) {
-                continue;
-            }
-
-            // the character was already dead ended, so we don't need to process them
-            const isDeadEndedAndNotDead = this.deObject.stateFor[characterId]?.deadEnded && !this.deObject.stateFor[characterId]?.dead;
-            if (isDeadEndedAndNotDead) {
-                continue;
-            }
-
-            // we do this at first so that characters can all have their emotions updated first
-            if (characterId !== this.deObject.user) {
-                await calculateEmotionForCharacter(this, character);
-            }
+            },
+            emotionalUpdate,
         }
 
         // this will include everyone involved in the conversation
