@@ -4,6 +4,7 @@ import { commands } from "./commands.js";
 import { BaseInferenceAdapter } from "./inference/base.js";
 import calculateStateChange from "./gears/state-change.js";
 import calculateBondsChange from "./gears/bond-change.js";
+import learnNames from "./gears/name-learn.js";
 import testWorldRulesOn from "./gears/rules-enforce.js";
 import testMessageFeasibilityForCharacter from "./gears/feasibility-check.js";
 import { getCharacterVolume, getCharacterWeight, getItemVolume, getItemWeight, getWearableFitment, locationPathToMessage } from "./util/weight-and-volume.js";
@@ -1628,6 +1629,8 @@ export class DEngine {
             },
             emotionalUpdate,
         }
+
+        await learnNames(this);
 
         // this will include everyone involved in the conversation
         for (const characterId of lastMessages.conversingCharacters) {

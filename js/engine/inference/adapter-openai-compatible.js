@@ -1616,13 +1616,13 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             const story = messagesFormatted ? `# Story to Analyze:\n\n${messagesFormatted}\n\n` : "";
             userTrail = before + story + after;
         } else {
-            // Split at the last unprocessed message for analysis, so the questioning agent can focus on the most recent fragment while still having access to the previous story context.
-            let lastCurrentMessageIndex = messages.length - 1;
-            while (lastCurrentMessageIndex >= 0 && !messages[lastCurrentMessageIndex].unprocessed) {
-                lastCurrentMessageIndex--;
+            // The latest fragment consists of the trailing unprocessed messages.
+            let firstCurrentMessageIndex = messages.length;
+            while (firstCurrentMessageIndex > 0 && messages[firstCurrentMessageIndex - 1].unprocessed) {
+                firstCurrentMessageIndex--;
             }
-            const lastMessage = messages.slice(lastCurrentMessageIndex, messages.length);
-            const restMessages = messages.slice(0, lastCurrentMessageIndex);
+            const lastMessage = messages.slice(firstCurrentMessageIndex);
+            const restMessages = messages.slice(0, firstCurrentMessageIndex);
             const restMessagesFormatted = restMessages.map(m => m.message).join("\n\n");
             const lastMessageFormatted = lastMessage.map(m => m.message).join("\n\n");
 

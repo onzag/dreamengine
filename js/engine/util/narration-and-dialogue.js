@@ -338,7 +338,7 @@ export async function parseNarration(DE, rawMessage, resolvedEmitterAndPerspecti
  * @param {DEConversationMessageNarrationFragment[]} left
  * @param {DEConversationMessageNarrationFragment[]} right
  */
-export function isEquivalentNarration(left, right) {
+export function isEquivalentNarration(left, right, ignoreLabels = false) {
     return left.length === right.length && left.every((fragment, index) => {
         const other = right[index];
         if (typeof fragment === "string") return fragment === other;

@@ -157,6 +157,9 @@ export function renderNarrationFragmentsToText(fragments) {
 /**
  * Returns the whole history for the character up to the specified depth, if the depth
  * is 0, returns all history.
+ *
+ * Both observer perspectives read publicly visible messages in the base perspective.
+ * The psychic observer also sees thoughts within those messages.
  * 
  * TODO something for optimizing long histories, like summarization of non-pseudo conversations
  * when it starts to get too long, even sumarization of many conversations into a single summary message
@@ -169,7 +172,7 @@ export function renderNarrationFragmentsToText(fragments) {
  *      includeRejectedMessages?: boolean | null,
  *      useExponentialShrinkingSelectiveContextWindowStrategy?: boolean,
  *      enrichedMode?: boolean,
- *      perspective: "character" | "story-master"
+ *      perspective: "character" | "story-master" | "average-observer" | "psychic-observer"
  * }} options
  * @return {AsyncGenerator<DEObjectMessageGeneratorResult, void, boolean>}
  */
@@ -196,6 +199,8 @@ export async function* getHistory(engine, character, options) {
     }
 
     const characterState = engine.deObject.stateFor[character.id];
+    const isCharacterPerspective = options.perspective === "character";
+    const isAverageObserver = options.perspective === "average-observer";
     let currentConversationId = characterState.conversationId;
 
     while (currentConversationId) {
@@ -207,7 +212,8 @@ export async function* getHistory(engine, character, options) {
 
         // process the conversation messages
         const conversationMessages = currentConversationObject.messages.filter(msg => (options.includeRejectedMessages || !msg.isRejectedMessage) &&
-            (options.perspective === "story-master" || !msg.canOnlyBeSeenByCharacters || msg.canOnlyBeSeenByCharacters.includes(character.id)));
+            (options.perspective === "story-master" || !msg.canOnlyBeSeenByCharacters ||
+                (isCharacterPerspective && msg.canOnlyBeSeenByCharacters.includes(character.id))));
 
         const conversationLocation = currentConversationObject.locations[character.id];
         const conversationLocationId = conversationLocation.locationId;
@@ -290,26 +296,40 @@ export async function* getHistory(engine, character, options) {
                 const isOmnicientUser = character.id === engine.getDEObject().user && engine.getDEObject().userMode === "debug";
                 if (
                     (
-                        !isOmnicientUser &&
                         (
-                            message.characterId &&
-                            options.excludeFrom &&
-                            options.excludeFrom.includes(message.characterId)
-                        ) || !message.perspectiveMessageByCharacterId[character.id] || message.perspectiveMessageByCharacterId[character.id].length === 0
+                            isCharacterPerspective && (
+                            (!isOmnicientUser &&
+                                (
+                                    message.characterId &&
+                                    options.excludeFrom &&
+                                    options.excludeFrom.includes(message.characterId)
+                                )) || !message.perspectiveMessageByCharacterId[character.id] || message.perspectiveMessageByCharacterId[character.id].length === 0
+                        )
+                        )
                     )
                 ) {
                     continue;
                 }
 
+                let content = message.content;
+                if (isAverageObserver) {
+                    content = content.filter(part => part.type !== "thought");
+                    if (content.length === 0) {
+                        continue;
+                    }
+                } else if (isCharacterPerspective && message.characterId !== character.id) {
+                    content = message.perspectiveMessageByCharacterId[character.id] || content;
+                }
+
                 const otherCharInfo = message.characterId ? engine.getDEObject().characters[message.characterId] : null;
-                const knownName = message.isStoryMasterMessage ? "Story Master" : (!otherCharInfo ? "Unknown Entity" : getNameIdentificationForOneCharacterTowardsAnotherOnlyName(engine.getDEObject(), character, otherCharInfo));
+                const knownName = message.isStoryMasterMessage ? "Story Master" : (!otherCharInfo ? "Unknown Entity" :
+                    getNameIdentificationForOneCharacterTowardsAnotherOnlyName(engine.getDEObject(), isCharacterPerspective ? character : otherCharInfo, otherCharInfo));
 
                 const canOnlyBeSeenByCharacters = message.canOnlyBeSeenByCharacters ? message.canOnlyBeSeenByCharacters.map(id => engine.getDEObject().characters[id]) : null;
 
                 const keepgoing = yield ({
                     name: knownName,
-                    // no change if the message is from the character themselves, surely they know all the information they used to create that message
-                    content: (options.perspective === "character" && message.characterId === character.id) || options.perspective === "story-master" ? message.content : message.perspectiveMessageByCharacterId[character.id] || message.content,
+                    content,
                     id: message.id,
                     characterId: message.characterId,
                     conversationId: currentConversationId,
@@ -322,8 +342,8 @@ export async function* getHistory(engine, character, options) {
                     untimed: message.untimed || false,
                     processed: !message.isProcessingSideEffects,
                     onlySeenByCharacterIdNames: canOnlyBeSeenByCharacters ?
-                        canOnlyBeSeenByCharacters.map(viewer => getNameIdentificationForOneCharacterTowardsAnother(engine.getDEObject(), options.perspective === "story-master" ? viewer : character, viewer)) : null,
-                    perspectiveId: options.perspective === "character" ? (
+                        canOnlyBeSeenByCharacters.map(viewer => getNameIdentificationForOneCharacterTowardsAnother(engine.getDEObject(), isCharacterPerspective ? character : viewer, viewer)) : null,
+                    perspectiveId: isCharacterPerspective ? (
                         message.perspectiveByCharacterId ? message.perspectiveByCharacterId[character.id].after || message.perspectiveByCharacterId[character.id].before || null : null
                     ) : null,
                 });
@@ -516,7 +536,7 @@ export function convertMessagesToSimpleList(messages) {
  *      "ALL",
  *   useExponentialShrinkingSelectiveContextWindowStrategy?: boolean,
  *   enrichedMode?: boolean,
- *   perspective: "character" | "story-master"
+ *   perspective: "character" | "story-master" | "average-observer" | "psychic-observer"
  * }} options
  * @returns {Promise<{messages: Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>, name: string, characterId: string | null, storyMaster: boolean, id: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>, conversingCharacters: string[], mentionedCharacters: string[], potentialActors: string[], lastPerspectiveId: string | null}>}
  */
