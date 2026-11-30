@@ -19,21 +19,6 @@ export class BaseVoiceAdapter {
     }
 
     /**
-     * @returns {Promise<boolean>}
-     */
-    async canBePaused() {
-        throw new Error("Method 'canBePaused()' must be implemented.");
-    }
-
-    async pause() {
-        throw new Error("Method 'pause()' must be implemented.");
-    }
-
-    async resume() {
-        throw new Error("Method 'resume()' must be implemented.");
-    }
-
-    /**
      * @param {Blob} file
      * @param {string} filename
      * @returns {Promise<{skipped: boolean, id: string}>}

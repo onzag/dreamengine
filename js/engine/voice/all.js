@@ -2,7 +2,7 @@ import { BaseVoiceAdapter } from "./base.js";
 import { VoiceAdapterLocalAudioCPP } from "./adapter-local-audiocpp.js";
 
 /**
- * @type {Object<string, {build: (getConfigValue: (str: string) => Promise<any>) => Promise<BaseVoiceAdapter>, hasSelfSignedOption?: boolean, hasLowVramOption?: boolean, settings: import("../setting").SettingsFunction}>}
+ * @type {Object<string, {build: (getConfigValue: (str: string) => Promise<any>) => Promise<BaseVoiceAdapter>, hasSelfSignedOption?: boolean, settings: import("../setting").SettingsFunction}>}
  */
 export const VOICE_ADAPTERS = {
     "Local AudioCPP": {
@@ -31,7 +31,6 @@ export const VOICE_ADAPTERS = {
             },
         }),
         hasSelfSignedOption: true,
-        hasLowVramOption: true,
         build: async (getConfigValue) => new VoiceAdapterLocalAudioCPP({
             host: await getConfigValue("voiceHost") || "https://localhost:8222",
             secret: await getConfigValue("voiceApiKey") || "dev-secret-12345678900abcdef",

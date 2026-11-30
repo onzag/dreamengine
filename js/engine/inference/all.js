@@ -18,26 +18,33 @@ const gbnfDetectionPromise = import('../../../node_modules/gbnf/dist/index.js')
     .finally(() => { gbnfDetected = true; });
 
 /**
- * @type {Object<string, {checkConfig: (getConfigValue: (key: string) => Promise<any>) => Promise<{title: string, message: string} | null>, buildConfig: (getConfigValue: (key: string) => Promise<any>) => Promise<any>, build: (engine: DEngine, getConfigValue: (key: string) => Promise<any>) => Promise<BaseInferenceAdapter>, hasSelfSignedOption?: boolean, hasLowVramOption?: boolean, settings: import("../setting").SettingsFunction}>}>}
+ * @type {Object<string, {checkConfig: (getConfigValue: (key: string) => Promise<any>) => Promise<{title: string, message: string} | null>, buildConfig: (getConfigValue: (key: string) => Promise<any>) => Promise<any>, build: (engine: DEngine, getConfigValue: (key: string) => Promise<any>) => Promise<BaseInferenceAdapter>, hasSelfSignedOption?: boolean, settings: import("../setting").SettingsFunction}>}>}
  */
 export const INFERENCE_ADAPTERS = {
     "vLLM/Llama": {
         settings: async () => ({
             // ALWAYS USE HOST when adding more adapters, this is used across the app to determine the host regardless of the adapter
             host: {
-                label: "vLLM/Llama/Fireworks Host",
-                description: "The base URL of the OpenAI-compatible server, e.g. https://myserver.com:8765 or https://api.fireworks.ai/inference (without /v1).",
-                default: "https://localhost:8765",
+                label: "vLLM/Llama/Fireworks/DreamServer Host",
+                description: "The base URL of the OpenAI-compatible server, e.g. https://myserver.com:8765 or https://api.fireworks.ai/inference (without /v1), note that a vLLM/Llama/Fireworks server will need [Advanced Model Configuration] to be set up because it is not provided natively",
+                default: "",
                 type: "string",
                 placeholder: "Enter vLLM host",
             },
             // always use embeddingHost when adding more adapters, this is used across the app to determine the embedding host regardless of the adapter
             embeddingHost: {
-                label: "vLLM/Llama Embedding Host",
-                description: "The base URL of the vLLM server exposing an OpenAI-compatible embedding API, e.g. https://myserver.com:8765",
-                default: "https://localhost:8765",
+                label: "vLLM/Llama/Fireworks/DreamServer Embedding Host",
+                description: "The base URL of the vLLM server exposing an OpenAI-compatible embedding API, e.g. https://myserver.com:8765. Leave blank to use the inference host.",
+                default: "",
                 type: "string",
                 placeholder: "Enter vLLM embedding host",
+            },
+            nliClassifierHost: {
+                label: "NLI Classifier Host",
+                description: "The base URL of the NLI classifier server, because this is not part of the OpenAI standard, it searches for a de/nli/ endpoint, only supported natively by the DreamServer API host",
+                default: "",
+                type: "string",
+                placeholder: "Enter NLI classifier host",
             },
             apiKey: {
                 label: "vLLM/Llama API Key",
@@ -52,6 +59,13 @@ export const INFERENCE_ADAPTERS = {
                 default: "",
                 type: "string",
                 placeholder: "Enter vLLM embedding API key",
+            },
+            nliClassifierApiKey: {
+                label: "NLI Classifier API Key",
+                description: "API key for the NLI classifier server. Leave blank if the server does not require authentication or if not using a separate NLI classifier host.",
+                default: "",
+                type: "string",
+                placeholder: "Enter NLI classifier API key",
             },
             model: {
                 label: "Model",
@@ -176,7 +190,6 @@ export const INFERENCE_ADAPTERS = {
             } : null)),
         }),
         hasSelfSignedOption: true,
-        hasLowVramOption: true,
         build: async (engine, getConfigValue) => new InferenceAdapterVLLandLlamaMUncensored(engine, {
             host: await getConfigValue("host") || "https://localhost:8765",
             embeddingHost: await getConfigValue("embeddingHost"),

@@ -183,9 +183,6 @@ class ProfileImage extends HTMLElement {
         editor.setAttribute('image-width', editorWidth);
         editor.setAttribute('image-height', editorHeight);
         editor.setAttribute('lock-size', 'true');
-        if (this.hasAttribute('dont-handle-diffusion-executable')) {
-            editor.setAttribute('dont-handle-diffusion-executable', 'true');
-        }
         if (currentSrc) editor.setAttribute('img-src', currentSrc);
         dialog.appendChild(editor);
 

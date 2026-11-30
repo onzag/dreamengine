@@ -144,15 +144,6 @@ export class EngineWorkerClient {
                         void this.#handleDatabaseCall(msg.data);
                         break;
                     }
-                    case "prepareForInference": {
-                        const { callId } = msg.data;
-                        window.API.prepareFor("inference").then(() => {
-                            this.#worker.postMessage({ type: "mainThreadCallResponse", callId });
-                        }).catch((/** @type {any} */ err) => {
-                            this.#worker.postMessage({ type: "mainThreadCallResponse", callId, error: err?.message ?? String(err) });
-                        });
-                        break;
-                    }
                 }
                 return;
             }
@@ -208,9 +199,6 @@ export class EngineWorkerClient {
             this.#worker.postMessage({ type: "rpc", id, method, args });
         });
     }
-
-    pauseInference() { return this.#call("pauseInference"); }
-    resumeInference() { return this.#call("resumeInference"); }
 
     // ── DEngine methods ─────────────────────────────────────────────
 

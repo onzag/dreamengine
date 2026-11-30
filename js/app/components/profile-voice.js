@@ -579,15 +579,6 @@ class ProfileVoice extends HTMLElement {
             adapter = await VOICE_ADAPTERS[adapterName].build(window.API.getConfigValue.bind(window.API));
             await adapter.ensureInitialized();
 
-            // hack to make prepare for use the same connection
-            // @ts-ignore
-            window.GAME_VOICE = {
-                adapter,
-            }
-            await window.API.prepareFor("voice");
-            // @ts-ignore
-            window.GAME_VOICE = null;
-
             if (refFile && refName) {
                 await adapter.sendFile(refFile, refName);
             }

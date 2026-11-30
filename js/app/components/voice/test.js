@@ -156,15 +156,6 @@ export class VoiceTest extends HTMLElement {
             this.adapter = await VOICE_ADAPTERS[adapterName].build(window.API.getConfigValue.bind(window.API));
             await this.adapter.ensureInitialized();
 
-            // hack to make prepare for use the same connection
-            // @ts-ignore
-            window.GAME_VOICE = {
-                adapter: this.adapter,
-            }
-            await window.API.prepareFor("voice");
-            // @ts-ignore
-            window.GAME_VOICE = null;
-
             this._log(`Connected to Voice adapter "${adapterName}".`);
 
             // @ts-ignore

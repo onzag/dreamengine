@@ -6,8 +6,6 @@ export class ImageEdit extends HTMLElement {
         super();
         this.root = this.attachShadow({ mode: 'open' });
 
-        this.ownsDiffusionProcess = false;
-
         /** @type {Array<{name: string, canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, visible: boolean, opacity: number, id: string}>} */
         this.layers = [];
         this.activeLayerId = null;
@@ -308,32 +306,10 @@ export class ImageEdit extends HTMLElement {
 
             const diffusionHost = await window.API.getConfigValue("diffusionHost");
             const diffusionApiKey = await window.API.getConfigValue("diffusionApiKey");
-            const diffusionExecutable = await window.API.getConfigValue("diffusionExecutablePath");
-            const handleDiffusionExecutable = this.hasAttribute('dont-handle-diffusion-executable') ? false : await window.API.getConfigValue("handleDiffusionExecutable");
 
             if (!diffusionHost) {
                 this.setStatus('Diffusion is not supported.', 'error');
                 return;
-            }
-
-            if (diffusionExecutable && handleDiffusionExecutable) {
-                try {
-                    // this needs to run a local executable
-                    this.setStatus('Starting Diffusion Server (VRAM Save Mode)&hellip;', 'loading');
-                    await window.API.prepareFor("diffusion");
-                    this.ownsDiffusionProcess = true;
-                } catch (err) {
-                    this.setStatus('Failed to start the diffusion process: ' + this.errorText(err), 'error');
-                    return;
-                }
-            } else {
-                this.ownsDiffusionProcess = false;
-                try {
-                    await window.API.prepareFor("diffusion");
-                } catch (err) {
-                    this.setStatus('Failed to start the diffusion process: ' + this.errorText(err), 'error');
-                    return;
-                }
             }
 
             this.setStatus('Connecting to the diffusion server&hellip;', 'loading');

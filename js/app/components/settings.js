@@ -406,7 +406,6 @@ class Settings extends HTMLElement {
                 registry: INFERENCE_ADAPTERS,
                 selfSignedDataLocation: "allowSelfSigned",
                 selfSignedDescription: "Allow connecting to inference servers with self-signed SSL certificates. Only enable this for a trusted server; doing so makes the connection less secure.",
-                lowVramDataLocation: "lowVramMode",
             });
         } else if (this.currentSectionIndex === 4 && tabsContainer) {
             tabsContainer.innerHTML = `<app-overlay-section section-title="AIHub Image Generation Settings">
@@ -430,16 +429,6 @@ class Settings extends HTMLElement {
                         title="This is the API secret used by the AI diffusion server"
                         input-data-location="diffusionApiKey"
                     ></app-overlay-input>
-                    <app-overlay-input
-                        label="Diffusion executable path"
-                        input-placeholder="Enter executable path of the diffusion application"
-                        title="Optional path to the diffusion executable, if you have a local diffusion application installed with AIHub support like ComfyUI, you can specify the path to the executable here"
-                        input-data-location="diffusionExecutablePath"
-                    ></app-overlay-input><app-overlay-input-boolean
-                        label="Handle diffusion executable (LowVRAM mode)"
-                        title="Handles the diffusion executable as a child process, this will save VRAM memory by stopping inference when the app requires diffusion and restarting it when needed"
-                        input-data-location="handleDiffusionExecutable"
-                    ></app-overlay-input-boolean>
                     ${window.API.mode === "web" ? `<div style="margin-top:1vh;color:#ff6b6b;font-size:3vh;" role="alert" data-de-aria-text="true" tabindex="0">&#9888; The app must be restarted after changing the diffusion host or secret.</div>` : `<app-overlay-input-boolean
                         label="Allow self-signed SSL certificates"
                         title="Allow connecting to diffusion servers with self-signed SSL certificates, only enable this if you are connecting to a trusted server with a self-signed certificate, enabling this will make your connection less secure and vulnerable"
@@ -490,7 +479,6 @@ class Settings extends HTMLElement {
                     if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
                     playCancelSound();
                 };
-                // Both confirm and cancel (Escape / backdrop click) wake up.
                 dialog.addEventListener('confirm', exit);
                 dialog.addEventListener('cancel', exit);
             });
@@ -548,7 +536,6 @@ class Settings extends HTMLElement {
                 sectionRenderId,
                 selfSignedDataLocation: "allowVoiceSelfSigned",
                 selfSignedDescription: "Allow connecting to voice servers with self-signed SSL certificates. Only enable this for a trusted server; doing so makes the connection less secure.",
-                lowVramDataLocation: "voiceLowVramMode",
             });
 
             // @ts-expect-error
@@ -572,7 +559,6 @@ class Settings extends HTMLElement {
                     if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
                     playCancelSound();
                 };
-                // Both confirm and cancel (Escape / backdrop click) wake up.
                 dialog.addEventListener('confirm', exit);
                 dialog.addEventListener('cancel', exit);
             });
@@ -589,10 +575,9 @@ class Settings extends HTMLElement {
      *   selectorLabel: string,
      *   selectorDataLocation: string,
      *   settingsContainerId: string,
-     *   registry: Record<string, {settings: import("../../engine/setting.js").SettingsFunction, hasSelfSignedOption?: boolean, hasLowVramOption?: boolean}>,
+     *   registry: Record<string, {settings: import("../../engine/setting.js").SettingsFunction, hasSelfSignedOption?: boolean}>,
      *   selfSignedDataLocation: string,
      *   selfSignedDescription: string,
-     *   lowVramDataLocation?: string,
      * }} options
      */
     renderAdapterSection(options) {
@@ -615,7 +600,6 @@ class Settings extends HTMLElement {
             sectionRenderId: options.sectionRenderId,
             selfSignedDataLocation: options.selfSignedDataLocation,
             selfSignedDescription: options.selfSignedDescription,
-            lowVramDataLocation: options.lowVramDataLocation,
         });
     }
 
@@ -625,11 +609,10 @@ class Settings extends HTMLElement {
      * @param {{
      *   adapterSelect: any,
      *   settingsContainer: Element|null,
-     *   registry: Record<string, {settings: import("../../engine/setting.js").SettingsFunction, hasSelfSignedOption?: boolean, hasLowVramOption?: boolean}>,
+     *   registry: Record<string, {settings: import("../../engine/setting.js").SettingsFunction, hasSelfSignedOption?: boolean}>,
      *   sectionRenderId: number,
      *   selfSignedDataLocation: string,
      *   selfSignedDescription: string,
-     *   lowVramDataLocation?: string,
      * }} options
      */
     async bindAdapterSettings(options) {
@@ -672,16 +655,8 @@ class Settings extends HTMLElement {
                         type: "boolean",
                     })
                     : '';
-                const lowVramField = adapterConfiguration.hasLowVramOption && options.lowVramDataLocation
-                    ? this.renderAdapterSetting(options.lowVramDataLocation, {
-                        label: "Use low VRAM mode (if supported)",
-                        description: "Unload the model when other generation requires the VRAM, only supported by some servers, usually local servers.",
-                        default: false,
-                        type: "boolean",
-                    })
-                    : '';
 
-                settingsContainer.innerHTML = `${fields}${lowVramField}${selfSignedField}
+                settingsContainer.innerHTML = `${fields}${selfSignedField}
                     <div style="margin-top:1vh;color:#ff6b6b;font-size:3vh;" role="alert" data-de-aria-text="true" tabindex="0">&#9888; The app must be restarted after changing the adapter or its settings.</div>`;
             } catch (error) {
                 console.error(`Failed to load settings for ${adapterName}:`, error);

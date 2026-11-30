@@ -335,26 +335,6 @@ class VoiceAdapterLocalAudioCPP extends BaseVoiceAdapter {
         return this._encodePreparedAudio(joinAudio(parts));
     }
 
-    /**
-     * Unloads all resident models. The server reloads them on the next request.
-     */
-    async pause() {
-        const baseUrl = this.host.replace(/\/$/, '');
-        const headers = /** @type {Record<string, string>} */ ({});
-        if (this.secret) {
-            headers['Authorization'] = `Bearer ${this.secret}`;
-        }
-
-        const response = await fetch(`${baseUrl}/v1/tasks/unload_all_models`, {
-            method: 'POST',
-            headers,
-        });
-        if (!response.ok) {
-            const errText = await response.text().catch(() => '');
-            throw new Error(`Unloading audio models failed with HTTP ${response.status}: ${errText}`);
-        }
-    }
-
     async ensureInitialized() {
         if (this.connected) {
             return;

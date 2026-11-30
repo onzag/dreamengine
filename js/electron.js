@@ -6,7 +6,6 @@ import { execFile, spawn } from 'child_process';
 import { buildDreamEngineHomeSync } from './util/build-dreamengine-home.js';
 import buildTypes from './util/build-types.js';
 import { watchScripts } from './util/watch-scripts.js';
-import { startDiffusionProcess, stopDiffusionProcess } from './diffussion.js';
 import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabaseFromStore, listSaveFiles, deleteDatabaseFromStore } from './db.js';
 
 // @ts-ignore
@@ -52,33 +51,17 @@ const createWindow = () => {
     // Also handle at session level for WebSocket connections from Workers
     win.webContents.session.setCertificateVerifyProc((request, callback) => {
         if (config.allowSelfSigned) {
-            /**
-             * @type {string[]}
-             */
-            const inferenceHosts = (config.host || '').split(',').map(
-                /**
-                 * 
-                 * @param {string} h 
-                 * @returns {string}
-                 */
-                (h) => h.trim()).filter(
-                    /**
-                 * 
-                 * @param {string} h 
-                 * @returns {boolean}
-                 */
-                    (h) => h.length > 0);
-            try {
-                for (const inferenceHost of inferenceHosts) {
-                    const hostUrl = new URL(inferenceHost);
-                    const embeddingHostUrl = new URL(config.embeddingHost || '');
-                    if (request.hostname === hostUrl.hostname || request.hostname === embeddingHostUrl.hostname) {
-                        callback(0); // trust self-signed cert for inference server
+            const hosts = [...(config.host || '').split(','), config.embeddingHost, config.nliClassifierHost].filter(Boolean);
+            for (const host of hosts) {
+                if (!host) continue;
+                try {
+                    if (request.hostname === new URL(host.trim()).hostname) {
+                        callback(0);
                         return;
                     }
+                } catch {
+                    // Check the remaining configured hosts.
                 }
-            } catch {
-                // invalid or empty host config, fall through to default
             }
         }
         if (config.allowDiffusionSelfSigned) {
@@ -112,7 +95,7 @@ const createWindow = () => {
     win.loadFile('./js/app/index.html')
 
     // Open dev tools with Ctrl+Shift+I (or Cmd+Option+I on macOS)
-    // win.webContents.openDevTools();
+    win.webContents.openDevTools();
 }
 
 const ALLOWED_LIBRARY_PATHS = [
@@ -717,15 +700,6 @@ ipcMain.handle('listNarrators', async (event, language) => {
         }
     }
     return narrators;
-});
-
-ipcMain.handle('startDiffusionProcess', () => {
-    const diffusionExecutable = config.diffusionExecutablePath;
-    return startDiffusionProcess(diffusionExecutable);
-});
-
-ipcMain.handle('stopDiffusionProcess', () => {
-    return stopDiffusionProcess();
 });
 
 /**

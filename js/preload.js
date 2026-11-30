@@ -134,20 +134,6 @@ contextBridge.exposeInMainWorld('eAPI', {
 
     /**
      * @returns {Promise<void>}
-     */
-    startDiffusionProcess: () => {
-        return ipcRenderer.invoke('startDiffusionProcess');
-    },
-
-    /**
-     * @returns {Promise<void>}
-     */
-    stopDiffusionProcess: () => {
-        return ipcRenderer.invoke('stopDiffusionProcess');
-    },
-
-    /**
-     * @returns {Promise<void>}
      * @param {string} language
      */
     listNarrators: (language) => {

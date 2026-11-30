@@ -817,7 +817,6 @@ export class GeneralWizard extends HTMLElement {
                         img.setAttribute('editable', 'true');
                         img.setAttribute('editor-width', String(editorWidth));
                         img.setAttribute('editor-height', String(editorHeight));
-                        img.setAttribute('dont-handle-diffusion-executable', 'true');
                         wrapper.appendChild(img);
                         profileImageEl = img;
 

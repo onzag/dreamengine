@@ -6,6 +6,7 @@
  */
 
 import { DEngine } from '../index.js';
+import { accessValidationCache } from './model-validation-cache.js';
 import { BaseInferenceAdapter } from './base.js';
 import { emotions, mergeEmotionSuggestions } from '../util/emotions.js';
 import { generateGrammarForVoice, generateNarrativeGrammar } from '../util/grammar.js';
@@ -444,10 +445,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         /**
          * The model used for embeddings. Resolved during initialization from the
          * `embeddingModel` option or defaultEmbedding metadata on the embedding
-         * host. May remain null if no embedding model is configured/available.
+         * host, or the only model listed by that host.
          * @type {OpenAIModelEntry | null}
          */
-        this.embeddingModel = null;
+        this.selectedEmbeddingModel = null;
 
         /**
          * Base URL of the embedding server, resolved during initialization from
@@ -1168,13 +1169,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             const embeddingBaseUrl = (this.options.embeddingHost?.trim() || baseUrl).replace(/\/$/, '');
             this.embeddingBaseUrl = embeddingBaseUrl;
             let embeddingModels = models;
-            if (embeddingBaseUrl !== baseUrl) {
-                const embeddingHeaders = /** @type {Record<string, string>} */ ({});
-                const embeddingKey = this.options.embeddingApiKey?.trim() || this.options.apiKey;
-                if (embeddingKey) embeddingHeaders.Authorization = `Bearer ${embeddingKey}`;
+            const embeddingHeaders = this._embeddingHeaders();
+            if (embeddingBaseUrl !== baseUrl || embeddingHeaders.Authorization !== headers.Authorization) {
                 embeddingModels = await this._fetchModels(embeddingBaseUrl, embeddingHeaders);
             }
-            this.embeddingModel = this._selectModel(embeddingModels, this.options.embeddingModel, 'defaultEmbedding', null, false);
+            this.selectedEmbeddingModel = this._selectModel(embeddingModels, this.options.embeddingModel, 'defaultEmbedding');
         } catch (error) {
             this.reason = error instanceof Error ? error.message : String(error);
             this.triggerOnConnectionStatusChange(false, this.reason);
@@ -1185,6 +1184,13 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         this.serverType = await this._detectServerType(baseUrl, headers);
 
         await this._ensureGrammarAndThinking();
+        try {
+            await this._ensureEmbeddings();
+        } catch (error) {
+            this.reason = `Embedding validation failed for "${this.selectedEmbeddingModel?.id}" at ${this.embeddingBaseUrl}: ${error instanceof Error ? error.message : String(error)}`;
+            this.triggerOnConnectionStatusChange(false, this.reason);
+            throw new Error(this.reason);
+        }
 
         // â”€â”€ Step 6: resolve the model's context window size â”€â”€
         await this._resolveContextWindowSize(baseUrl, headers);
@@ -1314,7 +1320,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     _defaultCandidates(models, requested, role) {
         if (requested?.trim()) return models.filter(model => model.id === requested.trim());
         const defaults = models.filter(model => model[role]);
-        return defaults.length ? defaults : role === 'default' && models.length === 1 ? models : [];
+        return defaults.length ? defaults : role !== 'defaultAnalysis' && models.length === 1 ? models : [];
     }
 
     /**
@@ -1322,10 +1328,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {string | undefined} requested
      * @param {'default' | 'defaultAnalysis' | 'defaultEmbedding'} role
      * @param {OpenAIModelEntry | null} fallback
-     * @param {boolean} required
      * @returns {OpenAIModelEntry | null}
      */
-    _selectModel(models, requested, role, fallback = null, required = true) {
+    _selectModel(models, requested, role, fallback = null) {
         const candidates = this._defaultCandidates(models, requested, role);
         if (requested?.trim()) {
             if (candidates.length) return candidates[0];
@@ -1338,7 +1343,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             : candidates[0];
         if (selected) return selected;
         if (fallback) return fallback;
-        if (!required) return null;
         throw new Error(`No ${role} model found${language ? ` for language "${language}"` : ''}. Select a model or set ${role}: true in Advanced Model Configuration; available models: ${models.map(model => model.id).join(', ') || '(none)'}`);
     }
 
@@ -2188,18 +2192,40 @@ Two characters or items can have the same name, but have different identifiers.`
         return value;
     }
 
-    /**
-     * Computes an embedding vector for the given text using the configured
-     * embedding host and model (resolved during initialize() into
-     * `this.embeddingBaseUrl` and `this.embeddingModel`).
-     *
-     * Not implemented yet â€” only the host/model wiring is resolved during
-     * initialization. Left unimplemented intentionally.
-     *
-     * @param {string} text
-     * @returns {Promise<number[]>}
-     */
+    /** @returns {Record<string, string>} */
+    _embeddingHeaders() {
+        const key = this.options.embeddingApiKey?.trim() || (this.embeddingBaseUrl === this.baseUrl ? this.options.apiKey : undefined);
+        return key ? { Authorization: `Bearer ${key}` } : {};
+    }
+
+    async _ensureEmbeddings() {
+        const model = this.selectedEmbeddingModel;
+        if (!model) throw new Error('No embedding model selected.');
+        const fingerprint = 'finite-vector-v1';
+        if (await accessValidationCache(this.embeddingBaseUrl, model.id, fingerprint, false, 'embedding')) return;
+        await this._requestEmbedding('Embedding test.');
+        await accessValidationCache(this.embeddingBaseUrl, model.id, fingerprint, true, 'embedding');
+    }
+
+    /** @param {string} text @returns {Promise<number[]>} */
+    async _requestEmbedding(text) {
+        if (!this.embeddingBaseUrl || !this.selectedEmbeddingModel) throw new Error('No embedding model selected.');
+        const response = await fetch(`${this.embeddingBaseUrl}/v1/embeddings`, {
+            method: 'POST',
+            headers: { ...this._embeddingHeaders(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: this.selectedEmbeddingModel.id, input: text }),
+        });
+        if (!response.ok) throw new Error(`Embedding request failed with HTTP ${response.status}`);
+        const vector = (await response.json())?.data?.[0]?.embedding;
+        if (!Array.isArray(vector) || !vector.length || !vector.every(Number.isFinite)) {
+            throw new Error('Expected a nonempty embedding vector of finite numbers.');
+        }
+        return vector;
+    }
+
+    /** @param {string} text @returns {Promise<number[]>} */
     async getEmbeddingFor(text) {
-        throw new Error("Method 'getEmbeddingFor()' is not implemented.");
+        await this.ensureInitialized();
+        return this._requestEmbedding(text);
     }
 }

@@ -119,12 +119,6 @@ declare interface DEAPI {
    * @param fileName Base file name supplied when saving (no extension).
    */
   deleteDatabaseFromStore(namespace: string, scriptId: string, fileName: string): Promise<void>;
-
-  startDiffusionProcess(): Promise<void>;
-  stopDiffusionProcess(): Promise<void>;
-  pauseVoice(): Promise<void>;
-  resumeVoice(): Promise<void>;
-  prepareFor(option: "diffusion" | "voice" | "inference"): Promise<void>;
 }
 
 declare global {
@@ -136,7 +130,6 @@ declare global {
     DREAMENGINE_HOME: string;
     DREAMENGINE_DEFAULT_SCRIPTS_HOME: string;
     ENGINE_WORKER_CLIENT: EngineWorkerClient;
-    GAME_VOICE: import("../app/components/game/voice-session.js").GameVoiceSession | null;
     JS_ENGINE_UPDATE: (
       namespace: string,
       id: string,

@@ -5,43 +5,7 @@
 
 import { DEngine } from '../index.js';
 import { InferenceServerOpenAICompatible } from './adapter-openai-compatible.js';
-
-/**
- * Reads a successful probe from IndexedDB, or records it after validation.
- * Cache access is best effort, including when storage is disabled for the worker.
- * @param {string | null} baseUrl
- * @param {string} modelId
- * @param {string} fingerprint
- * @param {boolean} [write]
- * @returns {Promise<boolean>}
- */
-async function accessValidationCache(baseUrl, modelId, fingerprint, write = false) {
-    if (typeof self === 'undefined' || !baseUrl) return false;
-    try {
-        if (!self.indexedDB) return false;
-        const endpoint = new URL(baseUrl, self.location.href);
-        const key = [endpoint.origin + endpoint.pathname.replace(/\/+$/, ''), modelId];
-        const database = await new Promise(/** @param {(db: IDBDatabase) => void} resolve */ (resolve, reject) => {
-            const request = self.indexedDB.open('rstory-inference-cache', 1);
-            request.onupgradeneeded = () => request.result.createObjectStore('validatedModels');
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-        });
-        try {
-            return await new Promise((resolve, reject) => {
-                const transaction = database.transaction('validatedModels', write ? 'readwrite' : 'readonly');
-                const store = transaction.objectStore('validatedModels');
-                const request = write ? store.put(fingerprint, key) : store.get(key);
-                transaction.oncomplete = () => resolve(write || request.result === fingerprint);
-                transaction.onabort = () => reject(transaction.error);
-            });
-        } finally {
-            database.close();
-        }
-    } catch {
-        return false;
-    }
-}
+import { accessValidationCache } from './model-validation-cache.js';
 
 export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenAICompatible {
     /**
@@ -74,6 +38,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      *     default?: boolean;
      *     defaultAnalysis?: boolean;
      *     defaultEmbedding?: boolean;
+     *     defaultNLIClassifier?: boolean;
      *   }>;
      * }} options
      */
@@ -235,50 +200,6 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
     }
 
     /**
-     * Asks the server to unload the model from VRAM so other applications can
-     * use the GPU. Non-critical: if the server does not support this, the
-     * method resolves silently.
-     *
-     * - llama.cpp: POST /unload  (frees all weights from VRAM)
-     * - vLLM:      POST /sleep?level=1  (suspends the engine, frees VRAM; must be enabled server-side)
-     */
-    async pause() {
-        if (!this.connected || !this.selectedModel) {
-            return;
-        }
-
-        const baseUrl = this.baseUrl;
-        const headers = /** @type {Record<string, string>} */ ({ 'Content-Type': 'application/json' });
-        if (this.options.apiKey) {
-            headers['Authorization'] = `Bearer ${this.options.apiKey}`;
-        }
-
-        if (this.serverType === 'llama.cpp') {
-            try {
-                await fetch(`${baseUrl}/unload`, { method: 'POST', headers });
-                console.log('InferenceAdapterVLLandLlamaMUncensored: llama.cpp model unloaded from VRAM');
-            } catch {
-                console.warn('InferenceAdapterVLLandLlamaMUncensored: llama.cpp /unload not supported or failed, VRAM may still be in use');
-            }
-            return;
-        }
-
-        if (this.serverType === 'vllm') {
-            try {
-                const r = await fetch(`${baseUrl}/sleep?level=1`, { method: 'POST', headers });
-                if (r.ok) {
-                    console.log('InferenceAdapterVLLandLlamaMUncensored: vLLM engine suspended (level 1), VRAM freed');
-                } else {
-                    console.warn(`InferenceAdapterVLLandLlamaMUncensored: vLLM /sleep returned HTTP ${r.status}, VRAM may still be in use`);
-                }
-            } catch {
-                console.warn('InferenceAdapterVLLandLlamaMUncensored: vLLM /sleep not supported or not enabled, VRAM may still be in use');
-            }
-            return;
-        }
-    }
-
-    /**
      * 
      * @param {Record<string, any>} payload
      * @param {string} level
@@ -416,51 +337,6 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
 
             await accessValidationCache(this.baseUrl, modelId, fingerprint, true);
             console.log(`InferenceAdapterVLLandLlamaMUncensored: Grammar-constrained decoding and thinking verified for model "${modelId}" (${this.serverType}).`);
-        }
-    }
-
-    /**
-     * Asks the server to reload the model into VRAM after a previous pause().
-     * Non-critical: if the server does not support this, the method resolves
-     * silently. ensureInitialized() is always called before inference so the
-     * model will be re-detected if needed.
-     *
-     * - llama.cpp: POST /load  (reloads the model that was previously unloaded)
-     * - vLLM:      POST /wake_up  (resumes the engine after /sleep; must be enabled server-side)
-     */
-    async resume() {
-        if (!this.connected || !this.selectedModel) {
-            return;
-        }
-
-        const baseUrl = this.baseUrl;
-        const headers = /** @type {Record<string, string>} */ ({ 'Content-Type': 'application/json' });
-        if (this.options.apiKey) {
-            headers['Authorization'] = `Bearer ${this.options.apiKey}`;
-        }
-
-        if (this.serverType === 'llama.cpp') {
-            try {
-                await fetch(`${baseUrl}/load`, { method: 'POST', headers });
-                console.log('InferenceAdapterVLLandLlamaMUncensored: llama.cpp model reloaded into VRAM');
-            } catch {
-                console.warn('InferenceAdapterVLLandLlamaMUncensored: llama.cpp /load not supported or failed');
-            }
-            return;
-        }
-
-        if (this.serverType === 'vllm') {
-            try {
-                const r = await fetch(`${baseUrl}/wake_up`, { method: 'POST', headers });
-                if (r.ok) {
-                    console.log('InferenceAdapterVLLandLlamaMUncensored: vLLM engine resumed, VRAM reloaded');
-                } else {
-                    console.warn(`InferenceAdapterVLLandLlamaMUncensored: vLLM /wake_up returned HTTP ${r.status}`);
-                }
-            } catch {
-                console.warn('InferenceAdapterVLLandLlamaMUncensored: vLLM /wake_up not supported or not enabled');
-            }
-            return;
         }
     }
 }
