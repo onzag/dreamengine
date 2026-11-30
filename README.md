@@ -1,7 +1,7 @@
 # WildReality DreamEngine (WIP)
 
-[!NOTE]
-This is a work in progress, and is not yet ready for production use; the client runs; the roadmap requires at least 1 more year of active development to reach a stable release.
+> [!NOTE]
+> This is a work in progress, and is not yet ready for production use; the client runs; the roadmap requires at least 1 more year of active development to reach a stable release.
 
 AI Simulation Engine created based on the RStory prototype, now written as an electron app that can be used to evolve multiple AI agents in a shared simulated reality each one with a simulated mind and body, that can interact with each other and the world, possesses simulated emotions, and has the capacity to evolve over time.
 
