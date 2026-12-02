@@ -1,5 +1,27 @@
 import { BaseDataManager } from "./base.js";
 
+const conversationalEmbeddingsTable = `CREATE TABLE IF NOT EXISTS engine_conversational_embeddings (
+    hash BLOB PRIMARY KEY NOT NULL,
+    embedding BLOB NOT NULL
+)`;
+const embeddingQueryBatchSize = 128;
+
+/** @param {number[]} vector */
+function encodeEmbedding(vector) {
+    const bytes = new Uint8Array(vector.length * 4);
+    const view = new DataView(bytes.buffer);
+    for (const [index, value] of vector.entries()) {
+        view.setFloat32(index * 4, value, true);
+    }
+    return bytes;
+}
+
+/** @param {Uint8Array} bytes */
+function decodeEmbedding(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return Array.from({ length: bytes.byteLength / 4 }, (_, index) => view.getFloat32(index * 4, true));
+}
+
 /** @type {Record<string, "text" | "boolean" | "json">} */
 const conversationFields = {
     participants: "json",
@@ -285,6 +307,7 @@ export class SQLiteBridge extends BaseDataManager {
                         key TEXT PRIMARY KEY NOT NULL,
                         value TEXT NOT NULL
                     )`,
+                    conversationalEmbeddingsTable,
                     `CREATE TABLE IF NOT EXISTS engine_conversations (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         ${columnDefinitions(conversationFields)}
@@ -331,6 +354,7 @@ export class SQLiteBridge extends BaseDataManager {
         this.#readCache.clear();
         try {
             await this.withInitializationTransaction(async (id) => {
+                await this.databaseController.runQuery(id, conversationalEmbeddingsTable);
                 await this.databaseController.runQuery(id, `
                     CREATE TABLE IF NOT EXISTS engine_perspectives (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -404,6 +428,67 @@ export class SQLiteBridge extends BaseDataManager {
                 await this.databaseController.runQuery(id, "ROLLBACK");
                 throw error;
             }
+        });
+    }
+
+    /**
+     * Cache one Float32 vector per text hash and return vectors in input order.
+     * @param {string[]} texts
+     * @returns {Promise<number[][]>}
+     */
+    async getEmbedding(texts) {
+        if (texts.length === 0) return [];
+        const inputs = texts.slice();
+        // Keep lookup through insert in the database queue so overlapping calls reuse the first result.
+        return this.withDatabase(async (id) => {
+            const encoder = new TextEncoder();
+            const entries = await Promise.all(Array.from(new Set(inputs), async (text) => {
+                // JSON encoding preserves lone surrogates instead of replacing them during UTF-8 encoding.
+                const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(text))));
+                const key = Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
+                return { text, hash, key };
+            }));
+            /** @type {Map<string, number[]>} */
+            const vectors = new Map();
+            for (let start = 0; start < entries.length; start += embeddingQueryBatchSize) {
+                const hashes = entries.slice(start, start + embeddingQueryBatchSize).map(entry => entry.hash);
+                const placeholders = hashes.map(() => "?").join(", ");
+                const rows = await this.databaseController.runQuery(id, `
+                    SELECT hex(hash) AS hash, embedding FROM engine_conversational_embeddings
+                    WHERE hash IN (${placeholders})
+                `, hashes);
+                for (const row of rows) {
+                    vectors.set(row.hash, decodeEmbedding(row.embedding));
+                }
+            }
+
+            const missing = entries.filter(entry => !vectors.has(entry.key));
+            if (missing.length > 0) {
+                const fetched = await super.getEmbedding(missing.map(entry => entry.text));
+                if (fetched.length !== missing.length || fetched.some(vector => !vector.length ||
+                    !vector.every(value => Number.isFinite(Math.fround(value))))) {
+                    throw new Error("Expected a finite Float32 embedding vector for each cache miss.");
+                }
+                for (let start = 0; start < missing.length; start += embeddingQueryBatchSize) {
+                    const batch = missing.slice(start, start + embeddingQueryBatchSize);
+                    const params = batch.flatMap((entry, index) => {
+                        const bytes = encodeEmbedding(fetched[start + index]);
+                        vectors.set(entry.key, decodeEmbedding(bytes));
+                        return [entry.hash, bytes];
+                    });
+                    await this.databaseController.runQuery(id, `
+                        INSERT INTO engine_conversational_embeddings (hash, embedding)
+                        VALUES ${batch.map(() => "(?, ?)").join(", ")}
+                        ON CONFLICT(hash) DO NOTHING
+                    `, params);
+                }
+            }
+            const keysByText = new Map(entries.map(({ text, key }) => [text, key]));
+            return inputs.map(text => {
+                const key = /** @type {string} */ (keysByText.get(text));
+                const vector = /** @type {number[]} */ (vectors.get(key));
+                return vector.slice();
+            });
         });
     }
 

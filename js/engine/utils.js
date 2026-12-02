@@ -7,7 +7,7 @@ import { getNameIdentificationForOneCharacterTowardsAnotherOnlyName } from "./ut
 import { itemsEqualIgnoringId, utilItemCount } from "./util/items.js";
 import { getSizeVisibility, getPerceivedItemLabel } from "./util/visibility.js";
 import { findBestIdentifier } from "./util/identifiers.js";
-import { isEquivalentNarration, parseNarration, parseDialogue, putNarrationInPerspective, putDialogueInPerspective } from "./util/narration-and-dialogue.js";
+import { convertFragmentToAnalyzableClaims, isEquivalentNarration, parseNarration, parseDialogue, putNarrationInPerspective, putDialogueInPerspective, establishAndSimplifyStatment } from "./util/narration-and-dialogue.js";
 import { isPerspectiveMemoryRetained } from "./util/perspective-memory.js";
 import { getPerspective } from "./util/perspective.js";
 import { createGrammarFromList, createGrammarListFromList, parseListFromGrammarResponse, yesNoGrammar, numberGrammar, isYes } from "./util/grammar.js";
@@ -345,6 +345,63 @@ export async function consumeAccumulatedSideEffectsReadyFunctions(destroyedItems
     }
     ACCUMULATED_SIDE_EFFECTS_READY_FUNCTIONS = [];
     CACHED_PERSPECTIVE.clear();
+}
+
+/** @param {number[]} a @param {number[]} b */
+function normalizedCosine(a, b) {
+    if (a.length !== b.length) throw new Error("Embedding dimensions differ.");
+    let dot = 0, normA = 0, normB = 0;
+    for (let i = 0; i < a.length; i++) {
+        dot += a[i] * b[i];
+        normA += a[i] * a[i];
+        normB += b[i] * b[i];
+    }
+    if (!normA || !normB) return 0;
+    const cosine = dot / Math.sqrt(normA * normB);
+    return Math.max(0, Math.min(1, (cosine + 1) / 2));
+}
+
+/**
+ * @template T
+ * @param {string[]} candidates
+ * @param {number} threshold
+ * @param {(text: string) => Promise<number>} score
+ * @param {(text: string, confidence: number) => T} match
+ */
+async function scoreFragmentCandidates(candidates, threshold, score, match) {
+    const matches = [];
+    let confidence = 0;
+    for (const candidate of candidates) {
+        const value = await score(candidate);
+        matches.push(match(candidate, value));
+        confidence = Math.max(confidence, value);
+        if (value >= threshold) break;
+    }
+    return { matches, confidence };
+}
+
+/**
+ * @param {DEngine} engine
+ * @param {DEStoryFragment} fragment
+ * @param {string[]} statements
+ * @param {DEStoryFragmentMatchOptions} options
+ * @param {"reverseEntailment" | "reverseContradiction"} field
+ */
+async function scoreFragmentStatements(engine, fragment, statements, options, field) {
+    const [claims, nameMap] = convertFragmentToAnalyzableClaims(engine.getDEObject(), fragment, { for: "nli", analyzeDialogue: options.analyzeDialogue });
+    return scoreFragmentCandidates(statements, options.stopAtFirstMatchWithConfidenceGreaterThanEq, async statement => {
+        if (!claims.length) return 0;
+        if (!engine.inferenceAdapter) throw new Error("No inference adapter configured.");
+        // Batch all claims for this statement. Reverse scores use the claim as the premise.
+        const results = await engine.inferenceAdapter.getNLIFor(await establishAndSimplifyStatment(engine.getDEObject(), statement, nameMap), claims, "only");
+        let maximum = 0;
+        for (const result of results) {
+            const score = result[field];
+            if (score === undefined) throw new Error(`Missing requested NLI score: ${field}`);
+            maximum = Math.max(maximum, score);
+        }
+        return maximum;
+    }, (statement, confidence) => ({ statement, confidence }));
 }
 
 /**
@@ -1459,12 +1516,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 for (const dialogueOrNarration of message.content) {
 
                     if (dialogueOrNarration.type === "dialogue") {
-                        /**
-                         * @type {Array<DEConversationMessageDialogueFragment>}
-                         */
-                        const fragmentsOfDialogue = dialogueOrNarration.fragments;
-                        const resultOfDialogueInPerspective = await putDialogueInPerspective(DE, fragmentsOfDialogue, emitterChar, participantChar, heardIdentifiers);
-                        for (const newIdentifier of resultOfDialogueInPerspective.heardIdentifiers) {
+                        const resultOfDialogueInPerspectiveDisplayFragments = await putDialogueInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers);
+                        const resultOfDialogueInPerspectiveFragments = await putDialogueInPerspective(DE, dialogueOrNarration.fragments, emitterChar, participantChar, heardIdentifiers);
+                        for (const newIdentifier of resultOfDialogueInPerspectiveDisplayFragments.heardIdentifiers) {
                             if (!heardIdentifiers.some(id => id.type === newIdentifier.type && id.text === newIdentifier.text && id.identifiers.every(id => newIdentifier.identifiers.includes(id)))) {
                                 // this should also modify the DE.stateFor[participantId].heardIdentifiers array, since heardIdentifiers is a reference to that array
                                 heardIdentifiers.push(newIdentifier);
@@ -1472,16 +1526,14 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         }
                         perspectiveMessage.push({
                             ...dialogueOrNarration,
-                            fragments: resultOfDialogueInPerspective.fragments,
+                            fragments: resultOfDialogueInPerspectiveFragments.fragments,
+                            displayFragments: resultOfDialogueInPerspectiveDisplayFragments.fragments,
                         });
                     } else if (dialogueOrNarration.type === "narration" || (dialogueOrNarration.type === "thought" && (isOminicientUser || canReadThoughts || (emitterChar && emitterChar.id === participantChar.id)))) {
-                        /**
-                         * @type {Array<DEConversationMessageNarrationFragment>}
-                         */
-                        const fragmentsOfNarration = dialogueOrNarration.fragments;
                         perspectiveMessage.push({
                             ...dialogueOrNarration,
-                            fragments: (await putNarrationInPerspective(DE, fragmentsOfNarration, emitterChar, participantChar, heardIdentifiers)).fragments,
+                            fragments: (await putNarrationInPerspective(DE, dialogueOrNarration.fragments, emitterChar, participantChar, heardIdentifiers)).fragments,
+                            displayFragments: (await putNarrationInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers)).fragments,
                         });
                     }
                 }
@@ -2947,6 +2999,23 @@ export const deEngineUtilsFn = (DE, engine) => ({
     },
 
     narrationAndDialogue: {
+        async storyFragmentMatchesTheme(fragment, themes, options) {
+            const [claims, nameMap] = convertFragmentToAnalyzableClaims(DE, fragment, { for: "embedder", analyzeDialogue: options.analyzeDialogue });
+            const processedThemes = await Promise.all(themes.map(theme => establishAndSimplifyStatment(DE, theme, nameMap)));
+            /** @type {number[][] | undefined} */
+            let claimVectors;
+            return scoreFragmentCandidates(processedThemes, options.stopAtFirstMatchWithConfidenceGreaterThanEq, async theme => {
+                if (!claims.length) return 0;
+                if (!engine.dataManager) throw new Error("No data manager configured.");
+                const [themeVector, ...remaining] = await engine.dataManager.getEmbedding(claimVectors ? [theme] : [theme, ...claims]);
+                claimVectors ??= remaining;
+                return claimVectors.reduce((max, vector) => Math.max(max, normalizedCosine(themeVector, vector)), 0);
+            }, (theme, confidence) => ({ theme, confidence }));
+        },
+        storyFragmentEntailsStatement: (fragment, statements, options) =>
+            scoreFragmentStatements(engine, fragment, statements, options, "reverseEntailment"),
+        storyFragmentContradictsStatement: (fragment, statements, options) =>
+            scoreFragmentStatements(engine, fragment, statements, options, "reverseContradiction"),
         isEquivalentNarration,
         parseNarration: async (message, emitterAndPerspectiveCharacter) => {
             const resolved = resolveCharacter(DE, emitterAndPerspectiveCharacter ?? null) || null;
@@ -3140,13 +3209,16 @@ async function makeCharacterConversationStoryMasterMessage(deObject, stateName, 
         }
     }
 
+    const fragments = await deObject.utils.narrationAndDialogue.parseNarration(message, null);
+
     await deObject.utils.conversations.addMessageToConversation(conversationId, {
         characterId: null,
         canOnlyBeSeenByCharacters: canBeSeenByAll ? null : canOnlyBeSeenBy,
         content: [
             {
                 type: "narration",
-                fragments: await deObject.utils.narrationAndDialogue.parseNarration(message, null),
+                fragments,
+                displayFragments: fragments,
             },
         ],
         emotion: null,

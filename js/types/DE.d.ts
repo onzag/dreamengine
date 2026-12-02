@@ -1263,6 +1263,8 @@ declare interface DEVoiceDescription {
      * commonlyUsedWordsWhitelist: [(word) => word.startsWith("a")]
      * 
      * This will allow the character to reuse words like "apple", "ant", "amazing", etc...
+     * 
+     * TODO this is not implemented along other things
      */
     commonlyUsedWordsWhitelist?: Array<string | ((word: string) => boolean)>;
     /**
@@ -1830,6 +1832,29 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
     correctiveness: number;
 
     /**
+     * The drive for a character to ask questions and be curious about things, higher means more likely to ask questions and be curious about things
+     * 
+     * TODO implement this in talk.js
+     */
+    inquisitiveness: number;
+
+    /**
+     * A number from 0 to 1 that represents how likely is the character to speculate about things, higher means more likely to speculate and make assumptions about things
+     * 
+     * This also represents their likelihood to make hypotheses and theories about things, predictions, etc...
+     * 
+     * TODO implement this in talk.js
+     */
+    speculativeness: number;
+
+    /**
+     * Plays a role with speculativeness, but this represents how likely is the character to be deductive and logical about things, higher means more likely to be deductive and logical about things
+     * 
+     * TODO implement this in talk.js
+     */
+    deductiveness: number;
+
+    /**
      * Determines how a character fights and their fighting style
      *
      * TODO implement this in combat system
@@ -1936,43 +1961,70 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
 
 declare type DEAskPerTypeCharacters = "conversing_or_mentioned_character" | "conversing_character" | "potential_character_causants_of_state" | "character_causants_of_state" | "conversing_family_members";
 
+declare interface DEStoryFragmentMatchOptions {
+    analyzeDialogue: boolean;
+    /** Stop after the first candidate whose confidence reaches this inclusive threshold. */
+    stopAtFirstMatchWithConfidenceGreaterThanEq: number;
+}
+
+/** Matches in input order through the cutoff, and the maximum confidence among them (zero when empty). */
+declare type DEStoryFragmentMatchResult<TKey extends "theme" | "statement"> = {
+    matches: Array<Record<TKey, string> & { confidence: number }>;
+    confidence: number;
+};
+
+declare interface DEStoryFragment {
+    messages: Array<{
+        content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>;
+        name: string;
+        characterId: string | null;
+        storyMaster: boolean;
+        id: string | null;
+        conversationId: string | null;
+        onlySeenByCharacterIdNames: string[] | null;
+        unprocessed: boolean;
+    }>;
+    conversingCharacters: string[];
+    mentionedCharacters: string[];
+    potentialActors: string[];
+    lastPerspectiveId: string | null;
+}
+
+/** Mutable scratch storage shared by the guards and question factory for one trigger run. */
+declare type DETriggerState = Record<string, any>;
+
+declare type DETriggerQuestion<TTemplate, TAnswer> = (state: DETriggerState) => PromiseOrNot<
+    { question: TTemplate; answer?: never } | { answer: TAnswer; question?: never }
+>;
+
 declare interface DECharacterQuestionBase {
+    /** Optional structured-cloneable initial state. Each invocation, including a chained trigger, gets a fresh copy. */
+    state?: DETriggerState;
     /**
-     * Run the question only if this condition is met
-     * @param character 
-     * @param otherChar 
-     * @param otherFamilyRelation 
-     * @returns 
+     * Checked once after target filtering. Return false to skip the question for every target.
+     * Please use DE.utils.narrationAndDialogue.storyFragmentMatchesTheme here for broad theme checks.
      */
-    runIf?: (character: DECompleteCharacterReference) => PromiseOrNot<boolean>;
+    runIf?: (character: DECompleteCharacterReference, state: DETriggerState) => PromiseOrNot<boolean>;
     /**
      * Whether this trigger would run after the character is dead and is a corpse
      */
     runAfterDeath?: boolean;
 }
 
-declare type DECharacterQuestionWithAskPerForCharacters = {
+declare type DECharacterQuestionWithAskPerForCharacters<TAnswer = boolean> = DECharacterQuestionBase & {
     /**
      * The question to run, has access to {{other}} and {{other_family_relation}}
      */
-    question: DEStringTemplateCharAndOther;
+    question: DETriggerQuestion<DEStringTemplateCharAndOther, TAnswer>;
     /**
      * Restrict character targets to potential actors. Use "unfiltered" to skip this filter.
      * @default "potential_actors"
      */
     askPerFilter?: "potential_actors" | "unfiltered";
-    /**
-     * Run the question only if this condition is met
-     * @param character 
-     * @param otherChar 
-     * @param otherFamilyRelation 
-     * @returns 
-     */
-    runIf?: (character: DECompleteCharacterReference, otherChar: DECompleteCharacterReference, otherFamilyRelation: DEFamilyRelation | null) => PromiseOrNot<boolean>;
-    /**
-     * Whether this trigger would run after the character is dead and is a corpse
-     */
-    runAfterDeath?: boolean;
+    /** Please use DE.utils.narrationAndDialogue.storyFragmentEntailsStatment or
+     * DE.utils.narrationAndDialogue.storyFragmentContradictsStatment here for target-specific statements.
+     * Return false to skip this target after runIf succeeds. */
+    runIfPer?: (fragment: DEStoryFragment, character: DECompleteCharacterReference, otherChar: DECompleteCharacterReference, otherFamilyRelation: DEFamilyRelation | null, state: DETriggerState) => PromiseOrNot<boolean>;
 } & (
         | { askPer: Exclude<DEAskPerTypeCharacters, "potential_character_causants_of_state" | "character_causants_of_state"> }
         | { askPer: "potential_character_causants_of_state" | "character_causants_of_state"; askPerState: string }
@@ -1989,17 +2041,17 @@ declare type DECharacterQuestionWithAskPerForCharactersWithLikelyhoodAndCorrecti
     correction: DEStringTemplateCharAndOther;
 };
 
-declare type DECharacterQuestionWithAskPerForCausants = Extract<
-    DECharacterQuestionWithAskPerForCharacters,
+declare type DECharacterQuestionWithAskPerForCausants<TAnswer = boolean> = Extract<
+    DECharacterQuestionWithAskPerForCharacters<TAnswer>,
     { askPer: "potential_character_causants_of_state" | "character_causants_of_state" }
 >;
 
-declare type DECharacterQuestionWithAskPerForObjects = {
+declare type DECharacterQuestionWithAskPerForObjects<TAnswer = boolean> = DECharacterQuestionBase & {
     /**
      * The question to run, has access to {{other}
      * Note that {{other_family_relation}} does not make sense in this context as the other is an object, so it should not be used in the question template
      */
-    question: DEStringTemplateCharAndItem;
+    question: DETriggerQuestion<DEStringTemplateCharAndItem, TAnswer>;
     /**
      * Now the question has {{item}}
      */
@@ -2010,25 +2062,21 @@ declare type DECharacterQuestionWithAskPerForObjects = {
      * @default "unfiltered"
      */
     askPerFilter?: "unfiltered";
-    /**
-     * Run the question only if this condition is met
-     * @param character 
-     * @param otherChar 
-     * @param otherFamilyRelation 
-     * @returns 
-     */
-    runIf?: (character: DECompleteCharacterReference, item: DEStateCauseCausantObject) => PromiseOrNot<boolean>;
-    /**
-     * Whether this trigger would run after the character is dead and is a corpse
-     */
-    runAfterDeath?: boolean;
+    /** Please use DE.utils.narrationAndDialogue.storyFragmentEntailsStatment or
+     * DE.utils.narrationAndDialogue.storyFragmentContradictsStatment here for target-specific statements.
+     * Return false to skip this target after runIf succeeds. */
+    runIfPer?: (fragment: DEStoryFragment, character: DECompleteCharacterReference, item: DEStateCauseCausantObject, state: DETriggerState) => PromiseOrNot<boolean>;
 };
 
-declare type DECharacterQuestionWithoutAskPer = DECharacterQuestionBase & {
+declare type DECharacterQuestionWithoutAskPer<TAnswer = boolean> = DECharacterQuestionBase & {
+    /** Please use DE.utils.narrationAndDialogue.storyFragmentEntailsStatment or
+     * DE.utils.narrationAndDialogue.storyFragmentContradictsStatment here for target-specific statements.
+     * Return false to skip this target after runIf succeeds. */
+    runIfPer?: (fragment: DEStoryFragment, character: DECompleteCharacterReference, state: DETriggerState) => PromiseOrNot<boolean>;
     /**
      * The question to run
      */
-    question: DEStringTemplateCharOnly;
+    question: DETriggerQuestion<DEStringTemplateCharOnly, TAnswer>;
     askPer?: undefined;
     askPerFilter?: never;
 };
@@ -2056,7 +2104,6 @@ declare type DEQuestionChain<TAskPer extends DEAskPerTypeCharacters | "object_ca
 
 declare type DECharacterYesNoQuestion =
     | (DECharacterQuestionWithAskPerForCharacters & {
-        question: DEStringTemplateCharAndOther;
         /**
          * A cooldown for the question to be asked again, if the answer is yes
          * 
@@ -2072,7 +2119,6 @@ declare type DECharacterYesNoQuestion =
             chain: DEQuestionChain<DEAskPerTypeCharacters>,
         ) => Promise<void> | void;
     }) | (DECharacterQuestionWithAskPerForObjects & {
-        question: DEStringTemplateCharAndItem;
         /**
          * A cooldown for the question to be asked again, if the answer is yes
          * TODO implement this cooldown
@@ -2086,7 +2132,6 @@ declare type DECharacterYesNoQuestion =
         ) => Promise<void> | void;
     }) | (
         DECharacterQuestionWithAskPerForCausants & {
-            question: DEStringTemplateCharAndOther;
             /**
              * A cooldown for the question to be asked again, if the answer is yes
              * TODO implement cooldown system
@@ -2111,8 +2156,7 @@ declare type DEYesNoQuestionCallback = (
 ) => Promise<void> | void;
 
 declare type DECharacterNumericQuestion =
-    | (DECharacterQuestionWithAskPerForCharacters & {
-        question: DEStringTemplateCharAndOther;
+    | (DECharacterQuestionWithAskPerForCharacters<number> & {
         type: "numeric"; onNumber: (
             answer: number,
             character: DECompleteCharacterReference,
@@ -2121,8 +2165,7 @@ declare type DECharacterNumericQuestion =
             otherRelationship: string | null,
             chain: DEQuestionChain<DEAskPerTypeCharacters>,
         ) => Promise<void> | void;
-    }) | (DECharacterQuestionWithAskPerForObjects & {
-        question: DEStringTemplateCharAndItem;
+    }) | (DECharacterQuestionWithAskPerForObjects<number> & {
         type: "numeric"; onNumber: (
             answer: number,
             character: DECompleteCharacterReference,
@@ -2130,8 +2173,7 @@ declare type DECharacterNumericQuestion =
             chain: DEQuestionChain<"object_causants_of_state">,
         ) => Promise<void> | void;
     }) | (
-        DECharacterQuestionWithAskPerForCausants & {
-            question: DEStringTemplateCharAndOther;
+        DECharacterQuestionWithAskPerForCausants<number> & {
             type: "numeric"; onNumber: (
                 answer: number,
                 character: DECompleteCharacterReference,
@@ -2142,7 +2184,7 @@ declare type DECharacterNumericQuestion =
             ) => Promise<void> | void;
         }
     )
-    | (DECharacterQuestionWithoutAskPer & { type: "numeric"; onNumber: DENumericQuestionCallback; });
+    | (DECharacterQuestionWithoutAskPer<number> & { type: "numeric"; onNumber: DENumericQuestionCallback; });
 
 declare type DENumericQuestionCallback = (
     answer: number,
@@ -2151,8 +2193,7 @@ declare type DENumericQuestionCallback = (
 ) => Promise<void> | void;
 
 declare type DECharacterTextQuestion =
-    | (DECharacterQuestionWithAskPerForCharacters & {
-        question: DEStringTemplateCharAndOther;
+    | (DECharacterQuestionWithAskPerForCharacters<string> & {
         type: "text"; grammar?: string; onText: (
             answer: string,
             character: DECompleteCharacterReference,
@@ -2161,8 +2202,7 @@ declare type DECharacterTextQuestion =
             otherRelationship: string | null,
             chain: DEQuestionChain<DEAskPerTypeCharacters>,
         ) => Promise<void> | void;
-    }) | (DECharacterQuestionWithAskPerForObjects & {
-        question: DEStringTemplateCharAndItem;
+    }) | (DECharacterQuestionWithAskPerForObjects<string> & {
         type: "text"; grammar?: string; onText: (
             answer: string,
             character: DECompleteCharacterReference,
@@ -2170,8 +2210,7 @@ declare type DECharacterTextQuestion =
             chain: DEQuestionChain<"object_causants_of_state">,
         ) => Promise<void> | void;
     }) | (
-        DECharacterQuestionWithAskPerForCausants & {
-            question: DEStringTemplateCharAndOther;
+        DECharacterQuestionWithAskPerForCausants<string> & {
             type: "text"; grammar?: string; onText: (
                 answer: string,
                 character: DECompleteCharacterReference,
@@ -2182,7 +2221,7 @@ declare type DECharacterTextQuestion =
             ) => Promise<void> | void;
         }
     )
-    | (DECharacterQuestionWithoutAskPer & { type: "text"; grammar?: string; onText: DETextQuestionCallback; });
+    | (DECharacterQuestionWithoutAskPer<string> & { type: "text"; grammar?: string; onText: DETextQuestionCallback; });
 
 declare type DETextQuestionCallback = (
     answer: string,
@@ -3483,16 +3522,19 @@ declare interface DEStatefulLocation extends DELocation {
 declare interface DEConversationMessageNarration {
     type: "narration";
     fragments: Array<DEConversationMessageNarrationFragment>;
+    displayFragments: Array<DEConversationMessageNarrationFragment>;
 }
 
 declare interface DEConversationMessageThought {
     type: "thought";
     fragments: Array<DEConversationMessageNarrationFragment>;
+    displayFragments: Array<DEConversationMessageNarrationFragment>;
 }
 
 declare interface DEConversationMessageDialogue {
     type: "dialogue";
     fragments: Array<DEConversationMessageDialogueFragment>;
+    displayFragments: Array<DEConversationMessageDialogueFragment>;
 }
 
 declare type DEConversationMessageDialogueFragment = DEConversationMessageDialogueFragmentText | DEConversationMessageDialogueFragmentSound;
@@ -3982,6 +4024,10 @@ declare interface DEScene {
      */
     narration: DEStringTemplateCharOnly;
     /**
+     * An objective narration (if the standard narration is lyrical or poetic) that describes things more objectively
+     */
+    objectiveNarration?: DEStringTemplateCharOnly | null;
+    /**
      * Characters that will be engaged with the user at the start of the scene
      * these characters will be in a conversation with the user right away
      * make sure that the characters are spawned in the location with the user
@@ -4126,9 +4172,51 @@ declare interface DENarrationStyle {
      */
     maxParagraphs: number;
     /**
+     * A mumber from 0 to 1 that represents the likelihood of a dialogue to be "sound only" no text, just sounds
+     * 
+     * default 0.0
+     */
+    dialogueSoundOnlyBias?: number;
+    /**
+     * A number from 0 to 1 that represents the likelihood of a dialogue to contain narrative beats
+     * 0 means no narrative beats ever appear, 1 means narrative beats always appear, and 0.5 means narrative beats appear half the time
+     * 
+     * default 0.5
+     */
+    dialogueNarrativeBeatsBias?: number;
+    /**
      * Optional narrative effects to apply to the narration
      */
     narrativeEffects?: string[];
+
+    /**
+     * A second pass that controls how poetic, figurative, and ornate the displayed
+     * narration and third-person dialogue beats are. Spoken lines and internal
+     * thoughts retain their original wording. Each rewrite requires an inference call.
+     *
+     * - `auto` applies none or whatever lyricism is set in the world settings
+     * - `none` skips the second pass.
+     *   Example — “She looked beautiful.”
+     * - `low` applies the medium style to each standalone narration paragraph with
+     *   a 50% chance. Dialogue beats keep their original wording.
+     * - `medium` rewrites every standalone narration paragraph. Each dialogue beat
+     *   has a 50% chance of being rewritten. It uses rhythmic prose, vivid imagery, and restrained
+     *   figurative language or hyperbole.
+     *   Example — “She was a flower opening at dusk, and all the room seemed to lean toward her light.”
+     * - `high` rewrites every narration paragraph and dialogue beat using extravagant,
+     *   florid prose, layered figures of speech, bold hyperbole, and sublime or mythic imagery.
+     *   Example — “She was like the flower of the Great Colossus, a splendor before which
+     *   the stars seemed pale and no mortal tongue could find a name.”
+     *
+     * @default "none"
+     */
+    lyricism?: "none" | "auto" | "low" | "medium" | "high";
+
+    /**
+     * Similar to narrative effects but these are applied at the lyrical step, for them to have an effect it needs to be set
+     * to a value other than "none" in the lyricism property, otherwise they will have no effect
+     */
+    lyricalEffects?: string[];
 }
 
 /** What an observer can discern about an item, including access to its children. */
@@ -5690,7 +5778,85 @@ declare interface DEUtils {
     };
 
     narrationAndDialogue: {
+        /**
+         * Uses the embedder to check if a story fragment matches a provided theme, returning the list of themes given and their confidence level
+         * 
+         * A theme is generic, because embedding models do not catch details
+         * 
+         * This function is much cheaper than using the NLI, but it is less precise.
+         * 
+         * For example good themes can be
+         * 
+         * "someone feeling sad"
+         * "a kiss taking place"
+         * "a character being angry"
+         * 
+         * etc... but bad themes can be
+         * 
+         * "<character-1:Arya> is sad"
+         * "<character-1:Thalon> kisses <character-2:Mira>"
+         * "<character-1:Luna> is angry at <character-2:Kiro>"
+         * 
+         * For precise matching use the NLI, such as storyFragmentEntailsStatement or storyFragmentContradictsStatement
+         * 
+         * @param fragment 
+         * @param themes 
+         * @param options 
+         */
+        storyFragmentMatchesTheme(fragment: DEStoryFragment, themes: string[], options: DEStoryFragmentMatchOptions): Promise<DEStoryFragmentMatchResult<"theme">>;
+
+        /**
+         * Uses the NLI Classifier to check if a story fragment entails a provided statement, returning the list of statements given and their confidence level
+         * 
+         * A statement is precise, because NLI models catch details
+         * 
+         * For example good statements can be
+         * 
+         * "<character-1:Arya> is sad"
+         * "<character-1:Thalon> kisses <character-2:Mira>"
+         * "<character-1:Luna> is angry at <character-2:Kiro>"
+         * 
+         * Each evaluated statement receives its maximum confidence across the fragment claims.
+         * 
+         * @param fragment 
+         * @param statements 
+         * @param options 
+         */
+        storyFragmentEntailsStatement(fragment: DEStoryFragment, statements: string[], options: DEStoryFragmentMatchOptions): Promise<DEStoryFragmentMatchResult<"statement">>;
+
+        /**
+         * Uses the NLI Classifier to check if a story fragment contradicts a provided statement, returning the list of statements given and their confidence level
+         *
+         * A statement is precise, because NLI models catch details
+         * For example good statements can be
+         *
+         * "The earth is round"
+         * "<character-1:Arya> is happy"
+         * "There is only one sun in the sky"
+         * "Magic is not real"
+         *
+         * Each evaluated statement receives its maximum confidence across the fragment claims.
+         *
+         * @param fragment
+         * @param statements
+         * @param options
+         */
+        storyFragmentContradictsStatement(fragment: DEStoryFragment, statements: string[], options: DEStoryFragmentMatchOptions): Promise<DEStoryFragmentMatchResult<"statement">>;
+
+        /**
+         * Check whether two narration fragments are equivalent, meaning they convey the same information
+         * ignoring the ids of the things referenced eg.
+         * 
+         * "<character-1:The Stranger> is random person in the corner"
+         * "<character-2:The Stranger> is random person in the corner"
+         * 
+         * are equivalent because they convey the same information, even though the ids are different
+         * 
+         * @param left 
+         * @param right 
+         */
         isEquivalentNarration(left: DEConversationMessageNarrationFragment[], right: DEConversationMessageNarrationFragment[]): boolean;
+
         /**
          * Parses a raw narration message into structured narration fragments,
          * resolving embedded entity identifiers (<identifier:name> markers) in the
@@ -5702,6 +5868,7 @@ declare interface DEUtils {
             message: string,
             emitterAndPerspectiveCharacter: DECompleteCharacterReference | string | null,
         ): Promise<Array<DEConversationMessageNarrationFragment>>;
+
         /**
          * Parses a raw dialogue line (the character name must NOT be included) into
          * structured dialogue fragments. Spoken words are the default; asterisks toggle
@@ -5714,6 +5881,7 @@ declare interface DEUtils {
             message: string,
             emitterAndPerspectiveCharacter: DECompleteCharacterReference | string | null,
         ): Promise<Array<DEConversationMessageDialogueFragment>>;
+
         /**
          * Reprocesses already-parsed narration fragments so that character names are
          * expressed in the perspective of the perspective character, replacing names the
@@ -5729,6 +5897,7 @@ declare interface DEUtils {
             perspectiveCharacter: DECompleteCharacterReference | string | null,
             previouslyHeardIdentifiers?: Array<DEConversationMessageFragmentIdentifier> | null,
         ): Promise<Array<DEConversationMessageNarrationFragment>>;
+        
         /**
          * Reprocesses already-parsed dialogue fragments so that character names are
          * expressed in the perspective of the perspective character. Embedded narration

@@ -99,7 +99,6 @@ const createWindow = () => {
 }
 
 const ALLOWED_LIBRARY_PATHS = [
-    "gbnf",
     "de-aria",
 ];
 

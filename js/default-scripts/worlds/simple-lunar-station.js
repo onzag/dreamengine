@@ -782,7 +782,7 @@ engine.exports = {
     onWorldInitialized(DE) {
         DE.utils.characters.newTriggerInAllCharacters({
             type: "yes_no",
-            question: (info) => `has ${info.char.name} returned to a pressurized environment successfully?`,
+            question: () => ({ question: (info) => `has ${info.char.name} returned to a pressurized environment successfully?` }),
             runIf: (char) => {
                 return DE.utils.states.charHasState(char, "Asphyxiating in the Vaccuum")
             },
@@ -796,7 +796,7 @@ engine.exports = {
 
         DE.utils.characters.newTriggerInAllCharacters({
             type: "yes_no",
-            question: (info) => `has ${info.char.name} put on a space suit?`,
+            question: () => ({ question: (info) => `has ${info.char.name} put on a space suit?` }),
             runIf: (char) => {
                 return DE.utils.states.charHasState(char, "Asphyxiating in the Vaccuum") || DE.utils.states.charHasState(char, "Freezing in the Vaccuum");
             },
@@ -810,7 +810,7 @@ engine.exports = {
 
         DE.utils.characters.newTriggerInAllCharacters({
             type: "yes_no",
-            question: (info) => `has ${info.char.name} taken a hot shower or used a heater?`,
+            question: () => ({ question: (info) => `has ${info.char.name} taken a hot shower or used a heater?` }),
             runIf: (char) => {
                 return DE.utils.states.charIsRelievingState(char, "Freezing in the Vaccuum");
             },
@@ -823,7 +823,7 @@ engine.exports = {
 
         DE.utils.characters.newTriggerInAllCharacters({
             type: "yes_no",
-            question: (info) => `has ${info.char.name} put on a blanket, warm clothes or similar?`,
+            question: () => ({ question: (info) => `has ${info.char.name} put on a blanket, warm clothes or similar?` }),
             runIf: (char) => {
                 return DE.utils.states.charIsRelievingState(char, "Freezing in the Vaccuum");
             },

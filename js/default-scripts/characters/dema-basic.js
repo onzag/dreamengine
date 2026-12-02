@@ -123,6 +123,9 @@ engine.exports = {
                 sounds: {},
             }),
             script: engine.script,
+            deductiveness: 0.8,
+            inquisitiveness: 0.9,
+            speculativeness: 0.9,
             // big number for testing purposes
             thinkBeforeAct: 1,
             attention: 1,
@@ -496,7 +499,7 @@ engine.exports = {
 
         DE.utils.characters.newTrigger(Dema, {
             type: "text",
-            question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} done any of the following in their interactions with ${DE.utils.templates.formatCharacterName(info.char, info.char)}? ${listOfInteractionTriggers.map((p) => JSON.stringify(p)).join(", ")}, Answer exactly with one of the options or "none" if none applies.`,
+            question: () => ({ question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} done any of the following in their interactions with ${DE.utils.templates.formatCharacterName(info.char, info.char)}? ${listOfInteractionTriggers.map((p) => JSON.stringify(p)).join(", ")}, Answer exactly with one of the options or "none" if none applies.` }),
             askPer: "conversing_character",
             askPerFilter: "potential_actors",
             grammar: DE.utils.grammar.createGrammarFromList(listOfInteractionTriggersWithNone),

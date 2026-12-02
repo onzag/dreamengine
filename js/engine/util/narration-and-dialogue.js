@@ -1,6 +1,51 @@
 import { findBestIdentifier } from "./identifiers.js";
 
 /**
+ * @param {DEObject} DE
+ * @param {DEStoryFragment} fragment
+ * @param {{for: "embedder" | "nli", analyzeDialogue: boolean}} options
+ * @returns {[string[], Record<string, string>]}
+ */
+export function convertFragmentToAnalyzableClaims(DE, fragment, options) {
+    /**
+     * @type {Record<string, string>}
+     */
+    const nameMap = {};
+    // TODO: Extract analyzable claims for the selected processor and dialogue mode.
+    return [[], nameMap];
+}
+
+/**
+ * @param {DEObject} DE
+ * @param {string} text
+ * @param {Record<string, string>} nameMap
+ * @returns {Promise<string>}
+ */
+export async function establishAndSimplifyStatment(DE, text, nameMap) {
+    const parsed = await parseNarration(DE, text, null);
+
+    let result = "";
+    for (const narration of parsed) {
+        if (typeof narration === "string") {
+            result += narration;
+            continue;
+        }
+
+        const lowerText = narration.text.toLowerCase().trim();
+        const isSelfReferential = lowerText === "himself" || lowerText === "herself" || lowerText === "themselves" || lowerText === "itself";
+        const isPossessive = lowerText.endsWith("'s") || lowerText.endsWith("’s") || lowerText === "his" || lowerText === "her" || lowerText === "their" || lowerText === "its" || lowerText === "hers" || lowerText === "theirs" || lowerText === "its";
+        
+        if (narration.foundAs === "single-character") {
+            const identifier = narration.identifiers[0];
+            const name = nameMap[identifier] || narration.text;
+            
+        }
+    }
+
+    return result;
+}
+
+/**
  * Phrases that, when appearing immediately before a name marker, indicate that
  * the content is explicitly stating a name (e.g. "he was named Dema").
  * In those cases the name must be preserved as-is instead of being replaced

@@ -7,15 +7,32 @@
  * @property {(id: string, query: string, params?: any[]) => Promise<any[]>} runQuery
  */
 
+/** @typedef {import('../inference/base.js').BaseInferenceAdapter} BaseInferenceAdapter */
+
 export class BaseDataManager {
     /**
-     * @param {BaseDatabaseController} databaseController 
+     * @param {BaseDatabaseController} databaseController
+     * @param {() => BaseInferenceAdapter | null} getInferenceAdapter
      */
-    constructor(databaseController) {
+    constructor(databaseController, getInferenceAdapter) {
         /** @type {BaseDatabaseController} */
         this.databaseController = databaseController;
         /** @type {string | null} */
         this.currentDatabaseId = null;
+        /** @type {() => BaseInferenceAdapter | null} */
+        this.getInferenceAdapter = getInferenceAdapter;
+    }
+
+    /**
+     * Return general conversational embeddings in input order.
+     * @param {string[]} texts
+     * @returns {Promise<number[][]>}
+     */
+    async getEmbedding(texts) {
+        if (texts.length === 0) return [];
+        const adapter = this.getInferenceAdapter();
+        if (!adapter) throw new Error("No inference adapter is currently configured.");
+        return adapter.getEmbeddingFor(texts);
     }
 
     async newDatabase() {

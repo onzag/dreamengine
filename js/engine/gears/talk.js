@@ -3,7 +3,7 @@ import { DEngine } from "../index.js";
 import { getExternalDescriptionOfCharacter, getInternalDescriptionOfCharacter } from "../util/character-info.js";
 import { emotions } from "../util/emotions.js";
 import { createGrammarFromList, generateGrammarForVoice, parseListFromGrammarResponse } from "../util/grammar.js";
-import { convertMessagesToSimpleList, getHistoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
+import { convertMessagesToSimpleList, getStoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
 import { getPerspective } from "../util/perspective.js";
 import { minimizeSoundDescription, minimizeModeDescription } from "../util/voice.js";
 import { mergeVoicesFrom, reweightVoiceForEmotion, selectForcedVoiceEffects } from "../util/voice.js";
@@ -376,6 +376,7 @@ export async function talk(engine, character, options) {
                     narrativeEffects.push(`Keep in mind that ${participantName} is currently fully naked${isAStrangerMessage}, and ${ourCharacterName} MUST react and point that fact.`);
                 } else if (isHumanoid && isBottomNaked) {
                     // TODO? this needs to be generalized, to some nakedness reactivity or something, this is not good
+                    // potentially have a firstImpressionReactions or something in the character object
                     narrativeEffects.push(`Keep in mind ${participantName} is currently not wearing any pants or underwear${isAStrangerMessage}, and ${ourCharacterName} MUST react and point that fact.`);
                 }
             }
@@ -424,14 +425,14 @@ export async function talk(engine, character, options) {
      */
     const generatedResults = [];
     if (nextToGenerateResolved.length > 0) {
-        const history = await getHistoryFragment(engine, character, {
+        const history = await getStoryFragment(engine, character, {
             includeRejectedMessages: false,
             msgLimit: "ALL",
             useExponentialShrinkingSelectiveContextWindowStrategy: true,
             perspective: "character",
         });
         const session = engine.inferenceAdapter.inferNextStoryFragmentFor(engine.deObject, character, {
-            messages: convertMessagesToSimpleList(history.messages),
+            messages: convertMessagesToSimpleList("objective", history.messages),
             perspective: characterPerspective,
             narrativeEffects,
             mute: muteConsideration,
@@ -507,6 +508,8 @@ export async function talk(engine, character, options) {
                         availableModes: baseVoice?.modes.map(mode => mode.label) || [],
                         availableSounds: baseVoice?.sounds.map(sound => sound.label) || [],
                         ...selectForcedVoiceEffects(reweightedVoice),
+                        thirdPersonBeatChance: baseVoice?.narrationStyle?.dialogueNarrativeBeatsBias ?? engine.deObject.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5,
+                        soundsOnlyChance: baseVoice?.narrationStyle?.dialogueSoundOnlyBias ?? engine.deObject.narrationStyle?.dialogueSoundOnlyBias ?? 0.5,
                     });
                 } else {
                     await generateFragment({ type, followingAction });
@@ -520,10 +523,22 @@ export async function talk(engine, character, options) {
         }
     }
 
+    let lyricism = baseVoice?.narrationStyle?.lyricism ?? engine.deObject.narrationStyle?.lyricism ?? "none";
+    if (lyricism === "auto") {
+        lyricism = engine.deObject.narrationStyle?.lyricism || "none";
+    }
+
+    const fixedUpResults = await engine.inferenceAdapter.applyLyricism(engine.deObject, generatedResults, {
+        lyricism: lyricism === "auto" ? "none" : lyricism,
+        lyricalEffects: [...(baseVoice?.narrationStyle?.lyricalEffects || []), ...(engine.deObject.narrationStyle?.lyricalEffects || [])],
+        avoidWords: [],
+        useWords: [],
+    });
+
     await engine.deObject.utils.conversations.addMessageIntoCharactersConversation(character.id, {
         canOnlyBeSeenByCharacters: null,
         characterId: character.id,
-        content: generatedResults,
+        content: fixedUpResults,
         emotion: charState.primaryEmotion || "neutral",
         emotionalRange: charState.emotionalRange || [],
         isCharacter: true,

@@ -18,6 +18,14 @@ export function mergeVoicesFrom(a, b) {
         muteOfHigherDominance = b.mute;
     }
 
+    let maxLyricism = a.narrationStyle?.lyricism || "none";
+    if (b.narrationStyle?.lyricism) {
+        const lyricismLevels = ["none", "auto", "low", "medium", "high"];
+        if (lyricismLevels.indexOf(b.narrationStyle.lyricism) > lyricismLevels.indexOf(maxLyricism)) {
+            maxLyricism = b.narrationStyle.lyricism;
+        }
+    }
+
     /**
      * @type {DEVoiceDescription}
      */
@@ -37,6 +45,9 @@ export function mergeVoicesFrom(a, b) {
             narrativeBias: Math.max(a.narrationStyle?.narrativeBias || 0, b.narrationStyle?.narrativeBias || 0),
             minParagraphs: Math.max(a.narrationStyle?.minParagraphs || 0, b.narrationStyle?.minParagraphs || 0),
             narrativeEffects: [...new Set([...(a.narrationStyle?.narrativeEffects || []), ...(b.narrationStyle?.narrativeEffects || [])])],
+            dialogueNarrativeBeatsBias: ((a.narrationStyle?.dialogueNarrativeBeatsBias || (0.5)) + (b.narrationStyle?.dialogueNarrativeBeatsBias || (0.5))) / 2,
+            dialogueSoundOnlyBias: ((a.narrationStyle?.dialogueSoundOnlyBias || 0) + (b.narrationStyle?.dialogueSoundOnlyBias || 0)) / 2,
+            lyricism: maxLyricism,
         } : narrationStyleOfHigherDominance,
         modes: a.modes,
         sounds: a.sounds,

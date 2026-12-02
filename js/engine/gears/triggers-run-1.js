@@ -8,7 +8,7 @@
 /** @typedef {{type: "character", id: string, name: string} | DEStateCauseCausantObject | null} QuestionTarget */
 import { getFamilyBondRelation, getRelationship } from "../util/character-info.js";
 import { isYes, numberGrammar, yesNoGrammar } from "../util/grammar.js";
-import { getHistoryFragment } from "../util/messages.js";
+import { getStoryFragment } from "../util/messages.js";
 
 /**
  * @param {DEngine} engine
@@ -79,7 +79,7 @@ function determinePotentialCharacterCausants(
  * @param {DECompleteCharacterReference} character
  * @param {DECharacterYesNoQuestion | DECharacterTextQuestion | DECharacterNumericQuestion | DEChainedQuestion<DECharacterYesNoQuestion | DECharacterTextQuestion | DECharacterNumericQuestion>} question
  * @param {{
- *    lastCycleMessagesInfo?: Awaited<ReturnType<typeof getHistoryFragment>>,
+ *    lastCycleMessagesInfo?: DEStoryFragment,
  *    questioningAgent: ReturnType<NonNullable<DEngine["inferenceAdapter"]>["runQuestioningCustomAgentOn"]>,
  *    initializeAgent: () => Promise<void>,
  *    othersOverride?: [QuestionTarget],
@@ -101,7 +101,7 @@ export async function runQuestion(engine, character, question, options) {
 
     // first we need to update the bonds towards the character, for that we need to get a whole extended cycle
     // gather all the other characters that talked inbetween, and update bonds for each
-    const lastCycleMessagesInfo = options.lastCycleMessagesInfo || await getHistoryFragment(engine, character, {
+    const lastCycleMessagesInfo = options.lastCycleMessagesInfo || await getStoryFragment(engine, character, {
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
         includeRejectedMessages: false,
         perspective: "character",
@@ -126,24 +126,12 @@ export async function runQuestion(engine, character, question, options) {
                 return; // skip this question if there are no conversing characters
             }
             others = conversingCharactersRelevant.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
-
-            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
-                others = others.filter(other => {
-                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
-                });
-            }
         } else if (question.askPer === "conversing_character") {
             const conversingCharactersRelevant = lastCycleMessagesInfo.conversingCharacters.filter(c => c !== character.id);
             if (conversingCharactersRelevant.length === 0) {
                 return; // skip this question if there are no conversing characters
             }
             others = conversingCharactersRelevant.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
-
-            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
-                others = others.filter(other => {
-                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
-                });
-            }
         } else if (question.askPer === "conversing_family_members") {
             const conversingCharactersRelevant = lastCycleMessagesInfo.conversingCharacters.filter(c => c !== character.id);
             if (conversingCharactersRelevant.length === 0) {
@@ -159,12 +147,6 @@ export async function runQuestion(engine, character, question, options) {
                 return; // skip this question if there are no family members
             }
             others = familyMembers.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
-
-            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
-                others = others.filter(other => {
-                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
-                });
-            }
         } else if (question.askPer === "potential_character_causants_of_state") {
             const stateInQuestion = question.askPerState;
             if (!stateInQuestion) {
@@ -185,12 +167,6 @@ export async function runQuestion(engine, character, question, options) {
                 .map(c => deObject.characters[c]).filter(c => !!c);
 
             others = determinePotentialCharacterCausants(engine, character, stateDef, allCharactersInAnalysis).map(c => ({ type: "character", id: c.id, name: c.name }));
-
-            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
-                others = others.filter(other => {
-                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
-                });
-            }
         } else if (question.askPer === "character_causants_of_state") {
             const stateForCharacter = deObject.stateFor[character.id];
 
@@ -211,12 +187,6 @@ export async function runQuestion(engine, character, question, options) {
                 id: causant.id,
                 name: deObject.characters[causant.id]?.name || causant.id,
             }] : []);
-
-            if ((question.askPerFilter ?? "potential_actors") === "potential_actors") {
-                others = others.filter(other => {
-                    return other && lastCycleMessagesInfo.potentialActors.includes(other.id);
-                });
-            }
         } else if (question.askPer === "object_causants_of_state") {
             const stateForCharacter = deObject.stateFor[character.id];
 
@@ -239,6 +209,13 @@ export async function runQuestion(engine, character, question, options) {
         }
     }
 
+    if ((question.askPerFilter ?? (question.askPer ? "potential_actors" : "unfiltered")) === "potential_actors") {
+        others = others.filter(other => other?.type !== "character" || lastCycleMessagesInfo.potentialActors.includes(other.id));
+    }
+    if (!others.length || (!question.runAfterDeath && deObject.stateFor[character.id]?.dead)) return;
+    const state = structuredClone(question.state ?? {});
+    if (question.runIf && !(await question.runIf(character, state))) return;
+
     const uniqueOthers = [...new Map(others.map(other => [other ? `${other.type}:${other.id}` : null, other])).values()];
     for (const other of uniqueOthers) {
         const otherCharacter = other?.type === "character" ? deObject.characters[other.id] : null;
@@ -248,7 +225,6 @@ export async function runQuestion(engine, character, question, options) {
             continue;
         }
         const otherFamilyRelationship = otherCharacter ? getFamilyBondRelation(character, otherCharacter) : null;
-        const relationship = otherCharacter ? await getRelationship(deObject, character, otherCharacter) : null;
 
         /** @param {DEChainedQuestion<DECharacterYesNoQuestion | DECharacterTextQuestion | DECharacterNumericQuestion>} trigger */
         const chain = (trigger) => runQuestion(engine, character, trigger, {
@@ -266,136 +242,91 @@ export async function runQuestion(engine, character, question, options) {
         const characterChain = /** @type {DEQuestionChain<DEAskPerTypeCharacters>} */ (chain);
         const selfChain = /** @type {DEQuestionChain} */ (chain);
         
-        let shouldRun = true;
-        if (shouldRun && !question.runAfterDeath && engine.deObject.stateFor[character.id]?.dead) {
-            shouldRun = false;
-            console.warn(`Question has runAfterDeath set to false and character ${character.name} is dead, skipping`);
-        }
-        if (question.runIf && shouldRun) {
-            shouldRun = false;
+        if (question.runIfPer) {
+            let shouldRun;
             if (otherObject) {
-                shouldRun = !!(await objectQuestion.runIf?.(character, otherObject));
+                shouldRun = await objectQuestion.runIfPer?.(lastCycleMessagesInfo, character, otherObject, state);
             } else if (otherCharacter) {
-                shouldRun = !!(await characterQuestion.runIf?.(character, otherCharacter, otherFamilyRelationship));
+                shouldRun = await characterQuestion.runIfPer?.(lastCycleMessagesInfo, character, otherCharacter, otherFamilyRelationship, state);
             } else {
-                shouldRun = !!(await selfQuestion.runIf?.(character));
+                shouldRun = await selfQuestion.runIfPer?.(lastCycleMessagesInfo, character, state);
             }
-            if (!shouldRun) {
-                console.warn(`Question has runIf condition that returned false for character ${character.name} and other ${other?.id ?? null}, skipping`);
-            }
+            if (!shouldRun) continue;
         }
 
-        if (!shouldRun) {
-            continue;
-        }
+        const relationship = otherCharacter ? await getRelationship(deObject, character, otherCharacter) : null;
+        const result = await question.question(state);
+        let output = result.answer;
+        if (output === undefined) {
+            const template = result.question;
+            let questionText;
+            if (typeof template === "string") {
+                questionText = template;
+            } else if (otherObject) {
+                questionText = await (/** @type {Exclude<DEStringTemplateCharAndItem, string>} */ (template))({ char: character, item: `<${otherObject.id}:${otherObject.name}>` });
+            } else if (otherCharacter) {
+                questionText = await (/** @type {Exclude<DEStringTemplateCharAndOther, string>} */ (template))({
+                    char: character,
+                    other: otherCharacter,
+                    otherFamilyRelation: otherFamilyRelationship,
+                    otherRelationship: relationship,
+                });
+            } else {
+                questionText = await (/** @type {Exclude<DEStringTemplateCharOnly, string>} */ (template))({ char: character });
+            }
 
-        await options.initializeAgent();
-
-        let questionText;
-        if (typeof question.question === "string") {
-            questionText = question.question;
-        } else if (otherObject) {
-            questionText = await (/** @type {Exclude<DEStringTemplateCharAndItem, string>} */ (objectQuestion.question))({ char: character, item: `<${otherObject.id}:${otherObject.name}>` });
-        } else if (otherCharacter) {
-            questionText = await (/** @type {Exclude<DEStringTemplateCharAndOther, string>} */ (characterQuestion.question))({
-                char: character,
-                other: otherCharacter,
-                otherFamilyRelation: otherFamilyRelationship,
-                otherRelationship: relationship,
+            await options.initializeAgent();
+            const yesNo = question.type === "yes_no";
+            const grammar = yesNo ? yesNoGrammarObject : numberGrammarObject;
+            const answer = await options.questioningAgent.next({
+                maxCharacters: 0,
+                maxSafetyCharacters: yesNo ? 10 : 250,
+                maxParagraphs: 1,
+                nextQuestion: questionText,
+                stopAfter: question.type === "text" ? [] : grammar.stopAfter,
+                stopAt: [],
+                grammar: question.type === "text" ? question.grammar || undefined : grammar.grammar,
+                ...(yesNo && {
+                    instructions: "Answer with 'yes' or 'no', think shortly and in one sentence only, do not overthink",
+                    newSession: true,
+                    reasoningEffort: "low",
+                }),
             });
+            if (answer.done) throw new Error("Questioning agent finished unexpectedly");
+            const text = answer.value.text.trim();
+            if (yesNo) output = isYes(text.toLowerCase());
+            else if (question.type === "numeric") {
+                output = parseFloat(text);
+                if (Number.isNaN(output)) continue;
+            } else output = text;
+        }
+
+        if (question.type === "yes_no" && typeof output === "boolean") {
+            if (otherObject) {
+                await (/** @type {Extract<ContextQuestion<"object_causants_of_state">, {type: "yes_no"}>} */ (objectQuestion)).onValue?.(output, character, otherObject.name, objectChain);
+            } else if (otherCharacter) {
+                await (/** @type {Extract<ContextQuestion<DEAskPerTypeCharacters>, {type: "yes_no"}>} */ (characterQuestion)).onValue?.(output, character, otherCharacter, otherFamilyRelationship, relationship, characterChain);
+            } else {
+                await (/** @type {Extract<ContextQuestion<undefined>, {type: "yes_no"}>} */ (selfQuestion)).onValue?.(output, character, selfChain);
+            }
+        } else if (question.type === "text" && typeof output === "string") {
+            if (otherObject) {
+                await (/** @type {Extract<ContextQuestion<"object_causants_of_state">, {type: "text"}>} */ (objectQuestion)).onText?.(output, character, otherObject.name, objectChain);
+            } else if (otherCharacter) {
+                await (/** @type {Extract<ContextQuestion<DEAskPerTypeCharacters>, {type: "text"}>} */ (characterQuestion)).onText?.(output, character, otherCharacter, otherFamilyRelationship, relationship, characterChain);
+            } else {
+                await (/** @type {Extract<ContextQuestion<undefined>, {type: "text"}>} */ (selfQuestion)).onText?.(output, character, selfChain);
+            }
+        } else if (question.type === "numeric" && typeof output === "number") {
+            if (otherObject) {
+                await (/** @type {Extract<ContextQuestion<"object_causants_of_state">, {type: "numeric"}>} */ (objectQuestion)).onNumber?.(output, character, otherObject.name, objectChain);
+            } else if (otherCharacter) {
+                await (/** @type {Extract<ContextQuestion<DEAskPerTypeCharacters>, {type: "numeric"}>} */ (characterQuestion)).onNumber?.(output, character, otherCharacter, otherFamilyRelationship, relationship, characterChain);
+            } else {
+                await (/** @type {Extract<ContextQuestion<undefined>, {type: "numeric"}>} */ (selfQuestion)).onNumber?.(output, character, selfChain);
+            }
         } else {
-            questionText = await (/** @type {Exclude<DEStringTemplateCharOnly, string>} */ (selfQuestion.question))({ char: character });
-        }
-
-        /** @type {boolean | number | string | undefined} */
-        let output;
-        if (question.type === "yes_no") {
-            const answer = await options.questioningAgent.next({
-                maxCharacters: 0,
-                maxSafetyCharacters: 10,
-                maxParagraphs: 1,
-                nextQuestion: questionText,
-                stopAfter: yesNoGrammarObject.stopAfter,
-                stopAt: [],
-                grammar: yesNoGrammarObject.grammar,
-                instructions: "Answer with 'yes' or 'no', think shortly and in one sentence only, do not overthink",
-                newSession: true,
-                reasoningEffort: "low",
-            });
-
-            if (answer.done) {
-                throw new Error("Questioning agent finished unexpectedly while asking yes/no question");
-            }
-
-            const answerText = answer.value.text.trim().toLowerCase();
-            const isYesAnswer = isYes(answerText);
-            output = isYesAnswer;
-
-            if (otherObject) {
-                await (/** @type {Extract<ContextQuestion<"object_causants_of_state">, {type: "yes_no"}>} */ (objectQuestion)).onValue?.(isYesAnswer, character, otherObject.name, objectChain);
-            } else if (otherCharacter) {
-                await (/** @type {Extract<ContextQuestion<DEAskPerTypeCharacters>, {type: "yes_no"}>} */ (characterQuestion)).onValue?.(isYesAnswer, character, otherCharacter, otherFamilyRelationship, relationship, characterChain);
-            } else {
-                await (/** @type {Extract<ContextQuestion<undefined>, {type: "yes_no"}>} */ (selfQuestion)).onValue?.(isYesAnswer, character, selfChain);
-            }
-        } else if (question.type === "text") {
-
-            const answer = await options.questioningAgent.next({
-                maxCharacters: 0,
-                maxSafetyCharacters: 250,
-                maxParagraphs: 1,
-                nextQuestion: questionText,
-                stopAfter: [],
-                stopAt: [],
-                grammar: question.grammar || undefined,
-            });
-
-            if (answer.done) {
-                throw new Error("Questioning agent finished unexpectedly while asking text question");
-            }
-
-            const answerText = answer.value.text.trim();
-            output = answerText;
-
-            if (otherObject) {
-                await (/** @type {Extract<ContextQuestion<"object_causants_of_state">, {type: "text"}>} */ (objectQuestion)).onText?.(answerText, character, otherObject.name, objectChain);
-            } else if (otherCharacter) {
-                await (/** @type {Extract<ContextQuestion<DEAskPerTypeCharacters>, {type: "text"}>} */ (characterQuestion)).onText?.(answerText, character, otherCharacter, otherFamilyRelationship, relationship, characterChain);
-            } else {
-                await (/** @type {Extract<ContextQuestion<undefined>, {type: "text"}>} */ (selfQuestion)).onText?.(answerText, character, selfChain);
-            }
-        } else if (question.type === "numeric") {
-            const answer = await options.questioningAgent.next({
-                maxCharacters: 0,
-                maxSafetyCharacters: 250,
-                maxParagraphs: 1,
-                nextQuestion: questionText,
-                stopAfter: numberGrammarObject.stopAfter,
-                stopAt: [],
-                grammar: numberGrammarObject.grammar,
-            });
-
-            if (answer.done) {
-                throw new Error("Questioning agent finished unexpectedly while asking numeric question");
-            }
-
-            const answerText = answer.value.text.trim();
-
-            const parsedNumber = parseFloat(answerText);
-
-            if (isNaN(parsedNumber)) {
-                console.warn(`Received answer that is not a valid number for numeric question: ${answerText}, skipping onValue callback`);
-                continue;
-            }
-            output = parsedNumber;
-
-            if (otherObject) {
-                await (/** @type {Extract<ContextQuestion<"object_causants_of_state">, {type: "numeric"}>} */ (objectQuestion)).onNumber?.(parsedNumber, character, otherObject.name, objectChain);
-            } else if (otherCharacter) {
-                await (/** @type {Extract<ContextQuestion<DEAskPerTypeCharacters>, {type: "numeric"}>} */ (characterQuestion)).onNumber?.(parsedNumber, character, otherCharacter, otherFamilyRelationship, relationship, characterChain);
-            } else {
-                await (/** @type {Extract<ContextQuestion<undefined>, {type: "numeric"}>} */ (selfQuestion)).onNumber?.(parsedNumber, character, selfChain);
-            }
+            throw new TypeError("Trigger answer does not match the question type.");
         }
         // Only a chain has one target and an answer to return to its caller.
         if (options.othersOverride !== undefined) {

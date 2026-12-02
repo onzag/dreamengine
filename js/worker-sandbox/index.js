@@ -129,7 +129,9 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
     const engine = new DEngine();
     engine.setDataManager(new SQLiteBridge(createDatabaseController((method, args) =>
         requestMainThreadCall("databaseCall", { method, args })
-    )));
+    ), () => {
+        return engine.inferenceAdapter;
+    }));
 
     /**
      * The resolver/listResolver here delegate to `currentResolver`/`currentListResolver`
@@ -239,8 +241,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true, warning };
         },
 
-        async initialize({ user, playMode, userMode }) {
-            await engine.initialize(user, playMode, userMode);
+        async initialize({ user, ...options }) {
+            await engine.initialize(user, options);
             return { ok: true };
         },
 

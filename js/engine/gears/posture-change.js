@@ -2,7 +2,7 @@ import { debug } from "../debug.js";
 import { DEngine } from "../index.js";
 import { getBasicPostures, getExtendedPosturesOf, getExternalDescriptionOfCharacterPostureOnlyChanged, whatCanTheyMakeOfAnotherCharacter } from "../util/character-info.js";
 import { createGrammarFromList, yesNoGrammar } from "../util/grammar.js";
-import { convertMessagesToSimpleList, getHistoryFragment } from "../util/messages.js";
+import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
 
 /**
  * @param {DEngine} engine
@@ -37,7 +37,7 @@ export default async function calculatePostureChange(engine, character) {
         null,
     );
 
-    const lastCycle = await getHistoryFragment(engine, character, {
+    const lastCycle = await getStoryFragment(engine, character, {
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
         perspective: "character",
     });
@@ -47,7 +47,7 @@ export default async function calculatePostureChange(engine, character) {
         {
             system: systemPrompt,
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList(lastCycle.messages),
+            messages: convertMessagesToSimpleList("objective", lastCycle.messages),
             contextInfoAfter: null,
         },
     );
@@ -191,6 +191,7 @@ export default async function calculatePostureChange(engine, character) {
                         {
                             type: "narration",
                             fragments: narrationParsed,
+                            displayFragments: narrationParsed,
                         },
                     ],
                     characterId: null,

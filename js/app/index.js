@@ -138,6 +138,8 @@ playBtn?.addEventListener('click', async () => {
         game.setAttribute('save-id', detail.saveId || '');
         game.setAttribute('party-characters', JSON.stringify(detail.partyCharacters || []));
         game.setAttribute('dream-stability', detail.dreamStability || 'stable');
+        game.setAttribute('lyricism', detail.lyricism || 'none');
+        if (detail.lyricalEffect) game.setAttribute('lyrical-effect', detail.lyricalEffect);
 
         game.addEventListener('exit', () => {
             document.body.removeChild(game);

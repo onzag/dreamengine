@@ -237,7 +237,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
             initializeSection.body.push(`askPer: "conversing_character",`);
             initializeSection.body.push(`yesCooldownMinutes: ${cooldownMinutes},`);
             initializeSection.body.push(condition);
-            initializeSection.body.push(`question: (info) => ${toTemplateLiteral(question, name)},`);
+            initializeSection.body.push(`question: () => ({ question: (info) => ${toTemplateLiteral(question, name)} }),`);
             initializeSection.body.push(`onValue: (answer, char, other) => {`);
 
             const descriptionResult = await guider.askOpen(
@@ -430,7 +430,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "like another character at any relationship level",
         "this can include anyone from strangers, enemies, aquitances, friends, close friends, to best friends towards each other; do not include sexual themes or romantic themes, focus on general liking and friendship",
         "it was done by another character",
-        `runIf: (char, other) => true,`,
+        `runIfPer: (fragment, char, other) => true,`,
         `DE.utils.shiftBond(char, other, 1, 0);`,
     );
 
@@ -443,7 +443,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "dislike slightly another character at any relationship level",
         "this can include anyone from strangers, enemies, aquitances, friends, close friends, to best friends towards each other; do not include sexual themes or romantic themes, focus on general dislike and mild annoyance",
         "it was done by another character",
-        `runIf: (char, other) => true,`,
+        `runIfPer: (fragment, char, other) => true,`,
         `DE.utils.shiftBond(char, other, -1, 0);`,
     );
 
@@ -458,7 +458,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "like another character when they are strangers",
         "they are strangers towards each other, do not include sexual themes or romantic themes, focus on general liking and friendship; include questions about shared hobbies, common topics of interest, mutual passions, or activities that create an instant connection",
         "it was done by a stranger",
-        `runIf: (char, other) => DE.utils.isStrangerTowards(char, other),`,
+        `runIfPer: (fragment, char, other) => DE.utils.isStrangerTowards(char, other),`,
         `DE.utils.shiftBond(char, other, 1, 0);`,
     );
 
@@ -472,7 +472,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "dislike another character when they are strangers",
         "they are strangers towards each other, do not include sexual themes or romantic themes, focus on general dislike and mild annoyance",
         "it was done by a stranger",
-        `runIf: (char, other) => DE.utils.isStrangerTowards(char, other),`,
+        `runIfPer: (fragment, char, other) => DE.utils.isStrangerTowards(char, other),`,
         `DE.utils.shiftBond(char, other, -1, -1);`,
     );
 
@@ -489,7 +489,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
             "feel love (romantic and sexual) at first sight towards another when they are strangers",
             "they are strangers towards each other but " + name + " can feel love at first sight",
             "it was love at first sight with a stranger",
-            `runIf: (char, other) => DE.utils.isStrangerTowards(char, other) && DE.utils.isAttractedTo(char, other),`,
+            `runIfPer: (fragment, char, other) => DE.utils.isStrangerTowards(char, other) && DE.utils.isAttractedTo(char, other),`,
             `DE.utils.shiftBond(char, other, 1, DE.utils.isAttractedToWithLevelAsNumber(char, other));`,
         );
     }
@@ -504,7 +504,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "feel hate at first sight towards another when they are strangers",
         "they are strangers towards each other",
         "it was hate at first sight with a stranger",
-        `runIf: (char, other) => DE.utils.isStrangerTowards(char, other),`,
+        `runIfPer: (fragment, char, other) => DE.utils.isStrangerTowards(char, other),`,
         `DE.utils.shiftBond(char, other, -3, -1);`,
     );
 
@@ -519,7 +519,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "like another character when they are acquaintances",
         "they are acquaintances but not close friends towards each other; include questions about shared hobbies, common topics of interest, mutual passions, or activities they enjoy together that show friendship potential",
         "it was done by an aquaintance showcasing friendship potential",
-        `runIf: (char, other) => (DE.utils.isNotStrangersTowards(char, other) || DE.utils.isAcquaintanceOrWorseTowards(char, other)) && !(DE.utils.hasSlightRomanticInterestOrBetterTowards(char, other)),`,
+        `runIfPer: (fragment, char, other) => (DE.utils.isNotStrangersTowards(char, other) || DE.utils.isAcquaintanceOrWorseTowards(char, other)) && !(DE.utils.hasSlightRomanticInterestOrBetterTowards(char, other)),`,
         `DE.utils.shiftBond(char, other, 1, 0);`,
     );
 
@@ -532,7 +532,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "dislike another character when they are acquaintances",
         "they are acquaintances but not close friends towards each other",
         "it was done by an aquaintance but it would only be acceptable if it was a close friend",
-        `runIf: (char, other) => (DE.utils.isNotStrangersTowards(char, other) || DE.utils.isAcquaintanceOrWorseTowards(char, other)) && !(DE.utils.hasSlightRomanticInterestOrBetterTowards(char, other)),`,
+        `runIfPer: (fragment, char, other) => (DE.utils.isNotStrangersTowards(char, other) || DE.utils.isAcquaintanceOrWorseTowards(char, other)) && !(DE.utils.hasSlightRomanticInterestOrBetterTowards(char, other)),`,
         `DE.utils.shiftBond(char, other, -1, -1);`,
     );
 
@@ -547,7 +547,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "feel a sudden intense hatred towards another and become sworn enemies instantly due to extreme acts",
         "this can include anyone at any relationship level; the act must be severe enough to warrant instant sworn enmity such as killing, abuse, torture, or destruction",
         "it was done by another character and it is an extreme unforgivable act that triggers instant sworn enmity",
-        `runIf: (char, other) => !DE.utils.hasBondShiftWithId(char, other, bondShiftId),`,
+        `runIfPer: (fragment, char, other) => !DE.utils.hasBondShiftWithId(char, other, bondShiftId),`,
         `DE.utils.shiftBondWithUndo(char, other, bondShiftAmount, 0, 0.8, bondShiftId, bondShiftUndoQuestion),`,
 
         undefined,
@@ -567,7 +567,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "feel sudden relief about the misunderstanding that was cleared",
         "this can include anyone at any relationship level",
         "it was done by another character that is clearing out a mild misunderstanding",
-        `runIf: (char, other) => true,`,
+        `runIfPer: (fragment, char, other) => true,`,
         `DE.utils.shiftBond(char, other, 2, 0);`,
     );
 
@@ -584,7 +584,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
         "like another character more when they are close friends and find it unacceptable otherwise",
         "they are close friends towards each other and the behaviour is only acceptable because of that friendship bond; include questions about shared niche hobbies, deep topics of mutual interest, activities or creative projects they pursue together, or personal gestures exclusive to close friends",
         "it was done by a close friend and they find it acceptable so they shouldn't get angry or hostile",
-        `runIf: (char, other) => true,`,
+        `runIfPer: (fragment, char, other) => true,`,
         `DE.utils.shiftBond(char, other, 1, 0);`,
 
         `!DE.utils.isFriendsOrBetterWith(char, other)`,

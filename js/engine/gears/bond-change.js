@@ -6,7 +6,7 @@ import { debug } from "../debug.js";
 import { DEngine } from "../index.js";
 import { getFamilyBondRelation, getRelationship } from "../util/character-info.js";
 import { yesNoGrammar } from "../util/grammar.js";
-import { convertMessagesToSimpleList, getHistoryFragment } from "../util/messages.js";
+import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
 
 /**
  * 
@@ -88,7 +88,7 @@ export default async function calculateBondsChange(engine, character) {
         return;
     }
 
-    const allUnprocessedMessages = (await getHistoryFragment(engine, character, {
+    const allUnprocessedMessages = (await getStoryFragment(engine, character, {
         includeRejectedMessages: false,
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
         perspective: "character",
@@ -104,7 +104,7 @@ export default async function calculateBondsChange(engine, character) {
                 "The character might have been referred as its id " + JSON.stringify(character.id) + " in the story to analyze, as the id part of an <id:name> identifier, if the id is the same, the character is the same, make sure to check for that as well.",
             ], null),
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList(allUnprocessedMessages.messages),
+            messages: convertMessagesToSimpleList("objective", allUnprocessedMessages.messages),
             contextInfoAfter: null,
         },
     );

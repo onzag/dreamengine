@@ -16,68 +16,34 @@ import { makeTimestamp } from '../util/messages.js';
 import { getWeatherSystemForLocationAndWeather } from '../util/world.js';
 import { getToolsForPerspective, nextStepTool } from './tools.js';
 
-const DUMMY_SENTENCES = [
-    "The wind carried whispers of forgotten names across the empty plaza.",
-    "She tilted her head, weighing the silence as if it were a coin.",
-    "Rain tapped against the window in a rhythm only the lonely understood.",
-    "He laughed, and for a moment the room felt warmer than it had any right to be.",
-    "The map was wrong, but the road kept going anyway.",
-    "Somewhere beyond the trees, a bell rang once and then thought better of it.",
-    "Her boots left no prints on the snow, which troubled neither of them.",
-    "The cat watched the experiment with the patient skepticism of a senior researcher.",
-    "He counted the stars twice, just to be sure none had wandered off.",
-    "A door opened where no door had been, and politely waited.",
-    "The tea had gone cold, but the conversation had not.",
-    "She drew a circle in the dust and dared the world to step inside.",
-    "Lightning split the sky like a careless signature.",
-    "He swore the painting had blinked, but only when no one was looking.",
-    "The clock struck thirteen and apologized immediately.",
-    "Her smile was the kind that made compasses second-guess themselves.",
-    "Smoke curled from the chimney in slow, deliberate questions.",
-    "The library smelled of paper, dust, and decisions yet to be made.",
-    "He offered a handshake; she offered a riddle. They settled on tea.",
-    "The river forgot its name once a year, and tonight was the night.",
-    "Stars blinked in Morse code, but no one had bothered to learn the alphabet.",
-    "The shadow on the wall did not match the figure standing in the room.",
-];
-
-const DUMMY_SENTENCES_BONDS = [
-    "They feel deeply loved and cherished by OTHER CHARACTER.",
-    "There is a quiet warmth in their chest whenever OTHER CHARACTER is near.",
-    "They would do almost anything to keep OTHER CHARACTER safe.",
-    "OTHER CHARACTER has a way of making them feel seen without saying a word.",
-    "They trust OTHER CHARACTER more than they trust themselves.",
-    "A single glance from OTHER CHARACTER is enough to settle their nerves.",
-    "They find themselves thinking about OTHER CHARACTER at the strangest moments.",
-    "OTHER CHARACTER is the first person they want to tell when something goes wrong.",
-    "They feel a fierce, protective loyalty toward OTHER CHARACTER.",
-    "Spending time with OTHER CHARACTER feels like coming home.",
-    "They admire OTHER CHARACTER in ways they have never quite found the words for.",
-    "OTHER CHARACTER makes them want to be a better version of themselves.",
-    "There is a thread of understanding between them and OTHER CHARACTER that needs no explanation.",
-    "They would stand in front of danger without hesitation if OTHER CHARACTER were behind them.",
-    "OTHER CHARACTER is the kind of presence that makes silence feel comfortable.",
-    "They carry a deep, quiet gratitude for everything OTHER CHARACTER has done for them.",
-    "When OTHER CHARACTER laughs, something in them relaxes.",
-    "They have never felt less alone than when they are with OTHER CHARACTER.",
-    "OTHER CHARACTER knows things about them that no one else does.",
-    "They would grieve for a long time if OTHER CHARACTER were gone.",
-]
+const basicLyricismWords = new Set((
+    "about after again also because been before being both could does down each from have having here into " +
+    "just like more most much must only other over should some such than that their them then there these " +
+    "they this those through under until upon very were what when where which while will with would your"
+).split(" "));
 
 /**
- * Optional dependency: `gbnf` is declared as an optionalDependency in
- * package.json, so it may or may not be installed at runtime. We attempt a
- * dynamic ESM import using a relative path that resolves identically under
- * both electron (file://) and the web server (which mounts node_modules/gbnf
- * at /node_modules/gbnf). The promise always resolves â€” to the module
- * namespace if available, or to `null` if not â€” so callers can simply
- * `await` it before using grammar features.
- *
- * @type {Promise<any | null>}
+ * Restore the original identifier objects, including grouped IDs and their display metadata.
+ * @param {string} text
+ * @param {Map<string, DEConversationMessageFragmentIdentifier[]>} identifiers
+ * @returns {DEConversationMessageNarrationFragment[] | null}
  */
-export const gbnfModulePromise = import('../../../node_modules/gbnf/dist/index.js')
-    .then((mod) => mod)
-    .catch(() => null);
+function restoreLyricalIdentifiers(text, identifiers) {
+    /** @type {DEConversationMessageNarrationFragment[]} */
+    const fragments = [];
+    let offset = 0;
+    for (const match of text.matchAll(/<[^<>:\s]+:[^<>]+>/gu)) {
+        const [marker] = match;
+        const identifier = identifiers.get(marker)?.shift();
+        if (!identifier) return null;
+        if (match.index > offset) fragments.push(text.slice(offset, match.index));
+        fragments.push(identifier);
+        offset = match.index + marker.length;
+    }
+    if ([...identifiers.values()].some(matches => matches.length > 0)) return null;
+    if (offset < text.length) fragments.push(text.slice(offset));
+    return fragments;
+}
 
 /**
  * @param {string[]} forcedSounds
@@ -109,23 +75,33 @@ function formatVoiceTags(tags) {
  * @param {DECompleteCharacterReference} character
  * @param {import('./base.js').StoryFragmentStep & {primaryEmotion: string, emotionalRange: string[]}} options
  * @param {boolean} includeThirdPersonBeat
+ * @param {boolean} soundOnly - Whether the dialogue should be sound-only
  * @returns {string}
  */
-function buildNextMessageInstructions(DE, character, options, includeThirdPersonBeat) {
+function buildNextMessageInstructions(DE, character, options, includeThirdPersonBeat, soundOnly) {
     const instructions = [];
 
     const formattedCharacterName = DE.utils.templates.formatCharacterName(character);
 
     if (options.type === "narration") {
-        instructions.push(`Write the next passage as one paragraph of third-person narration wrapped in asterisks (*). Keep everyone, including ${formattedCharacterName}, in the third person, and describe ${formattedCharacterName}'s actions, feelings, and surroundings as an outside observer.`);
+        instructions.push(`Write the next passage as very concise one paragraph of third-person narration wrapped in asterisks (*). Keep everyone, including ${formattedCharacterName}, in the third person, and describe ${formattedCharacterName}'s actions, feelings, and surroundings as an outside observer.`);
     } else if (options.type === "dialogue") {
-        instructions.push(`Write EXACTLY ONE line spoken aloud by ${formattedCharacterName}, beginning with "${formattedCharacterName}:". Write that single line only and then stop: never write "${formattedCharacterName}:" a second time, never start another dialogue line, and never continue onto a new line.`);
-        if (includeThirdPersonBeat) {
-            instructions.push(`You may interrupt the spoken dialogue with one brief third-person action beat wrapped in asterisks, as in: ${formattedCharacterName}: spoken words *${formattedCharacterName} acts* more spoken words. Asterisks are used EXCLUSIVELY to wrap a complete third-person action sentence, never for emphasis, bold text, pauses, or sound effects. Short cues such as pauses or sounds are written as bracket tags (e.g. [pause]), never with asterisks. Do not narrate on a separate line or describe another character's actions, thoughts, or feelings.`);
+        if (soundOnly) {
+            instructions.push(`Write exactly one line beginning with "${formattedCharacterName}:". Express ${formattedCharacterName}'s nonverbal vocal reaction through square-bracketed voice tags. Do not write spoken words, filled-in vocalizations such as "Ah!", or quoted speech.`);
+            if (includeThirdPersonBeat) {
+                instructions.push(`You may insert one brief, complete third-person sentence describing ${formattedCharacterName}'s action between groups of voice tags. Wrap the sentence in asterisks, then resume with more tags on the same line. The action beat is the only prose allowed after the speaker prefix. Example format: ${formattedCharacterName}: [stressed] [scream] *${formattedCharacterName} grips the railing.* [gasp]`);
+            } else {
+                instructions.push(`Keep the line short and stop after the tags. Use only space-separated voice tags after the speaker prefix, with no narration or asterisks. Example format: ${formattedCharacterName}: [stressed] [scream]`);
+            }
         } else {
-            instructions.push("Use spoken dialogue only, without action beats or asterisks. Pauses and sounds are still written as bracket tags such as [pause], never with asterisks.");
+            instructions.push(`Write EXACTLY ONE line spoken aloud by ${formattedCharacterName}, beginning with "${formattedCharacterName}:". Write that single line only and then stop: never write "${formattedCharacterName}:" a second time, never start another dialogue line, and never continue onto a new line.`);
+            if (includeThirdPersonBeat) {
+                instructions.push(`You may interrupt the spoken dialogue with one brief third-person action beat wrapped in asterisks, as in: ${formattedCharacterName}: spoken words *${formattedCharacterName} acts* more spoken words. Asterisks are used EXCLUSIVELY to wrap a complete third-person action sentence, never for emphasis, bold text, pauses, or sound effects. Short cues such as pauses or sounds are written as bracket tags (e.g. [pause]), never with asterisks. Do not narrate on a separate line or describe another character's actions, thoughts, or feelings.`);
+            } else {
+                instructions.push("Use spoken dialogue only, without action beats or asterisks. Pauses and sounds are still written as bracket tags such as [pause], never with asterisks.");
+            }
         }
-        instructions.push(buildVoiceTagInstructions(options));
+        instructions.push(buildVoiceTagInstructions(options, soundOnly));
     } else if (options.type === "thought") {
         instructions.push(`Write EXACTLY ONE line of ${formattedCharacterName}'s internal thoughts, beginning with "${formattedCharacterName} (thought):".`);
         instructions.push("Write internal thoughts only in first person, without action beats or asterisks; the thoughts must help the character reason about their situation.");
@@ -141,13 +117,14 @@ function buildNextMessageInstructions(DE, character, options, includeThirdPerson
 
 /**
  * @param {{availableModes: string[]; availableSounds: string[]; forcedMode: string|null; forcedSounds: string[], primaryEmotion: string, emotionalRange: string[]}} options
+ * @param {boolean} [soundOnly]
  * @returns {string}
  */
-export function buildVoiceTagInstructions(options) {
+export function buildVoiceTagInstructions(options, soundOnly = false) {
     const instructions = [];
 
     if (options.forcedMode) {
-        instructions.push(`Start the spoken dialogue with the voice mode tag [${options.forcedMode}].\n`);
+        instructions.push(`Start the ${soundOnly ? "sound-only reaction" : "spoken dialogue"} with the voice mode tag [${options.forcedMode}].\n`);
     } else {
         if (options.availableModes.length > 0) {
             instructions.push(`Optionally use one relevant voice mode tag from ${formatVoiceTags(options.availableModes)}.`);
@@ -171,7 +148,13 @@ export function buildVoiceTagInstructions(options) {
             instructions.push(`Where relevant, use up to ${remainingSoundSlots} [sound tags] more from ${formatVoiceTags(optionalSounds)} to make the character more expressive, if not relevant, using none is fine if they don't fit.`);
         }
     } else if (optionalSounds.length > 0) {
-        instructions.push(`Use up to 3 [sound tags] from ${formatVoiceTags(optionalSounds)} where relevant to make the character more expressive; using none is fine if they don't fit.`);
+        if (soundOnly) {
+            instructions.push(`Choose 1 to 3 [sound tags] from ${formatVoiceTags(optionalSounds)} to express the reaction.`);
+        } else {
+            instructions.push(`Use up to 3 [sound tags] from ${formatVoiceTags(optionalSounds)} where relevant to make the character more expressive; using none is fine if they don't fit.`);
+        }
+    } else if (soundOnly) {
+        instructions.push("Use the available voice mode or emotion tags to express the reaction when no sound tags are configured.");
     } else {
         instructions.push("Do not use [sound tags] as they are not applicable in the next dialogue.");
     }
@@ -214,10 +197,12 @@ function replaceMultipleNewLines(text) {
 /**
  * @typedef {{
  *   id: string;
+ *   type: string | null;
  *   supportedLanguages: string[];
  *   default: boolean;
  *   defaultAnalysis: boolean;
  *   defaultEmbedding: boolean;
+ *   defaultNLIClassifier: boolean;
  *   thinkingTags: Array<string> | null;
  *   reasoningField: string | null;
  *   nativeReasoning: boolean | null;
@@ -225,6 +210,14 @@ function replaceMultipleNewLines(text) {
  *   maxModelLen?: number;
  * }} OpenAIModelEntry
  */
+
+/** @typedef {import('./base.js').NLIResult} NLIResult */
+
+/** @param {OpenAIModelEntry} model */
+function isNLIOnlyModel(model) {
+    return model.type === 'nli' ||
+        (model.defaultNLIClassifier && !model.default && !model.defaultAnalysis && !model.defaultEmbedding);
+}
 
 /**
  * Messages in the local conversation history. Only assistant turns carry reasoning.
@@ -265,7 +258,6 @@ function replaceMultipleNewLines(text) {
  *   maxTokens?: number,
  *   reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
  *   maxSafetyCharacters?: number,
- *   gear?: string,
  * }} InferenceOptions
  * @typedef {import('./tools.js').ResponseConstraints & {instruction?: string, tools?: DEInferenceTools}} InferenceStep
  */
@@ -361,8 +353,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {{
      *   host?: string; // Comma-separated hosts, tried in order during initialization.
      *   embeddingHost?: string;
+     *   nliClassifierHost?: string;
      *   apiKey?: string;
      *   embeddingApiKey?: string;
+     *   nliClassifierApiKey?: string;
      *   temperature?: number;
      *   topP?: number;
      *   topK?: number;
@@ -372,10 +366,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *   analysisTopK?: number;
      *   analysisRepetitionPenalty?: number;
      *   analysisReasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
-     *   useExperimentalTestMode?: boolean;
      *   model?: string;
      *   analysisModel?: string;
      *   embeddingModel?: string;
+     *   nliClassifierModel?: string;
      *   reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
      *   advanced: Record<string, {
      *    thinkingTags?: string[] | null;
@@ -386,6 +380,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *    default?: boolean;
      *    defaultAnalysis?: boolean;
      *    defaultEmbedding?: boolean;
+     *    defaultNLIClassifier?: boolean;
      *   }>
      * }} options
      */
@@ -399,15 +394,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
          * @type {string | null}
          */
         this.baseUrl = null;
-
-        /**
-         * When true, the adapter does not connect to any server. Instead it
-         * generates random, optionally grammar-constrained, dummy text locally
-         * using the optional `gbnf` dependency. Intended only for development
-         * and debugging.
-         * @type {boolean}
-         */
-        this.useExperimentalTestMode = !!options.useExperimentalTestMode;
 
         this.connected = false;
 
@@ -457,6 +443,12 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
          */
         this.embeddingBaseUrl = null;
 
+        /** @type {OpenAIModelEntry | null} */
+        this.selectedNLIClassifierModel = null;
+
+        /** @type {string | null} */
+        this.nliClassifierBaseUrl = null;
+
         /**
          * Languages supported by the available main and analysis defaults.
          * Populated during initialize().
@@ -488,14 +480,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
          * }>}
          */
         this.__debug_last10TalkPayloads = [];
-
-        if (this.useExperimentalTestMode) {
-            // In test mode nothing connects to a real server, so we pick
-            // arbitrary-but-sensible defaults for the values that would normally
-            // be discovered during initialize().
-            this.contextWindowSize = 4096;
-            this.supportedLanguages = ["en"];
-        }
     }
 
     getSupportedLanguages() {
@@ -506,17 +490,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * Counts the number of tokens in the given text. Must be implemented by a
      * subclass that knows how to talk to the concrete server's tokenizer.
      *
-     * In experimental test mode there is no server, so a rough character-based
-     * approximation is returned instead.
-     *
      * @param {string} text
      * @param {string} modelId
      * @returns {Promise<number>}
      */
     async countTokens(text, modelId) {
-        if (this.useExperimentalTestMode) {
-            return Math.ceil(text.length / 4);
-        }
         throw new Error("Method 'countTokens()' must be implemented.");
     }
 
@@ -568,10 +546,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
             if (step.grammar && /^[^\S\r\n]*_/m.test(step.grammar)) {
                 throw new Error("Grammar lines cannot start with '_' after indentation. This prefix is reserved for generated rules.");
-            }
-            if (this.useExperimentalTestMode) {
-                yield await this.runInferenceInTestMode({ ...step, gear: options.gear, maxSafetyCharacters: options.maxSafetyCharacters });
-                continue;
             }
 
             const { modelEntry, payload, mappedEffort } = this.buildInferenceRequest(model, options);
@@ -709,215 +683,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
             if (pendingStepId) return { id: pendingStepId, selectedEmotions };
         }
-    }
-
-    /**
-     * Experimental test mode. Produces random dummy text locally
-     * (no server involved), optionally constrained by a GBNF grammar using the
-     * optional `gbnf` dependency. It honours the same stop semantics as the
-        * completion path (maxParagraphs / maxCharacters / maxCharactersCutOnDot / maxSafetyCharacters / stopAt / stopAfter).
-     *
-     * Ported from the de-server adapter's test mode so any OpenAI-compatible
-     * subclass gets the same developer test behaviour for free.
-     *
-     * @param {{
-     *   maxParagraphs?: number,
-     *   maxCharacters?: number,
-     *   maxCharactersCutOnDot?: boolean,
-     *   maxSafetyCharacters?: number,
-     *   stopAt?: string[],
-     *   stopAfter?: string[],
-     *   grammar?: string | null,
-     *   gear?: string,
-     * }} deServerOptions
-     * @returns {Promise<AssistantReply>}
-     */
-    async runInferenceInTestMode(deServerOptions) {
-        const GBNF = await gbnfModulePromise;
-
-        const grammar = deServerOptions.grammar || null;
-        const grammarParsed = grammar && GBNF ? GBNF.default(grammar) : null;
-
-        const stopAt = deServerOptions.stopAt || [];
-        const stopAfter = deServerOptions.stopAfter || [];
-        const maxSafetyCharacters = deServerOptions.maxSafetyCharacters || 0;
-        const maxCharacters = deServerOptions.maxCharacters || 0;
-        const maxCharactersCutOnDot = !!deServerOptions.maxCharactersCutOnDot;
-        const maxParagraphs = deServerOptions.maxParagraphs || 0;
-
-        let contentsGenerated = "";
-
-        const DUMMY_SENTENCES_TO_USE = deServerOptions.gear === "cardtype-gen-bonds" ? DUMMY_SENTENCES_BONDS : DUMMY_SENTENCES;
-
-        let currentTextCharLen = 0;
-        let currentSentence = DUMMY_SENTENCES_TO_USE[Math.floor(Math.random() * DUMMY_SENTENCES_TO_USE.length)] + "\n\n";
-        let currentSentenceIsRunningAtIndex = 0;
-        let sentencesAdded = 0;
-        while (!maxSafetyCharacters ? true : currentTextCharLen < maxSafetyCharacters) {
-            let prevChar = currentSentence[currentSentenceIsRunningAtIndex - 1] || "";
-
-            const canInsertCurrentSenteceNextChar = currentSentenceIsRunningAtIndex >= 1 || (prevChar === "\n" || prevChar === "" || prevChar === " " || prevChar === "\t");
-
-            let nextChar = canInsertCurrentSenteceNextChar ? currentSentence[currentSentenceIsRunningAtIndex] : " ";
-            let canEnd = true;
-
-            if (grammarParsed) {
-                const options = [...grammarParsed];
-
-                canEnd = false;
-                const validChars = new Set();
-                const invalidChars = new Set();
-
-                for (const option of options) {
-                    if (option.type === "char") {
-                        let values = option.value;
-                        if (!Array.isArray(values)) {
-                            values = [values];
-                        }
-
-                        for (const value of values) {
-                            if (Array.isArray(value)) {
-                                const rangeStart = value[0];
-                                const rangeEnd = value[1];
-                                for (let i = rangeStart; i <= rangeEnd; i++) {
-                                    validChars.add(String.fromCharCode(i));
-                                }
-                            } else {
-                                validChars.add(String.fromCharCode(value));
-                            }
-                        }
-                    } else if (option.type === "char_exclude") {
-                        let values = option.value;
-                        if (!Array.isArray(values)) {
-                            values = [values];
-                        }
-
-                        for (const value of values) {
-                            if (Array.isArray(value)) {
-                                const rangeStart = value[0];
-                                const rangeEnd = value[1];
-                                for (let i = rangeStart; i <= rangeEnd; i++) {
-                                    invalidChars.add(String.fromCharCode(i));
-                                }
-                            } else {
-                                invalidChars.add(String.fromCharCode(value));
-                            }
-                        }
-                    } else if (option.type === "end") {
-                        canEnd = true;
-                    }
-                }
-
-                if (validChars.has(nextChar)) {
-                    // do nothing, nextChar is already valid
-                } else if (invalidChars.has(nextChar) || !validChars.has(nextChar)) {
-                    // pick a random valid char from the grammar
-                    if (!validChars.size) {
-                        // if there are no valid chars, basically we only know what is invalid
-                        if (invalidChars.has(nextChar)) {
-                            // Pick any character not in the invalid set. We sample from a
-                            // sequence of candidate ranges so the picker can produce more
-                            // than just printable ASCII (Latin-1 supplement, common
-                            // punctuation, and a slice of the BMP) while still being
-                            // bounded \u2014 no rejection-loop that could hang if a tight
-                            // invalid set covers an entire range. Each range is tried in
-                            // order; if every codepoint in a range is excluded we move
-                            // on, falling back to a guaranteed safe character.
-                            /** @type {Array<[number, number]>} */
-                            const candidateRanges = [
-                                [0x20, 0x7E],     // printable ASCII
-                                [0xA0, 0xFF],     // Latin-1 supplement
-                                [0x100, 0x17F],   // Latin Extended-A
-                                [0x2000, 0x206F], // general punctuation
-                                [0x3040, 0x30FF], // Hiragana + Katakana
-                            ];
-                            /** @type {string | null} */
-                            let picked = null;
-                            for (const [lo, hi] of candidateRanges) {
-                                // Build the allowed pool for this range by removing the
-                                // invalid chars; cheap because each range is small.
-                                /** @type {string[]} */
-                                const pool = [];
-                                for (let cp = lo; cp <= hi; cp++) {
-                                    const ch = String.fromCodePoint(cp);
-                                    if (!invalidChars.has(ch)) pool.push(ch);
-                                }
-                                if (pool.length > 0) {
-                                    picked = pool[Math.floor(Math.random() * pool.length)];
-                                    break;
-                                }
-                            }
-                            // Last-resort fallback: any char not invalid, scanning the
-                            // basic multilingual plane. Guaranteed to terminate.
-                            if (picked === null) {
-                                for (let cp = 0x20; cp <= 0xFFFF; cp++) {
-                                    const ch = String.fromCodePoint(cp);
-                                    if (!invalidChars.has(ch)) { picked = ch; break; }
-                                }
-                            }
-                            // If literally everything is excluded (pathological grammar),
-                            // keep the originally chosen char rather than spinning forever.
-                            nextChar = picked !== null ? picked : nextChar;
-                        } else {
-                            // continue the char must be valid because it's not in the invalid set, so do nothing
-                        }
-                    } else {
-                        // pick one char from the valid set at random
-                        const validCharsArray = Array.from(validChars);
-                        nextChar = /** @type {string} */ (validCharsArray[Math.floor(Math.random() * validCharsArray.length)]);
-                    }
-                }
-            }
-
-            let justCompletedTheSentence = false;
-            if (nextChar === currentSentence[currentSentenceIsRunningAtIndex]) {
-                currentSentenceIsRunningAtIndex++;
-                if (currentSentenceIsRunningAtIndex >= currentSentence.length) {
-                    sentencesAdded++;
-                    justCompletedTheSentence = true;
-                    currentSentence = DUMMY_SENTENCES_TO_USE[Math.floor(Math.random() * DUMMY_SENTENCES_TO_USE.length)] + "\n\n";
-                    currentSentenceIsRunningAtIndex = 0;
-                }
-            } else {
-                currentSentenceIsRunningAtIndex = 0;
-                currentSentence = DUMMY_SENTENCES_TO_USE[Math.floor(Math.random() * DUMMY_SENTENCES_TO_USE.length)] + "\n\n";
-            }
-
-            if (justCompletedTheSentence && sentencesAdded >= 3 && canEnd) {
-                break;
-            }
-
-            if (maxCharacters && currentTextCharLen >= maxCharacters && (nextChar === "\n")) {
-                break;
-            }
-
-            if (maxCharacters && maxCharactersCutOnDot && currentTextCharLen >= maxCharacters && (nextChar === "." || nextChar === "\n")) {
-                break;
-            }
-
-            if (maxParagraphs && contentsGenerated.split("\n").filter(line => line.trim() !== "").length === maxParagraphs && nextChar === "\n") {
-                break;
-            }
-
-            contentsGenerated += nextChar;
-
-            for (const stopAtOption of stopAt) {
-                if (contentsGenerated.endsWith(stopAtOption)) {
-                    contentsGenerated = contentsGenerated.replace(stopAtOption, "");
-                    break;
-                }
-            }
-
-            for (const stopAfterOption of stopAfter) {
-                if (contentsGenerated.endsWith(stopAfterOption)) {
-                    break;
-                }
-            }
-
-            currentTextCharLen += nextChar.length;
-        }
-
-        return { content: contentsGenerated, thoughts: ["I am thinking, believe me!"], role: "assistant", _raw: contentsGenerated };
     }
 
     /**
@@ -1099,13 +864,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     }
 
     async ensureInitialized() {
-        if (this.useExperimentalTestMode) {
-            // Make sure the optional gbnf library has finished loading (or
-            // failing to load) before any grammar-driven test generation runs.
-            await gbnfModulePromise;
-            return;
-        }
-
         if (this.connected) {
             return;
         }
@@ -1124,12 +882,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     }
 
     async initialize() {
-        if (this.useExperimentalTestMode) {
-            await gbnfModulePromise;
-            console.warn("InferenceServerOpenAICompatible: Running in experimental test mode, which does not connect to a server and generates random dummy text. This mode is only for testing purposes and should not be used for production.");
-            return;
-        }
-
         if (this.connected) {
             return;
         }
@@ -1157,10 +909,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
             this.baseUrl = baseUrl;
             this.availableModels = models;
-            this.selectedModel = this._selectModel(models, this.options.model, 'default');
-            this.analysisModel = this._selectModel(models, this.options.analysisModel, 'defaultAnalysis', this.selectedModel);
-            const mainCandidates = this._defaultCandidates(models, this.options.model, 'default');
-            const analysisCandidates = this._defaultCandidates(models, this.options.analysisModel, 'defaultAnalysis');
+            const chatModels = models.filter(model => !isNLIOnlyModel(model));
+            this.selectedModel = this._selectModel(chatModels, this.options.model, 'default');
+            this.analysisModel = this._selectModel(chatModels, this.options.analysisModel, 'defaultAnalysis', this.selectedModel);
+            const mainCandidates = this._defaultCandidates(chatModels, this.options.model, 'default');
+            const analysisCandidates = this._defaultCandidates(chatModels, this.options.analysisModel, 'defaultAnalysis');
             this.supportedLanguages = this._intersectLanguages(
                 this._modelLanguages(mainCandidates),
                 this._modelLanguages(this.options.analysisModel?.trim()
@@ -1173,7 +926,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             if (embeddingBaseUrl !== baseUrl || embeddingHeaders.Authorization !== headers.Authorization) {
                 embeddingModels = await this._fetchModels(embeddingBaseUrl, embeddingHeaders);
             }
-            this.selectedEmbeddingModel = this._selectModel(embeddingModels, this.options.embeddingModel, 'defaultEmbedding');
+            this.selectedEmbeddingModel = this._selectModel(
+                embeddingModels.filter(model => !isNLIOnlyModel(model)), this.options.embeddingModel, 'defaultEmbedding',
+            );
         } catch (error) {
             this.reason = error instanceof Error ? error.message : String(error);
             this.triggerOnConnectionStatusChange(false, this.reason);
@@ -1188,6 +943,14 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             await this._ensureEmbeddings();
         } catch (error) {
             this.reason = `Embedding validation failed for "${this.selectedEmbeddingModel?.id}" at ${this.embeddingBaseUrl}: ${error instanceof Error ? error.message : String(error)}`;
+            this.triggerOnConnectionStatusChange(false, this.reason);
+            throw new Error(this.reason);
+        }
+
+        try {
+            await this._ensureNLI();
+        } catch (error) {
+            this.reason = `NLI validation failed at ${this.nliClassifierBaseUrl}: ${error instanceof Error ? error.message : String(error)}`;
             this.triggerOnConnectionStatusChange(false, this.reason);
             throw new Error(this.reason);
         }
@@ -1282,12 +1045,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const endpoints = this._isFireworksHost(baseUrl) ? ['/v1/models'] : ['/de/models', '/v1/models'];
         for (const endpoint of endpoints) {
             try {
-                const response = await fetch(`${baseUrl}${endpoint}`, { headers });
-                if (!response.ok) throw new Error(`Server at ${baseUrl} returned HTTP ${response.status} from ${endpoint}`);
-                const json = await response.json();
-                const models = Array.isArray(json) ? json : json?.data;
-                if (!Array.isArray(models)) throw new Error(`Invalid model list from ${endpoint}`);
-                return models.map((/** @type {any} */ model) => this._parseModel(model));
+                return await this._fetchModelList(baseUrl, headers, endpoint);
             } catch (error) {
                 if (endpoint === '/v1/models') throw error;
                 if (endpoint === "/de/models") console.warn(`Failed to fetch models from ${endpoint}, this server must be an OpenAI default type, falling back to /v1/models:`, error);
@@ -1296,11 +1054,28 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         throw new Error('Unable to fetch models');
     }
 
+    /**
+     * @param {string} baseUrl
+     * @param {Record<string, string>} headers
+     * @param {string} endpoint
+     * @param {AbortSignal} [signal]
+     * @returns {Promise<OpenAIModelEntry[]>}
+     */
+    async _fetchModelList(baseUrl, headers, endpoint, signal) {
+        const response = await fetch(`${baseUrl}${endpoint}`, { headers, signal });
+        if (!response.ok) throw new Error(`Server at ${baseUrl} returned HTTP ${response.status} from ${endpoint}`);
+        const json = await response.json();
+        const models = Array.isArray(json) ? json : json?.data;
+        if (!Array.isArray(models)) throw new Error(`Invalid model list from ${endpoint}`);
+        return models.map((/** @type {any} */ model) => this._parseModel(model));
+    }
+
     /** @param {any} model @returns {OpenAIModelEntry} */
     _parseModel(model) {
         const metadata = { ...model, ...this.options.advanced?.[model.id] };
         return {
             id: String(model.id),
+            type: typeof metadata.type === 'string' ? metadata.type : null,
             nativeReasoning: typeof metadata.nativeReasoning === 'boolean' ? metadata.nativeReasoning : null,
             reasoningEffortMap: metadata.reasoningEffortMap && typeof metadata.reasoningEffortMap === 'object'
                 ? Object.fromEntries(Object.entries(metadata.reasoningEffortMap).filter(([key, value]) =>
@@ -1312,11 +1087,12 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             default: metadata.default === true,
             defaultAnalysis: metadata.defaultAnalysis === true,
             defaultEmbedding: metadata.defaultEmbedding === true,
+            defaultNLIClassifier: (metadata.defaultNLIClassifier ?? metadata.defaultEntailment) === true,
             maxModelLen: typeof model.max_model_len === 'number' ? model.max_model_len : undefined,
         };
     }
 
-    /** @param {OpenAIModelEntry[]} models @param {string | undefined} requested @param {'default' | 'defaultAnalysis' | 'defaultEmbedding'} role */
+    /** @param {OpenAIModelEntry[]} models @param {string | undefined} requested @param {'default' | 'defaultAnalysis' | 'defaultEmbedding' | 'defaultNLIClassifier'} role */
     _defaultCandidates(models, requested, role) {
         if (requested?.trim()) return models.filter(model => model.id === requested.trim());
         const defaults = models.filter(model => model[role]);
@@ -1326,9 +1102,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     /**
      * @param {OpenAIModelEntry[]} models
      * @param {string | undefined} requested
-     * @param {'default' | 'defaultAnalysis' | 'defaultEmbedding'} role
+     * @param {'default' | 'defaultAnalysis' | 'defaultEmbedding' | 'defaultNLIClassifier'} role
      * @param {OpenAIModelEntry | null} fallback
-     * @returns {OpenAIModelEntry | null}
+     * @returns {OpenAIModelEntry}
      */
     _selectModel(models, requested, role, fallback = null) {
         const candidates = this._defaultCandidates(models, requested, role);
@@ -1494,7 +1270,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const perspectiveTools = getToolsForPerspective(DE, options.perspective);
         /** @param {string[]} [emotionChoices] */
         const requestInstruction = async (emotionChoices) => {
-            if (this.useExperimentalTestMode) return null;
             const { modelEntry, payload } = this.buildInferenceRequest(model, inferenceOptions);
             this.addExtraOptions(payload, inferenceOptions);
             return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools, emotionChoices);
@@ -1506,16 +1281,18 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const selectedEmotions = primed?.selectedEmotions ?? {
             primaryEmotion: /** @type {DEEmotionNames} */ (availableEmotions[0]), emotionalRange: [],
         };
-        let pendingId = primed?.id;
+        /** @type {string | undefined} */
+        let pendingId = primed.id;
         let step = yield selectedEmotions;
         const name = DE.utils.templates.formatCharacterName(character);
         while (step !== null) {
             if (!step) throw new Error("Send a fragment step or null after priming.");
-            const includeBeat = step.type === "dialogue" && Math.random() >= 0.5;
+            const includeBeat = step.type === "dialogue" && Math.random() >= step.thirdPersonBeatChance;
+            const soundOnly = step.type === "dialogue" && Math.random() < step.soundsOnlyChance;
             let instruction = buildNextMessageInstructions(DE, character, {
                 ...step,
                 ...selectedEmotions,
-            }, includeBeat);
+            }, includeBeat, soundOnly);
             if (step.followingAction) {
                 const heading = step.type === "thought" ? "IMPORTANT" : "IMPORTANT Advance the scene with this action";
                 instruction += `\n\n# ${heading}:\n\n${step.followingAction}`;
@@ -1540,18 +1317,133 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             const content = reply.content.slice(padding[step.type]);
             const previousAction = step.followingAction ?? null;
             if (step.type === "dialogue") {
-                step = yield { type: "dialogue", fragments: await parseDialogue(DE, content, character) };
+                const parsed = await parseDialogue(DE, content, character);
+                step = yield { type: "dialogue", fragments: parsed, displayFragments: parsed };
             } else {
-                step = yield { type: step.type, fragments: await parseNarration(DE, content, character) };
+                const parsed = await parseNarration(DE, content, character);
+                step = yield { type: step.type, fragments: parsed, displayFragments: parsed };
             }
 
             pendingId = undefined;
             if (step?.followingAction != null && step.followingAction !== previousAction) {
                 const lookupInstruction = "Use any perspective tools you need, then call get_next_step once for the next fragment.";
                 chatMessages.push({ role: "user", content: lookupInstruction + "\n\nUpcoming action: " + step.followingAction });
-                pendingId = (await requestInstruction())?.id;
+                pendingId = (await requestInstruction()).id;
             }
         }
+    }
+
+    /**
+     * @param {DEObject} DE
+     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
+     * @param {import('./base.js').LyricismSettings} options
+     */
+    async applyLyricism(DE, fragments, { lyricism, lyricalEffects, avoidWords, useWords }) {
+        if (lyricism === "none" || !fragments.length) return fragments;
+
+        const style = lyricism === "high"
+            ? "Use lavish, florid prose, layered figurative language, bold hyperbole, and sublime or mythic imagery. Let ordinary moments take on the grandeur of a legend."
+            : "Use a measured lyrical style, with rhythmic prose, vivid imagery, and restrained figurative language or hyperbole.";
+        /** @type {ChatMessage[]} */
+        const history = [{ role: "system", content: [
+            "You are a literary editor. Embellish one passage of narration at a time in its original language, point of view, and tense.",
+            "Preserve the same idea, events, participants, and their relationships. Use imagery and exaggeration as figures of speech without adding story facts.",
+            "Copy every <id:name> marker exactly, including repeated markers, and integrate each naturally into the prose. Use only the markers in the current passage.",
+            "Avoid repeating distinctive words, images, and phrasing across passages. Keep essential terms and meaning even when a word cannot be avoided.",
+            "Return only the rewritten text in one paragraph, without surrounding asterisks, a heading, or commentary.",
+            style,
+            ...lyricalEffects.map(effect => `Stylistic direction: ${effect}`),
+        ].join("\n") }];
+
+        const wordsToUse = new Set(useWords.join(" ").toLowerCase().match(/\p{L}{4,}/gu) ?? []);
+        const wordsToAvoid = new Set(avoidWords.map(word => word.toLowerCase()));
+        for (const word of useWords) wordsToAvoid.delete(word.toLowerCase());
+
+        /** @param {DEConversationMessageNarrationFragment[]} paragraph */
+        const rememberWords = paragraph => {
+            for (const fragment of paragraph) {
+                if (typeof fragment !== "string") continue;
+                for (const word of fragment.toLowerCase().match(/\p{L}{4,}/gu) ?? []) {
+                    if (!basicLyricismWords.has(word) && !wordsToUse.has(word)) wordsToAvoid.add(word);
+                }
+            }
+            return paragraph;
+        };
+
+        /** @param {DEConversationMessageNarrationFragment[]} paragraph @param {boolean} isBeat */
+        const embellish = async (paragraph, isBeat) => {
+            /** @type {Map<string, DEConversationMessageFragmentIdentifier[]>} */
+            const identifiers = new Map();
+            const source = paragraph.map(fragment => {
+                if (typeof fragment === "string") return fragment;
+                const marker = `<${fragment.identifiers.join(",")}:${fragment.text}>`;
+                const matches = identifiers.get(marker) ?? [];
+                matches.push(fragment);
+                identifiers.set(marker, matches);
+                return marker;
+            }).join("");
+            if (!source.trim()) return paragraph;
+
+            /** @type {ChatMessage} */
+            const request = { role: "user", content: [
+                `Embellish this ${isBeat ? "third-person dialogue beat. Keep it brief." : "narration paragraph."}`,
+                wordsToAvoid.size && `Avoid these words where possible: ${[...wordsToAvoid].join(", ")}.`,
+                useWords.length && `Use these words where they fit naturally: ${useWords.join(", ")}.`,
+                source,
+            ].filter(Boolean).join("\n\n") };
+
+            try {
+                await this.ensureInitialized();
+                const model = this.selectedModel?.id;
+                if (!model) throw new Error("Adapter is not initialized, no model selected");
+                const maxSafetyCharacters = Math.max(1000, source.length * 4);
+                const reply = await firstInferenceResult(this.runInference(model, [...history, request], {
+                    ...this._standardOpenAIOptions(),
+                    maxSafetyCharacters,
+                }, [{ maxParagraphs: 1 }]));
+                const text = reply.content.trim();
+                if (!text || reply.content.length >= maxSafetyCharacters || /[\r\n]/u.test(text)
+                    || text.startsWith("*") || text.endsWith("*")) return paragraph;
+                const leadingSpace = source.match(/^\s*/u)?.[0] ?? "";
+                const trailingSpace = source.match(/\s*$/u)?.[0] ?? "";
+                const rewritten = restoreLyricalIdentifiers(leadingSpace + text + trailingSpace, identifiers);
+                if (!rewritten) return paragraph;
+                history.push(request, reply);
+                return rewritten;
+            } catch (error) {
+                console.warn("Could not apply lyricism to narration", error);
+                return paragraph;
+            }
+        };
+
+        /** @type {typeof fragments} */
+        const result = [];
+        for (const fragment of fragments) {
+            if (fragment.type === "narration") {
+                const paragraph = fragment.displayFragments ?? fragment.fragments;
+                const displayFragments = rememberWords(lyricism !== "low" || Math.random() < 0.5
+                    ? await embellish(paragraph, false) : paragraph);
+                result.push(displayFragments === paragraph ? fragment : { ...fragment, displayFragments });
+            } else if (fragment.type === "dialogue") {
+                /** @type {DEConversationMessageDialogueFragment[]} */
+                const displayFragments = [];
+                let changed = false;
+                for (const part of fragment.displayFragments ?? fragment.fragments) {
+                    if (part.type !== "narration") {
+                        displayFragments.push(part);
+                        continue;
+                    }
+                    const shouldEmbellish = lyricism === "high" || (lyricism === "medium" && Math.random() < 0.5);
+                    const paragraph = rememberWords(shouldEmbellish ? await embellish(part.fragments, true) : part.fragments);
+                    if (paragraph !== part.fragments) changed = true;
+                    displayFragments.push(paragraph === part.fragments ? part : { ...part, fragments: paragraph });
+                }
+                result.push(changed ? { ...fragment, displayFragments } : fragment);
+            } else {
+                result.push(fragment);
+            }
+        }
+        return result;
     }
 
     /**
@@ -1634,6 +1526,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         return parsed.map(narration => ({
             type: "narration",
             fragments: narration,
+            displayFragments: narration,
         }));
     }
 
@@ -2201,13 +2094,13 @@ Two characters or items can have the same name, but have different identifiers.`
     async _ensureEmbeddings() {
         const model = this.selectedEmbeddingModel;
         if (!model) throw new Error('No embedding model selected.');
-        const fingerprint = 'finite-vector-v1';
+        const fingerprint = 'indexed-finite-vector-batch-v1';
         if (await accessValidationCache(this.embeddingBaseUrl, model.id, fingerprint, false, 'embedding')) return;
-        await this._requestEmbedding('Embedding test.');
+        await this._requestEmbedding(['The door is open.', 'A book is on the table.']);
         await accessValidationCache(this.embeddingBaseUrl, model.id, fingerprint, true, 'embedding');
     }
 
-    /** @param {string} text @returns {Promise<number[]>} */
+    /** @param {string[]} text @returns {Promise<number[][]>} */
     async _requestEmbedding(text) {
         if (!this.embeddingBaseUrl || !this.selectedEmbeddingModel) throw new Error('No embedding model selected.');
         const response = await fetch(`${this.embeddingBaseUrl}/v1/embeddings`, {
@@ -2216,16 +2109,114 @@ Two characters or items can have the same name, but have different identifiers.`
             body: JSON.stringify({ model: this.selectedEmbeddingModel.id, input: text }),
         });
         if (!response.ok) throw new Error(`Embedding request failed with HTTP ${response.status}`);
-        const vector = (await response.json())?.data?.[0]?.embedding;
-        if (!Array.isArray(vector) || !vector.length || !vector.every(Number.isFinite)) {
-            throw new Error('Expected a nonempty embedding vector of finite numbers.');
+        const results = (await response.json())?.data;
+        if (!Array.isArray(results) || results.length !== text.length) {
+            throw new Error('Expected one embedding result per input text.');
         }
-        return vector;
+        /** @type {number[][]} */
+        const vectors = new Array(text.length);
+        for (const result of results) {
+            const index = result?.index;
+            const vector = result?.embedding;
+            if (!Number.isInteger(index) || index < 0 || index >= text.length || vectors[index] !== undefined) {
+                throw new Error('Expected each embedding result to have a unique input index.');
+            }
+            if (!Array.isArray(vector) || !vector.length || !vector.every(Number.isFinite)) {
+                throw new Error('Expected a nonempty embedding vector of finite numbers.');
+            }
+            vectors[index] = vector;
+        }
+        return vectors;
     }
 
-    /** @param {string} text @returns {Promise<number[]>} */
+    /** @param {string[]} text @returns {Promise<number[][]>} */
     async getEmbeddingFor(text) {
+        if (text.length === 0) return [];
         await this.ensureInitialized();
         return this._requestEmbedding(text);
+    }
+
+    /** @returns {Record<string, string>} */
+    _nliHeaders() {
+        const key = this.options.nliClassifierApiKey?.trim() ||
+            (this.nliClassifierBaseUrl === this.baseUrl ? this.options.apiKey : undefined);
+        return key ? { Authorization: `Bearer ${key}` } : {};
+    }
+
+    async _ensureNLI() {
+        this.selectedNLIClassifierModel = null;
+        if (!this.baseUrl) throw new Error('No inference host selected.');
+        const configuredHost = this.options.nliClassifierHost?.trim();
+        const requested = this.options.nliClassifierModel?.trim();
+        const explicitlyConfigured = !!(configuredHost || requested || this.options.nliClassifierApiKey?.trim());
+        this.nliClassifierBaseUrl = (configuredHost || this.baseUrl).replace(/\/+$/, '');
+
+        const isNLIModel = (/** @type {OpenAIModelEntry} */ model) => model.type === 'nli' || model.defaultNLIClassifier;
+        const advertisedOnMainHost = this.nliClassifierBaseUrl === this.baseUrl && this.availableModels.some(isNLIModel);
+        let models;
+        try {
+            models = await this._fetchModelList(
+                this.nliClassifierBaseUrl, this._nliHeaders(), '/de/models', AbortSignal.timeout(5000),
+            );
+        } catch (error) {
+            if (explicitlyConfigured || advertisedOnMainHost) throw error;
+            // An ordinary OpenAI-compatible host is allowed to lack DreamServer's NLI extension.
+            return;
+        }
+        const nliModels = models.filter(isNLIModel);
+        if (!explicitlyConfigured && !nliModels.some(model => !this.language ||
+            model.supportedLanguages.includes(this.language) || model.supportedLanguages.includes('*'))) return;
+
+        // A separate classifier host may expose a bare model list. A shared host must
+        // advertise the role unless the user explicitly names the model to try.
+        const separateHost = this.nliClassifierBaseUrl !== this.baseUrl;
+        const candidates = requested || (separateHost && nliModels.length === 0) ? models : nliModels;
+        const model = this._selectModel(candidates, requested, 'defaultNLIClassifier');
+        this.selectedNLIClassifierModel = model;
+        const fingerprint = 'directional-scores-v2';
+        if (await accessValidationCache(this.nliClassifierBaseUrl, model.id, fingerprint, false, 'nli')) return;
+        await this._requestNLI('The door is open.', ['The door is closed.', 'The door is open.'], 'only', AbortSignal.timeout(15000));
+        await accessValidationCache(this.nliClassifierBaseUrl, model.id, fingerprint, true, 'nli');
+    }
+
+    /**
+     * @param {string} premise
+     * @param {string[]} hypotheses
+     * @param {import("./base.js").NLIReverseMode} calculateReverses
+     * @param {AbortSignal} [signal]
+     * @returns {Promise<NLIResult[]>}
+     */
+    async _requestNLI(premise, hypotheses, calculateReverses, signal) {
+        if (!this.nliClassifierBaseUrl || !this.selectedNLIClassifierModel) throw new Error('No NLI classifier model selected.');
+        const response = await fetch(`${this.nliClassifierBaseUrl}/de/entailment`, {
+            method: 'POST',
+            headers: { ...this._nliHeaders(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: this.selectedNLIClassifierModel.id, premise, hypotheses, calculateReverses }),
+            signal,
+        });
+        if (!response.ok) throw new Error(`NLI request failed with HTTP ${response.status}`);
+        const results = (await response.json())?.results;
+        const scoreFields = calculateReverses === 'only' ? [] : ['contradiction', 'entailment', 'neutral'];
+        if (calculateReverses !== 'no') scoreFields.push('reverseContradiction', 'reverseEntailment', 'reverseNeutral');
+        if (!Array.isArray(results) || results.length !== hypotheses.length || !results.every(
+            (result, index) => result?.index === index && scoreFields.every(field => {
+                const score = result[field];
+                return Number.isFinite(score) && score >= 0 && score <= 1;
+            }),
+        )) {
+            throw new Error(`Expected one ordered NLI result per comparison, each with ${scoreFields.length} scores between 0 and 1.`);
+        }
+        return results;
+    }
+
+    /**
+     * @param {string} premise
+     * @param {string[]} hypotheses
+     * @param {import("./base.js").NLIReverseMode} [calculateReverses]
+     * @returns {Promise<NLIResult[]>}
+     */
+    async getNLIFor(premise, hypotheses, calculateReverses = "no") {
+        await this.ensureInitialized();
+        return this._requestNLI(premise, hypotheses, calculateReverses);
     }
 }

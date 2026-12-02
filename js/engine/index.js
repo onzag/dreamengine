@@ -19,7 +19,7 @@ import deleteTemp from "./gears/temp.js";
 import { giveCharacterRandomClothing } from "./util/clothing.js";
 import { BaseDataManager } from "./data-management/base.js";
 import timeForwardsUsingUntimedMessages from "./gears/time-forwards.js";
-import { getHistoryFragment } from "./util/messages.js";
+import { getStoryFragment } from "./util/messages.js";
 import calculatePhysicalChanges from "./gears/physical-changes.js";
 import { calculateEmotionForCharacter } from "./gears/emotional-update.js";
 import { getInternalDescriptionOfCharacter } from "./util/character-info.js";
@@ -139,6 +139,9 @@ export function createCharacterFromUser(user) {
         rangeMeters: user.rangeMeters,
         generalCharacterDescriptionInjection: {},
         thinkBeforeAct: 0,
+        deductiveness: 0,
+        inquisitiveness: 0,
+        speculativeness: 0,
         memorySystem: {
             interactions: {
                 fewMemories: "",
@@ -243,6 +246,10 @@ export function createCharacterFromUser(user) {
         blindness: user.blindness || "no",
     }
 }
+
+/**
+ * @typedef {Partial<Pick<DEObject, "playMode" | "userMode">> & Pick<DENarrationStyle, "lyricism" | "lyricalEffects">} EngineInitializeOptions
+ */
 
 export class DEngine {
     constructor() {
@@ -445,10 +452,9 @@ export class DEngine {
 
     /**
      * @param {Omit<DEMinimalCharacterReference, "id" | "scriptGivenId" | "script"> | null} user
-     * @param {"player" | "narrator" | "voice-in-the-head"} playMode
-     * @param {"standard" | "debug" | "disembodied"} userMode
+     * @param {EngineInitializeOptions} [options]
      */
-    async initialize(user, playMode = "player", userMode = "standard") {
+    async initialize(user, { playMode = "player", userMode = "standard", lyricism = "none", lyricalEffects = [] } = {}) {
         if (this.initialized) {
             throw new Error("DEngine already initialized");
         }
@@ -493,6 +499,8 @@ export class DEngine {
                 maxParagraphs: 2,
                 minParagraphs: 2,
                 narrativeBias: 0.2,
+                lyricism,
+                lyricalEffects: [...lyricalEffects],
             },
             playMode,
             importantEvents: {},
@@ -505,7 +513,7 @@ export class DEngine {
                 itemId: {},
                 locationId: {},
             },
-            userMode: userMode || "standard",
+            userMode,
             utils:  /** @type {*} */ (/** @type {unknown} */ (null)),
             database: this.dataManager.getDatabaseForDEObject(),
         };
@@ -1585,7 +1593,7 @@ export class DEngine {
             await timeForwardsUsingUntimedMessages(this);
         }
 
-        const lastMessages = await getHistoryFragment(this, this.deObject.characters[this.deObject.user], {
+        const lastMessages = await getStoryFragment(this, this.deObject.characters[this.deObject.user], {
             msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
             perspective: "story-master",
         });
@@ -1844,7 +1852,12 @@ export class DEngine {
                 char: this.deObject.characters[this.deObject.user],
             });
 
+            const objectiveNarration = sceneObject.objectiveNarration ? (typeof sceneObject.objectiveNarration === "string" ? sceneObject.objectiveNarration : await sceneObject.objectiveNarration({
+                char: this.deObject.characters[this.deObject.user],
+            })) : narration;
+
             const narrationParsed = await this.deObject.utils.narrationAndDialogue.parseNarration(narration, null);
+            const objectiveNarrationParsed = narration !== objectiveNarration ? await this.deObject.utils.narrationAndDialogue.parseNarration(objectiveNarration, null) : narrationParsed;
 
             const conversation = await this.deObject.utils.conversations.newConversation({
                 participants: expectedParticipants,
@@ -1860,7 +1873,8 @@ export class DEngine {
                 content: [
                     {
                         type: "narration",
-                        fragments: narrationParsed,
+                        fragments: objectiveNarrationParsed,
+                        displayFragments: narrationParsed,
                     },
                 ],
                 characterId: null,

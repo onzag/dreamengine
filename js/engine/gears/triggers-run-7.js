@@ -124,7 +124,7 @@ export async function runSexActions(context, proneToInitiateSexProbability) {
                         })).trim();
                         await runQuestion(engine, character, {
                             type: "yes_no",
-                            question: questionValue,
+                            question: () => ({ question: questionValue }),
                             /**
                              * @param {boolean} answer 
                              */
@@ -170,7 +170,7 @@ export async function runSexActions(context, proneToInitiateSexProbability) {
                         } else if (!smallQuestionsCache[questionAmbigous]) {
                             await runQuestion(engine, character, {
                                 type: "yes_no",
-                                question: questionAmbigous,
+                                question: () => ({ question: questionAmbigous }),
                                 /**
                                  * @param {boolean} answer 
                                  */
@@ -203,7 +203,7 @@ export async function runSexActions(context, proneToInitiateSexProbability) {
                             } else if (!smallQuestionsCache[question]) {
                                 await runQuestion(engine, character, {
                                     type: "yes_no",
-                                    question: question,
+                                    question: () => ({ question }),
                                     /**
                                      * @param {boolean} answer 
                                      */

@@ -4,6 +4,7 @@ import { PlayWorldStep } from './play/world.js';
 import { PlayLoadNewStep } from './play/load-new.js';
 import { PlayPartyStep } from './play/party.js';
 import { PlayIdentityStep } from './play/identity.js';
+import { PlayLyricismStep, normalizePlayLyricism } from './play/lyricism.js';
 import { PlayNarrationStep } from './play/narration.js';
 
 /** Hosts the play setup steps and their shared state. */
@@ -27,6 +28,8 @@ class PlayOverlay extends HTMLElement {
         this.selectedCharacter = null;
         /** @type {import('./play/identity.js').PlayMode} */
         this.identityMode = 'player';
+        this.lyricism = normalizePlayLyricism(localStorage.getItem('playLyricism'));
+        this.lyricalEffect = localStorage.getItem('playLyricalEffect') ?? '';
         /** @type {Set<string>} */
         this.expandedPartyNamespaces = new Set();
         // Rendering and navigation use this list; adding a step needs no index branches.
@@ -36,6 +39,7 @@ class PlayOverlay extends HTMLElement {
             { id: 'mode', label: 'Mode', create: () => this.createModeStep(), canContinue: () => this.selectedMode === 'new' && !!this.selectedDreamStability },
             { id: 'party', label: 'Party', create: () => this.createPartyStep(), canContinue: () => true },
             { id: 'identity', label: 'Identity', create: () => this.createIdentityStep(), canContinue: () => !!this.selectedIdentity },
+            { id: 'lyricism', label: 'Lyricism', create: () => this.createLyricismStep(), canContinue: () => true },
         ];
         this.startedGame = false;
         this.narrationReady = false;
@@ -217,6 +221,20 @@ class PlayOverlay extends HTMLElement {
         return this.selectedPartyCharacters.map(c => c.scriptGivenId);
     }
 
+    createLyricismStep() {
+        const step = new PlayLyricismStep();
+        step.level = this.lyricism;
+        step.effect = this.lyricalEffect;
+        step.addEventListener('lyricism-change', event => {
+            const { level, effect } = /** @type {CustomEvent<{level: import('./play/lyricism.js').PlayLyricism, effect: string}>} */ (event).detail;
+            if (level !== this.lyricism) localStorage.setItem('playLyricism', level);
+            if (effect !== this.lyricalEffect) localStorage.setItem('playLyricalEffect', effect);
+            this.lyricism = level;
+            this.lyricalEffect = effect;
+        });
+        return step;
+    }
+
     createNarrationStep() {
         const step = new PlayNarrationStep();
         step.addEventListener('narration-change', event => {
@@ -300,6 +318,8 @@ class PlayOverlay extends HTMLElement {
                     : this.selectedCharacter ? { ...this.selectedCharacter } : null,
                 partyCharacters: [...this.partyScriptGivenIds],
                 voiceName: this.userSelfName,
+                lyricism: this.lyricism,
+                lyricalEffect: this.lyricism === 'none' ? '' : this.lyricalEffect.trim(),
                 ...(this.narrationChoice !== null ? { narratorVoice: this.narrationChoice } : {}),
             },
         }));

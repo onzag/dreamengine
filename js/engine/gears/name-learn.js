@@ -64,7 +64,7 @@ export default async function learnNames(engine) {
         }
         const messages = fragments.flatMap((fragment, index) => {
             const label = `[Fragment ${index + 1}]`;
-            return convertMessagesToSimpleList([{ ...fragment, unprocessed: true }])
+            return convertMessagesToSimpleList("objective", [{ ...fragment, unprocessed: true }])
                 .map(message => ({ ...message, message: label + "\n" + message.message }));
         });
         if (messages.length === 0) {

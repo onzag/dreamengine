@@ -5,7 +5,7 @@ import { DEngine } from "../index.js";
 import { getExternalDescriptionOfCharacter, getInternalDescriptionOfCharacter } from "../util/character-info.js";
 import { emotions, mergeEmotionSuggestions } from "../util/emotions.js";
 import { createGrammarFromList, parseListFromGrammarResponse } from "../util/grammar.js";
-import { convertMessagesToSimpleList, getHistoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
+import { convertMessagesToSimpleList, getStoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
 
 /**
  * @param {DEngine} engine 
@@ -46,7 +46,7 @@ export async function calculateEmotionForCharacter(engine, character, actionsToT
     }
 
     if (!primaryEmotion) {
-        const allMessagesForStory = await getHistoryFragment(engine, character, {
+        const allMessagesForStory = await getStoryFragment(engine, character, {
             includeRejectedMessages: false,
             msgLimit: "ALL",
             useExponentialShrinkingSelectiveContextWindowStrategy: true,
@@ -89,7 +89,7 @@ export async function calculateEmotionForCharacter(engine, character, actionsToT
         const generator = engine.inferenceAdapter.runQuestioningCustomAgentOn("talk", {
             system: systemPromptForEmotion,
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList(allMessagesForStory.messages),
+            messages: convertMessagesToSimpleList("objective", allMessagesForStory.messages),
             contextInfoAfter: ([
                 emotionsList,
                 keepInMindText,

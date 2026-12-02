@@ -1,6 +1,6 @@
 import { DEngine } from "../index.js";
 import { getBeingCarriedByCharacter, getCharacterExactLocation, getExternalDescriptionOfCharacter } from "../util/character-info.js";
-import { convertMessagesToSimpleList, getHistoryFragment } from "../util/messages.js";
+import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
 import { getCharacterCarryingCapacity, getCharacterVolume, getCharacterWeight, getItemExcessElements, getItemVolume, getItemWeight, getWearableFitment, locationPathToMessage, locationPathToMessageWithoutItemName, resolvePath } from "../util/weight-and-volume.js";
 import { yesNoGrammar, isYes } from "../util/grammar.js";
 import { debug } from "../debug.js";
@@ -97,13 +97,13 @@ export default async function calculatePhysicalChanges(engine) {
     const location = engine.deObject.world.locations[charState.location];
     const yesNoGrammarObject = yesNoGrammar();
 
-    const lastCycleMessagesInfo = await getHistoryFragment(engine, userCharacter, {
+    const lastCycleMessagesInfo = await getStoryFragment(engine, userCharacter, {
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
         includeRejectedMessages: false,
         perspective: "story-master",
     });
 
-    const messages = convertMessagesToSimpleList(lastCycleMessagesInfo.messages);
+    const messages = convertMessagesToSimpleList("objective", lastCycleMessagesInfo.messages);
 
     // 1. CATACLYSM: ask if there has been a cataclysm, explosion, or any other event that could have destroyed all the items in the story fragment.
     //    1.1. Ask if the items were merely broken/damaged or deleted from existence.

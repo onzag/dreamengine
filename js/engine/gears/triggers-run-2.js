@@ -8,7 +8,7 @@ import { runQuestion } from "./triggers-run-1.js";
  * @property {DECompleteCharacterReference} character
  * @property {DEObject} deObject
  * @property {string} characterName
- * @property {Awaited<ReturnType<typeof import('../util/messages.js').getHistoryFragment>>} lastCycleMessagesInfo
+ * @property {DEStoryFragment} lastCycleMessagesInfo
  * @property {import('../inference/base.js').QuestionAgentGeneratorResponse} questioningAgent
  * @property {() => Promise<void>} initializeAgent
  * @property {string[]} microInjections
@@ -40,7 +40,7 @@ export async function runStateTriggers(context) {
                         if (!smallQuestionsCache[question]) {
                             await runQuestion(engine, character, {
                                 type: "yes_no",
-                                question: question,
+                                question: () => ({ question }),
                                 /**
                                  * @param {boolean} answer 
                                  */

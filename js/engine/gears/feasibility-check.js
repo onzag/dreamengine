@@ -5,7 +5,7 @@
 import { debug } from "../debug.js";
 import { DEngine } from "../index.js";
 import { getExternalDescriptionOfCharacter, getInternalDescriptionOfCharacter, getSurroundingCharacters } from "../util/character-info.js";
-import { convertMessagesToSimpleList, getHistoryFragment } from "../util/messages.js";
+import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
 
 /**
  * @param {DEngine} engine 
@@ -61,7 +61,7 @@ async function testMessageFeasibilityForce(engine, character) {
         }
     ]);
 
-    const lastCycleExpanded = (await getHistoryFragment(engine, character, {
+    const lastCycleExpanded = (await getStoryFragment(engine, character, {
         includeRejectedMessages: false,
         msgLimit: "LAST_CYCLE_EXPANDED",
     })).messages;

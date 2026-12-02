@@ -272,6 +272,7 @@ export async function* getHistory(engine, character, options) {
                     {
                         type: "narration",
                         fragments: summaryFragments,
+                        displayFragments: summaryFragments,
                     },
                 ],
                 characterId: null,
@@ -395,6 +396,7 @@ export async function* getHistory(engine, character, options) {
                         {
                             type: "narration",
                             fragments: interactionFragments,
+                            displayFragments: interactionFragments,
                         },
                     ],
                     id: null,
@@ -422,6 +424,7 @@ export async function* getHistory(engine, character, options) {
 }
 
 /**
+ * @param {"objective" | "display"} displayMode
  * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} content
  * @param {string} name
  * @param {string|null} characterId
@@ -430,6 +433,7 @@ export async function* getHistory(engine, character, options) {
  * @returns {Array<string>}
  */
 function convertContentToSimpleList(
+    displayMode,
     content,
     name,
     characterId,
@@ -443,7 +447,7 @@ function convertContentToSimpleList(
     for (const contentPart of content) {
         if (contentPart.type === "narration" || contentPart.type === "thought") {
             let message = contentPart.type === "thought" ? "" : "*";
-            for (const fragment of contentPart.fragments) {
+            for (const fragment of (displayMode === "display" ? contentPart.displayFragments : contentPart.fragments)) {
                 if (typeof fragment === "string") {
                     message += fragment;
                 } else if (fragment.type === "identifier") {
@@ -464,7 +468,7 @@ function convertContentToSimpleList(
             // goes back inside asterisks, and voice/sound tags back inside square brackets.
             // The stored fragments never contain these markers themselves.
             const pieces = [];
-            for (const fragment of contentPart.fragments) {
+            for (const fragment of (displayMode === "display" ? contentPart.displayFragments : contentPart.fragments)) {
                 if (fragment.type === "sound") {
                     const text = (fragment.text || "").trim();
                     if (!text) {
@@ -501,12 +505,13 @@ function convertContentToSimpleList(
 }
 
 /**
+ * @param {"objective" | "display"} displayMode
  * @param {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>, name: string, storyMaster: boolean, characterId: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>} messages
  * @returns {Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>}
  */
-export function convertMessagesToSimpleList(messages) {
+export function convertMessagesToSimpleList(displayMode, messages) {
     const accumulatedLists = messages.map(msg => {
-        return convertContentToSimpleList(msg.content, msg.name, msg.characterId, msg.storyMaster, msg.onlySeenByCharacterIdNames).map(message => {
+        return convertContentToSimpleList(displayMode, msg.content, msg.name, msg.characterId, msg.storyMaster, msg.onlySeenByCharacterIdNames).map(message => {
             return {
                 message,
                 author: msg.name,
@@ -538,9 +543,9 @@ export function convertMessagesToSimpleList(messages) {
  *   enrichedMode?: boolean,
  *   perspective: "character" | "story-master" | "average-observer" | "psychic-observer"
  * }} options
- * @returns {Promise<{messages: Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>, name: string, characterId: string | null, storyMaster: boolean, id: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>, conversingCharacters: string[], mentionedCharacters: string[], potentialActors: string[], lastPerspectiveId: string | null}>}
+ * @returns {Promise<DEStoryFragment>}
  */
-export async function getHistoryFragment(engine, character, options) {
+export async function getStoryFragment(engine, character, options) {
     if (!engine.deObject) {
         throw new Error("DEngine not initialized");
     }

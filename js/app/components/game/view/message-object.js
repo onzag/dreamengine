@@ -6,6 +6,8 @@ import '../../world-image.js';
 import './tooltip.js';
 import { startPlayTypingSound, stopPlayTypingSound } from '../../../sound.js';
 
+const pauseDots = new Map([['short pause', 1], ['pause', 2], ['medium pause', 2], ['long pause', 3]]);
+
 /** One narration, dialogue or thought value, with a cancellable word-by-word reveal. */
 export class MessageObject extends HTMLElement {
     constructor() {
@@ -30,6 +32,7 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
 .dialogue { font-style: normal; }
 .em-dash { color: rgba(230, 240, 255, .7); font-style: normal; white-space: pre; }
 .sound { display: inline-block; vertical-align: baseline; margin: 0 .3vh; padding: 0 1vh; border-radius: .5vh; background: rgba(255, 224, 165, .86); color: var(--ink, #eaf3ff); font-style: italic; font-weight: 800; }
+.sound.pause { color: #382600; font-style: normal; letter-spacing: .18em; }
 .sound:empty { display: none; }
 .identifier:empty { display: none; }
 </style><article><div class="speaker" hidden>
@@ -92,8 +95,8 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
         const narrationKey = (/** @type {DEConversationMessageNarrationFragment[]} */ fragments) =>
             fragments.map(fragment => typeof fragment === 'string' ? fragment
                 : [fragment.text, fragment.identifiers, fragment.foundAs]);
-        const renderedFragments = content.type !== 'dialogue' ? narrationKey(content.fragments)
-            : content.fragments.map(fragment => [fragment.type,
+        const renderedFragments = content.type !== 'dialogue' ? narrationKey(content.displayFragments ?? content.fragments)
+            : (content.displayFragments ?? content.fragments).map(fragment => [fragment.type,
                 fragment.type === 'sound' ? fragment.text : narrationKey(fragment.fragments)]);
         const key = JSON.stringify([selectionKey, content.type, renderedFragments]);
         if (key === this.contentKey) { this.resume(); return; }
@@ -110,15 +113,28 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
         const onIdentifier = (/** @type {string} */ id, /** @type {DEConversationMessageFragmentIdentifier['foundAs']} */ foundAs) =>
             openIdentifierDialog(id, foundAs, this, this.currentPerspective);
         if (content.type !== 'dialogue') {
-            this.text.append(...createNarrationNodes(content.fragments, onIdentifier));
+            this.text.append(...createNarrationNodes(content.displayFragments ?? content.fragments, onIdentifier));
         } else {
             let previousText = '';
             let previousMode = '';
-            for (const fragment of content.fragments) {
+            for (const fragment of content.displayFragments ?? content.fragments) {
                 const span = document.createElement('span');
                 span.className = fragment.type === 'narration' ? 'aside' : fragment.type;
-                if (fragment.type === 'sound') span.textContent = fragment.text;
-                else span.append(...createNarrationNodes(fragment.fragments, onIdentifier));
+                if (fragment.type === 'sound') {
+                    const label = fragment.text.trim().toLowerCase().replace(/\s+/gu, ' ');
+                    const dots = pauseDots.get(label);
+                    if (dots) {
+                        span.classList.add('pause');
+                        span.title = label;
+                        span.setAttribute('role', 'img');
+                        span.setAttribute('aria-label', label);
+                        span.textContent = '\u2022'.repeat(dots);
+                    } else {
+                        span.textContent = fragment.text;
+                    }
+                } else {
+                    span.append(...createNarrationNodes(fragment.fragments, onIdentifier));
+                }
                 const text = span.textContent || '';
                 if (!text.trim()) continue;
                 // Sounds belong to the spoken run. Outer blocks supply no spacing;

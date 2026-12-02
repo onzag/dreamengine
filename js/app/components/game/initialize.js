@@ -67,6 +67,10 @@ export async function initializeNewGame(game) {
 
     const simulationType = (await window.API.getConfigValue('simulationType')).toLowerCase();
     const userMode = simulationType === 'debug' || simulationType === 'disembodied' ? simulationType : 'standard';
+    const lyricismAttribute = game.getAttribute('lyricism');
+    const lyricism = lyricismAttribute === 'low' || lyricismAttribute === 'medium' || lyricismAttribute === 'high'
+        ? lyricismAttribute : 'none';
+    const lyricalEffect = game.getAttribute('lyrical-effect')?.trim();
 
     /** @type {DEMinimalCharacterReference | null} */
     let user = null;
@@ -153,7 +157,13 @@ export async function initializeNewGame(game) {
 
     }
 
-    await window.ENGINE_WORKER_CLIENT.initialize({ user, playMode, userMode });
+    await window.ENGINE_WORKER_CLIENT.initialize({
+        user,
+        playMode,
+        userMode,
+        lyricism,
+        lyricalEffects: lyricism !== 'none' && lyricalEffect ? [lyricalEffect] : [],
+    });
 
     const dreamStability = game.getAttribute('dream-stability') || 'stable';
     await window.ENGINE_WORKER_CLIENT.setDreamStability({ stability: dreamStability === "stable" ? 1 : (dreamStability === "unstable" ? 0.99 : 0.95) });

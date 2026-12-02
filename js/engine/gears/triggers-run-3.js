@@ -30,7 +30,7 @@ export async function runBondTriggers(context) {
     const sexualFullfillmentQuestion = "Has " + characterName + " had an orgasm or completed a sexual act in the story to analyze?";
     await runQuestion(engine, character, {
         type: "yes_no",
-        question: sexualFullfillmentQuestion,
+        question: () => ({ question: sexualFullfillmentQuestion }),
         /**
          * @param {boolean} answer 
          */
@@ -126,7 +126,7 @@ export async function runBondTriggers(context) {
                     if (!smallQuestionsCache[questionText]) {
                         await runQuestion(engine, character, {
                             type: "yes_no",
-                            question: questionText,
+                            question: () => ({ question: questionText }),
                             /**
                              * @param {boolean} answer 
                              */
@@ -199,7 +199,7 @@ export async function runBondTriggers(context) {
                 if (!smallQuestionsCache[questionOfSex]) {
                     await runQuestion(engine, character, {
                         type: "yes_no",
-                        question: questionOfSex,
+                        question: () => ({ question: questionOfSex }),
                         /**
                          * @param {boolean} answer 
                          */
@@ -218,7 +218,7 @@ export async function runBondTriggers(context) {
                 if (!engagedInSex && !smallQuestionsCache[questionOfProposedSex] && character.speciesType !== "animal") {
                     await runQuestion(engine, character, {
                         type: "yes_no",
-                        question: questionOfProposedSex,
+                        question: () => ({ question: questionOfProposedSex }),
                         /**
                          * @param {boolean} answer 
                          */
@@ -261,7 +261,7 @@ export async function runBondTriggers(context) {
                     if (!smallQuestionsCache[questionOfIntimateAffection]) {
                         await runQuestion(engine, character, {
                             type: "yes_no",
-                            question: questionOfIntimateAffection,
+                            question: () => ({ question: questionOfIntimateAffection }),
                             /**
                              * @param {boolean} answer 
                              */
@@ -282,7 +282,7 @@ export async function runBondTriggers(context) {
                     if (!receivedIntimateAffection && !smallQuestionsCache[questionOfProposedIntimateAffection] && character.speciesType !== "animal") {
                         await runQuestion(engine, character, {
                             type: "yes_no",
-                            question: questionOfProposedIntimateAffection,
+                            question: () => ({ question: questionOfProposedIntimateAffection }),
                             /**
                              * @param {boolean} answer 
                              */
@@ -323,7 +323,7 @@ export async function runBondTriggers(context) {
                         if (!smallQuestionsCache[questionOfAffection]) {
                             await runQuestion(engine, character, {
                                 type: "yes_no",
-                                question: questionOfAffection,
+                                question: () => ({ question: questionOfAffection }),
                                 /**
                                  * @param {boolean} answer 
                                  */
@@ -344,7 +344,7 @@ export async function runBondTriggers(context) {
                         if (!receivedAffection && !smallQuestionsCache[questionOfProposedAffection] && character.speciesType !== "animal") {
                             await runQuestion(engine, character, {
                                 type: "yes_no",
-                                question: questionOfProposedAffection,
+                                question: () => ({ question: questionOfProposedAffection }),
                                 /**
                                  * @param {boolean} answer 
                                  */

@@ -1,6 +1,6 @@
 import { weightedRandomByLikelihood } from "../../util/random.js";
 import { deepCopyNoHistory, DEngine } from "../index.js";
-import { convertMessagesToSimpleList, getHistoryFragment } from "../util/messages.js";
+import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
 import { millisecondsToDuration, millisecondsToTime } from "../util/time.js";
 import { debug } from "../debug.js";
 
@@ -178,7 +178,7 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
 
     // now this function is meant to be called every time a character sends a message and ends their talk turn
     // or when the story starts (and since the character shouldn't have spoken yet it will get everything since the beginning of time)
-    const untimedFragements = (await getHistoryFragment(engine, userCharacter, {
+    const untimedFragements = (await getStoryFragment(engine, userCharacter, {
         includeRejectedMessages: false,
         msgLimit: "ALL_UNTIMED_MESSAGES_UNTIL_FIRST_TIMED_MESSAGE",
         perspective: "story-master",
@@ -198,7 +198,7 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
         {
             system: systemPrompt,
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList(untimedFragements),
+            messages: convertMessagesToSimpleList("objective", untimedFragements),
             contextInfoAfter: null,
         }
     );
@@ -285,22 +285,24 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
     if (currentWeatherAtLocation !== newWeatherAtLocation) {
         console.log(`Time-Forwards: Weather at ${characterState.location} changed from ${currentWeatherAtLocation} to ${newWeatherAtLocation} after time advanced.`);
         if (userState.conversationId) {
+            const fragments = [
+                "The weather at ",
+                {
+                    foundAs: /** @type {"locations"} */ ("locations"),
+                    identifiers: [characterState.location],
+                    type: /** @type {"identifier"} */ ("identifier"),
+                    text: engine.deObject.world.locations[characterState.location].name,
+                },
+                " has changed from " + currentWeatherAtLocation + " to " + newWeatherAtLocation + ".",
+            ];
             await engine.deObject.utils.conversations.addMessageToConversation(userState.conversationId, {
                 canOnlyBeSeenByCharacters: null,
                 characterId: null,
                 content: [
                     {
                         type: "narration",
-                        fragments: [
-                            "The weather at ",
-                            {
-                                foundAs: "locations",
-                                identifiers: [characterState.location],
-                                type: "identifier",
-                                text: engine.deObject.world.locations[characterState.location].name,
-                            },
-                            " has changed from " + currentWeatherAtLocation + " to " + newWeatherAtLocation + ".",
-                        ]
+                        fragments: fragments,
+                        displayFragments: fragments,
                     }
                 ],
                 emotion: null,

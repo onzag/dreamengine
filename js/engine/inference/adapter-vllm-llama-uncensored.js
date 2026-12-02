@@ -13,8 +13,10 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      * @param {{
      *   host?: string;
      *   embeddingHost?: string;
+     *   nliClassifierHost?: string;
      *   apiKey?: string;
      *   embeddingApiKey?: string;
+     *   nliClassifierApiKey?: string;
      *   temperature?: number;
      *   topP?: number;
      *   topK?: number;
@@ -24,10 +26,10 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      *   analysisTopK?: number;
      *   analysisRepetitionPenalty?: number;
      *   analysisReasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
-     *   useExperimentalTestMode?: boolean;
      *   model?: string;
      *   analysisModel?: string;
      *   embeddingModel?: string;
+     *   nliClassifierModel?: string;
      *   reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
      *   advanced: Record<string, {
      *     thinkingTags?: string[] | null;
@@ -62,11 +64,6 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      * @returns {Promise<number>}
      */
     async countTokens(text, modelId) {
-        if (this.useExperimentalTestMode) {
-            // No server to tokenize against; use the base approximation.
-            return super.countTokens(text, modelId);
-        }
-
         if (!this.connected || !this.selectedModel) {
             throw new Error("Adapter is not initialized");
         }
@@ -116,7 +113,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
             throw new Error('Unexpected response from vLLM /tokenize: ' + JSON.stringify(data));
         }
 
-        // Fallback: rough approximation (same ratio used in test mode)
+        // Fallback: rough approximation
         return Math.ceil(text.length / 4);
     }
 

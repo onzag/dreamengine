@@ -3,20 +3,6 @@ import { DEngine } from "../index.js";
 import { InferenceAdapterVLLandLlamaMUncensored } from "./adapter-vllm-llama-uncensored.js";
 import { BaseInferenceAdapter } from "./base.js";
 
-// Optional dependency: `gbnf` is declared as an optionalDependency in
-// package.json, so it may or may not be present at runtime. We attempt a
-// dynamic ESM import of its bundled `dist/index.js` using a path that
-// resolves identically under both electron (file://) and the web server
-// (which mounts node_modules/gbnf at /node_modules/gbnf). If the import
-// fails (package not installed), the experimental test-mode toggle is
-// simply hidden.
-let gbnfAvailable = false;
-let gbnfDetected = false;
-const gbnfDetectionPromise = import('../../../node_modules/gbnf/dist/index.js')
-    .then(() => { gbnfAvailable = true; })
-    .catch(() => { /* optional dependency not installed */ })
-    .finally(() => { gbnfDetected = true; });
-
 /**
  * @type {Object<string, {checkConfig: (getConfigValue: (key: string) => Promise<any>) => Promise<{title: string, message: string} | null>, buildConfig: (getConfigValue: (key: string) => Promise<any>) => Promise<any>, build: (engine: DEngine, getConfigValue: (key: string) => Promise<any>) => Promise<BaseInferenceAdapter>, hasSelfSignedOption?: boolean, settings: import("../setting").SettingsFunction}>}>}
  */
@@ -41,7 +27,7 @@ export const INFERENCE_ADAPTERS = {
             },
             nliClassifierHost: {
                 label: "NLI Classifier Host",
-                description: "The base URL of the NLI classifier server, because this is not part of the OpenAI standard, it searches for a de/nli/ endpoint, only supported natively by the DreamServer API host",
+                description: "The base URL of a server that supports DreamServer’s /de/models and /de/entailment endpoints. Leave blank to look for a classifier on the inference host.",
                 default: "",
                 type: "string",
                 placeholder: "Enter NLI classifier host",
@@ -62,7 +48,7 @@ export const INFERENCE_ADAPTERS = {
             },
             nliClassifierApiKey: {
                 label: "NLI Classifier API Key",
-                description: "API key for the NLI classifier server. Leave blank if the server does not require authentication or if not using a separate NLI classifier host.",
+                description: "API key for the NLI classifier server. If left blank, the inference API key is used only when both services share a host.",
                 default: "",
                 type: "string",
                 placeholder: "Enter NLI classifier API key",
@@ -87,6 +73,13 @@ export const INFERENCE_ADAPTERS = {
                 default: "",
                 type: "string",
                 placeholder: "Enter embedding model name, or leave blank for default",
+            },
+            nliClassifierModel: {
+                label: "NLI Classifier Model",
+                description: "The model ID listed by the NLI server. Leave blank to use the default classifier or the only available classifier.",
+                default: "",
+                type: "string",
+                placeholder: "Enter NLI classifier model name, or leave blank for default",
             },
             reasoningEffort: {
                 label: "Reasoning Effort",
@@ -176,25 +169,20 @@ export const INFERENCE_ADAPTERS = {
             },
             advancedVLLMLLAMA: {
                 label: "Advanced Model Configuration",
-                description: "Overrides to use for specific models. This is an advanced feature and should only be used if you know what you're doing. The format is a JSON object where keys are model IDs and values are objects with the following optional properties: `thinkingTags` (array of strings), `reasoningField` (string), `nativeReasoning` (boolean), `reasoningEffortMap` (object mapping none, low, medium, high, xhigh, or max to provider-specific strings, e.g. {\"xhigh\":\"high\",\"max\":\"high\"}; omitted levels pass through unchanged; applies to main and analysis requests on all server types), `supportedLanguages` (array of language codes; use * for all languages), and `default`, `defaultAnalysis`, `defaultEmbedding` (booleans). These override metadata from /de/models (falling back to /v1/models). Fireworks uses /v1/models directly and requires manual reasoning metadata. Multiple defaults can serve different languages.",
+                description: "Overrides to use for specific models, required for other servers other than DreamServer. This is an advanced feature and should only be used if you know what you're doing. The format is a JSON object where keys are model IDs and values are objects with the following optional properties: `thinkingTags` (array of strings), `reasoningField` (string), `nativeReasoning` (boolean), `reasoningEffortMap` (object mapping none, low, medium, high, xhigh, or max to provider-specific strings, e.g. {\"xhigh\":\"high\",\"max\":\"high\"}; omitted levels pass through unchanged; applies to main and analysis requests on all server types), `supportedLanguages` (array of language codes; use * for all languages), and `default`, `defaultAnalysis`, `defaultEmbedding`, `defaultNLIClassifier` (booleans). These override metadata from /de/models (falling back to /v1/models for chat and embeddings only). Fireworks uses /v1/models directly for chat and embeddings and requires manual reasoning metadata. Multiple defaults can serve different languages.",
                 default: "",
                 type: "text",
                 placeholder: "Enter model metadata overrides as JSON, or leave blank to use server metadata",
             },
-            useExperimentalTestMode: await gbnfDetectionPromise.then(() => (gbnfAvailable ? {
-                label: "Use Experimental Test Mode",
-                placeholder: "Enable experimental test mode",
-                description: "A developer mode that generates random sentences on inference, meant for expert testing and debugging. This mode is only available if the optional dependency 'gbnf' is installed.",
-                default: false,
-                type: "boolean",
-            } : null)),
         }),
         hasSelfSignedOption: true,
         build: async (engine, getConfigValue) => new InferenceAdapterVLLandLlamaMUncensored(engine, {
             host: await getConfigValue("host") || "https://localhost:8765",
             embeddingHost: await getConfigValue("embeddingHost"),
+            nliClassifierHost: await getConfigValue("nliClassifierHost"),
             apiKey: await getConfigValue("apiKey"),
             embeddingApiKey: await getConfigValue("embeddingApiKey"),
+            nliClassifierApiKey: await getConfigValue("nliClassifierApiKey"),
             temperature: await getConfigValue("temperature"),
             topP: await getConfigValue("topP") || 0.95,
             topK: await getConfigValue("topK") ?? -1,
@@ -204,10 +192,10 @@ export const INFERENCE_ADAPTERS = {
             analysisTopK: await getConfigValue("analysisTopK") ?? -1,
             analysisRepetitionPenalty: await getConfigValue("analysisRepetitionPenalty") || 1.0,
             analysisReasoningEffort: await getConfigValue("analysisReasoningEffort") || "medium",
-            useExperimentalTestMode: await getConfigValue("useExperimentalTestMode") || false,
             model: await getConfigValue("model"),
             analysisModel: await getConfigValue("analysisModel"),
             embeddingModel: await getConfigValue("embeddingModel"),
+            nliClassifierModel: await getConfigValue("nliClassifierModel"),
             reasoningEffort: await getConfigValue("reasoningEffort") || "medium",
             advanced: JSON.parse((await getConfigValue("advancedVLLMLLAMA")) || "{}"),
         }),
@@ -216,8 +204,10 @@ export const INFERENCE_ADAPTERS = {
             return {
                 host,
                 embeddingHost: await getConfigValue("embeddingHost"),
+                nliClassifierHost: await getConfigValue("nliClassifierHost"),
                 apiKey: await getConfigValue("apiKey"),
                 embeddingApiKey: await getConfigValue("embeddingApiKey"),
+                nliClassifierApiKey: await getConfigValue("nliClassifierApiKey"),
                 temperature: await getConfigValue("temperature"),
                 topP: await getConfigValue("topP"),
                 topK: await getConfigValue("topK"),
@@ -227,10 +217,10 @@ export const INFERENCE_ADAPTERS = {
                 analysisTopK: await getConfigValue("analysisTopK"),
                 analysisRepetitionPenalty: await getConfigValue("analysisRepetitionPenalty"),
                 analysisReasoningEffort: await getConfigValue("analysisReasoningEffort") || "medium",
-                useExperimentalTestMode: await getConfigValue("useExperimentalTestMode") || false,
                 model: await getConfigValue("model"),
                 analysisModel: await getConfigValue("analysisModel"),
                 embeddingModel: await getConfigValue("embeddingModel"),
+                nliClassifierModel: await getConfigValue("nliClassifierModel"),
                 reasoningEffort: await getConfigValue("reasoningEffort") || "medium",
                 advancedVLLMLLAMA: await getConfigValue("advancedVLLMLLAMA"),
             };

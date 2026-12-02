@@ -57,12 +57,22 @@ import { DEngine } from "../index.js";
  */
 
 /**
+ * @typedef {object} LyricismSettings
+ * @property {NonNullable<"none" | "low" | "medium" | "high">} lyricism - Narrative effect for narration and eligible dialogue beats
+ * @property {string[]} lyricalEffects - Narrative lyrical effects
+ * @property {string[]} avoidWords - Words to avoid in the generated text
+ * @property {string[]} useWords - Words to use in the generated text
+ */
+
+/**
  * @typedef {object} DialogueStep
  * @property {"dialogue"} type
  * @property {string[]} availableModes
  * @property {string[]} availableSounds
  * @property {string | null} forcedMode
  * @property {string[]} forcedSounds
+ * @property {number} thirdPersonBeatChance
+ * @property {number} soundsOnlyChance
  */
 
 /**
@@ -77,6 +87,20 @@ import { DEngine } from "../index.js";
  * The first next() yields the emotions selected after discovery, with get_next_step pending.
  * Each next(step) yields its fragment. Send next(null) to close the conversation.
  * @typedef {AsyncGenerator<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | StoryFragmentEmotions, void, StoryFragmentStep | null>} StoryFragmentGenerator
+ */
+
+/** @typedef {"no" | "only" | "always"} NLIReverseMode */
+
+/**
+ * @typedef {{
+ *   index: number;
+ *   contradiction?: number;
+ *   entailment?: number;
+ *   neutral?: number;
+ *   reverseContradiction?: number;
+ *   reverseEntailment?: number;
+ *   reverseNeutral?: number;
+ * }} NLIResult
  */
 
 export class BaseInferenceAdapter {
@@ -105,8 +129,24 @@ export class BaseInferenceAdapter {
         throw new Error("Method 'initialize()' must be implemented.");
     }
 
+    /**
+     * @param {string} premise
+     * @param {string[]} hypotheses
+     * @param {NLIReverseMode} [calculateReverses]
+     * @returns {Promise<NLIResult[]>}
+     */
+    async getNLIFor(premise, hypotheses, calculateReverses = "no") {
+        throw new Error("This inference adapter does not support NLI.");
+    }
+
     async ensureInitialized() {
         throw new Error("Method 'ensureInitialized()' must be implemented.");
+    }
+
+    /** @param {string[]} texts @returns {Promise<number[][]>} */
+    async getEmbeddingFor(texts) {
+        if (texts.length === 0) return [];
+        throw new Error("This inference adapter does not support embeddings.");
     }
 
     /**
@@ -135,6 +175,21 @@ export class BaseInferenceAdapter {
         options,
     ) {
         throw new Error("Method 'inferNextStoryFragmentFor()' must be implemented.");
+    }
+
+    /**
+     * 
+     * @param {DEObject} DE 
+     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
+     * @param {LyricismSettings} options
+     * @returns {Promise<Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>>}
+     */
+    async applyLyricism(
+        DE,
+        fragments,
+        options,
+    ) {
+        throw new Error("Method 'applyLyricism()' must be implemented.");
     }
 
     /**
