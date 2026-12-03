@@ -68,10 +68,7 @@ engine.exports = {
         //     isCharacter: true,
         //     isStoryMasterMessage: false,
         //     isRejectedMessage: false,
-        //     summariesByCharacterId: {},
-        //     rumors: [],
         //     characterId: null,
-        //     singleSummary: null,
         // }, {
         //     ghost: true,
         // });
@@ -781,6 +778,7 @@ engine.exports = {
 
     onWorldInitialized(DE) {
         DE.utils.characters.newTriggerInAllCharacters({
+            reality: "actual",
             type: "yes_no",
             question: () => ({ question: (info) => `has ${info.char.name} returned to a pressurized environment successfully?` }),
             runIf: (char) => {
@@ -795,6 +793,7 @@ engine.exports = {
         });
 
         DE.utils.characters.newTriggerInAllCharacters({
+            reality: "actual",
             type: "yes_no",
             question: () => ({ question: (info) => `has ${info.char.name} put on a space suit?` }),
             runIf: (char) => {
@@ -809,6 +808,7 @@ engine.exports = {
         });
 
         DE.utils.characters.newTriggerInAllCharacters({
+            reality: "actual",
             type: "yes_no",
             question: () => ({ question: (info) => `has ${info.char.name} taken a hot shower or used a heater?` }),
             runIf: (char) => {
@@ -822,6 +822,7 @@ engine.exports = {
         });
 
         DE.utils.characters.newTriggerInAllCharacters({
+            reality: "actual",
             type: "yes_no",
             question: () => ({ question: (info) => `has ${info.char.name} put on a blanket, warm clothes or similar?` }),
             runIf: (char) => {

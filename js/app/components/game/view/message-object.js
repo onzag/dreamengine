@@ -95,8 +95,8 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
         const narrationKey = (/** @type {DEConversationMessageNarrationFragment[]} */ fragments) =>
             fragments.map(fragment => typeof fragment === 'string' ? fragment
                 : [fragment.text, fragment.identifiers, fragment.foundAs]);
-        const renderedFragments = content.type !== 'dialogue' ? narrationKey(content.displayFragments ?? content.fragments)
-            : (content.displayFragments ?? content.fragments).map(fragment => [fragment.type,
+        const renderedFragments = content.type !== 'dialogue' ? narrationKey(content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments)
+            : (content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments).map(fragment => [fragment.type,
                 fragment.type === 'sound' ? fragment.text : narrationKey(fragment.fragments)]);
         const key = JSON.stringify([selectionKey, content.type, renderedFragments]);
         if (key === this.contentKey) { this.resume(); return; }
@@ -113,11 +113,11 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
         const onIdentifier = (/** @type {string} */ id, /** @type {DEConversationMessageFragmentIdentifier['foundAs']} */ foundAs) =>
             openIdentifierDialog(id, foundAs, this, this.currentPerspective);
         if (content.type !== 'dialogue') {
-            this.text.append(...createNarrationNodes(content.displayFragments ?? content.fragments, onIdentifier));
+            this.text.append(...createNarrationNodes(content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments, onIdentifier));
         } else {
             let previousText = '';
             let previousMode = '';
-            for (const fragment of content.displayFragments ?? content.fragments) {
+            for (const fragment of content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments) {
                 const span = document.createElement('span');
                 span.className = fragment.type === 'narration' ? 'aside' : fragment.type;
                 if (fragment.type === 'sound') {

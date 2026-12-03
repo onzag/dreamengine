@@ -20,8 +20,8 @@ import { runIntimacyActions } from "./triggers-run-4.js";
 /** @param {import('./triggers-run-2.js').TriggerContext} context */
 export async function runBondTriggers(context) {
     const {
-        engine, character, deObject, characterName, lastCycleMessagesInfo, questioningAgent,
-        initializeAgent, microInjections, microVoices, smallQuestionsCache,
+        engine, character, deObject, characterName, lastCycleMessagesInfo,
+        perceptionQuestioningAgent, initializePerceptionAgent, microInjections, microVoices, smallQuestionsCache,
     } = context;
 
     // TODO this needs to be refactored to what is sex fullfillment for the character?
@@ -29,6 +29,7 @@ export async function runBondTriggers(context) {
 
     const sexualFullfillmentQuestion = "Has " + characterName + " had an orgasm or completed a sexual act in the story to analyze?";
     await runQuestion(engine, character, {
+        reality: "perceived",
         type: "yes_no",
         question: () => ({ question: sexualFullfillmentQuestion }),
         /**
@@ -39,8 +40,8 @@ export async function runBondTriggers(context) {
         },
     }, {
         lastCycleMessagesInfo,
-        questioningAgent,
-        initializeAgent,
+        questioningAgent: perceptionQuestioningAgent,
+        initializeAgent: initializePerceptionAgent,
     });
 
     const isSexuallyFullfiled = smallQuestionsCache[sexualFullfillmentQuestion];
@@ -125,6 +126,7 @@ export async function runBondTriggers(context) {
                     });
                     if (!smallQuestionsCache[questionText]) {
                         await runQuestion(engine, character, {
+                            reality: "perceived",
                             type: "yes_no",
                             question: () => ({ question: questionText }),
                             /**
@@ -135,8 +137,8 @@ export async function runBondTriggers(context) {
                             },
                         }, {
                             lastCycleMessagesInfo,
-                            questioningAgent,
-                            initializeAgent,
+                            questioningAgent: perceptionQuestioningAgent,
+                            initializeAgent: initializePerceptionAgent,
                         });
                     }
 
@@ -198,6 +200,7 @@ export async function runBondTriggers(context) {
 
                 if (!smallQuestionsCache[questionOfSex]) {
                     await runQuestion(engine, character, {
+                        reality: "perceived",
                         type: "yes_no",
                         question: () => ({ question: questionOfSex }),
                         /**
@@ -208,8 +211,8 @@ export async function runBondTriggers(context) {
                         },
                     }, {
                         lastCycleMessagesInfo,
-                        questioningAgent,
-                        initializeAgent,
+                        questioningAgent: perceptionQuestioningAgent,
+                        initializeAgent: initializePerceptionAgent,
                     });
                 }
 
@@ -217,6 +220,7 @@ export async function runBondTriggers(context) {
 
                 if (!engagedInSex && !smallQuestionsCache[questionOfProposedSex] && character.speciesType !== "animal") {
                     await runQuestion(engine, character, {
+                        reality: "perceived",
                         type: "yes_no",
                         question: () => ({ question: questionOfProposedSex }),
                         /**
@@ -227,8 +231,8 @@ export async function runBondTriggers(context) {
                         },
                     }, {
                         lastCycleMessagesInfo,
-                        questioningAgent,
-                        initializeAgent,
+                        questioningAgent: perceptionQuestioningAgent,
+                        initializeAgent: initializePerceptionAgent,
                     });
                 }
 
@@ -260,6 +264,7 @@ export async function runBondTriggers(context) {
 
                     if (!smallQuestionsCache[questionOfIntimateAffection]) {
                         await runQuestion(engine, character, {
+                            reality: "perceived",
                             type: "yes_no",
                             question: () => ({ question: questionOfIntimateAffection }),
                             /**
@@ -270,8 +275,8 @@ export async function runBondTriggers(context) {
                             },
                         }, {
                             lastCycleMessagesInfo,
-                            questioningAgent,
-                            initializeAgent,
+                            questioningAgent: perceptionQuestioningAgent,
+                            initializeAgent: initializePerceptionAgent,
                         });
                     }
 
@@ -281,6 +286,7 @@ export async function runBondTriggers(context) {
 
                     if (!receivedIntimateAffection && !smallQuestionsCache[questionOfProposedIntimateAffection] && character.speciesType !== "animal") {
                         await runQuestion(engine, character, {
+                            reality: "perceived",
                             type: "yes_no",
                             question: () => ({ question: questionOfProposedIntimateAffection }),
                             /**
@@ -291,8 +297,8 @@ export async function runBondTriggers(context) {
                             }
                         }, {
                             lastCycleMessagesInfo,
-                            questioningAgent,
-                            initializeAgent,
+                            questioningAgent: perceptionQuestioningAgent,
+                            initializeAgent: initializePerceptionAgent,
                         });
                     }
 
@@ -322,6 +328,7 @@ export async function runBondTriggers(context) {
 
                         if (!smallQuestionsCache[questionOfAffection]) {
                             await runQuestion(engine, character, {
+                                reality: "perceived",
                                 type: "yes_no",
                                 question: () => ({ question: questionOfAffection }),
                                 /**
@@ -332,8 +339,8 @@ export async function runBondTriggers(context) {
                                 },
                             }, {
                                 lastCycleMessagesInfo,
-                                questioningAgent,
-                                initializeAgent,
+                                questioningAgent: perceptionQuestioningAgent,
+                                initializeAgent: initializePerceptionAgent,
                             });
                         }
 
@@ -343,6 +350,7 @@ export async function runBondTriggers(context) {
 
                         if (!receivedAffection && !smallQuestionsCache[questionOfProposedAffection] && character.speciesType !== "animal") {
                             await runQuestion(engine, character, {
+                                reality: "perceived",
                                 type: "yes_no",
                                 question: () => ({ question: questionOfProposedAffection }),
                                 /**
@@ -353,8 +361,8 @@ export async function runBondTriggers(context) {
                                 },
                             }, {
                                 lastCycleMessagesInfo,
-                                questioningAgent,
-                                initializeAgent,
+                                questioningAgent: perceptionQuestioningAgent,
+                                initializeAgent: initializePerceptionAgent,
                             });
                         }
 

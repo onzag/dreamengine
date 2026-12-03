@@ -89,7 +89,7 @@ export async function calculateEmotionForCharacter(engine, character, actionsToT
         const generator = engine.inferenceAdapter.runQuestioningCustomAgentOn("talk", {
             system: systemPromptForEmotion,
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList("objective", allMessagesForStory.messages),
+            messages: convertMessagesToSimpleList("perception", allMessagesForStory.messages),
             contextInfoAfter: ([
                 emotionsList,
                 keepInMindText,

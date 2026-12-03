@@ -162,6 +162,7 @@ export async function initializeNewGame(game) {
         playMode,
         userMode,
         lyricism,
+        lyricismAppliesTo: userMode !== 'standard' && lyricism !== 'none' && game.getAttribute('lyricism-applies-to') === 'party' ? 'party' : 'user',
         lyricalEffects: lyricism !== 'none' && lyricalEffect ? [lyricalEffect] : [],
     });
 

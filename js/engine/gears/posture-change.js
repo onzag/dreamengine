@@ -190,20 +190,16 @@ export default async function calculatePostureChange(engine, character) {
                     content: [
                         {
                             type: "narration",
-                            fragments: narrationParsed,
-                            displayFragments: narrationParsed,
+                            objectiveFragments: narrationParsed,
                         },
                     ],
                     characterId: null,
                     isCharacter: false,
                     isRejectedMessage: false,
                     isStoryMasterMessage: true,
-                    singleSummary: null,
                     emotion: null,
                     emotionalRange: null,
-                    rumors: [],
                     metadata: {},
-                    summariesByCharacterId: {},
                 });
             }
         }

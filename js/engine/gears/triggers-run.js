@@ -35,7 +35,7 @@ export default async function runAllTriggersFor(engine, character) {
     });
 
     const systemPrompt = `You are an assistant and social dynamics analyst that helps analyze interactions involving ${characterName}.`;
-    const questioningAgent = engine.inferenceAdapter.runQuestioningCustomAgentOn(
+    const objectiveQuestioningAgent = engine.inferenceAdapter.runQuestioningCustomAgentOn(
         "questions-run",
         {
             system: engine.inferenceAdapter.buildSystemPromptForQuestioningAgent(systemPrompt, [
@@ -46,40 +46,80 @@ export default async function runAllTriggersFor(engine, character) {
             contextInfoAfter: null,
         },
     );
+    const perceptionQuestioningAgent = engine.inferenceAdapter.runQuestioningCustomAgentOn(
+        "questions-run",
+        {
+            system: engine.inferenceAdapter.buildSystemPromptForQuestioningAgent(systemPrompt, [
+                "The character might have been referred as its id " + JSON.stringify(character.id) + " in the story to analyze, as the id part of an <id:name> identifier, if the id is the same, the character is the same, make sure to check for that as well.",
+            ], null),
+            contextInfoBefore: null,
+            messages: convertMessagesToSimpleList("perception", lastCycleMessagesInfo.messages),
+            contextInfoAfter: null,
+        },
+    );
 
-    let initialized = false;
+    let initializedObjective = false;
+    let initializedPerception = false;
 
-    const initializeAgent = async () => {
-        if (initialized) {
+    const initializeObjectiveAgent = async () => {
+        if (initializedObjective) {
             return;
         }
-        const ready = await questioningAgent.next();
+        const ready = await objectiveQuestioningAgent.next();
         if (ready.done) {
             throw new Error("Failed to initialize questioning agent");
         }
-        initialized = true;
+        initializedObjective = true;
     }
 
-    for (const trigger of character.triggers) {
+    const initializePerceptionAgent = async () => {
+        if (initializedPerception) {
+            return;
+        }
+        const ready = await perceptionQuestioningAgent.next();
+        if (ready.done) {
+            throw new Error("Failed to initialize questioning agent");
+        }
+        initializedPerception = true;
+    }
+
+    const objectiveTriggers = character.triggers.filter(trigger => trigger.reality === "actual");
+    const perceptionTriggers = character.triggers.filter(trigger => trigger.reality === "perceived");
+
+    for (const trigger of objectiveTriggers) {
         await runQuestion(engine, character, trigger, {
             lastCycleMessagesInfo,
-            questioningAgent,
-            initializeAgent,
+            questioningAgent: objectiveQuestioningAgent,
+            initializeAgent: initializeObjectiveAgent,
+        });
+    }
+
+    if (initializedObjective) {
+        await objectiveQuestioningAgent.next(null);
+        await objectiveQuestioningAgent.return();
+    }
+
+    for (const trigger of perceptionTriggers) {
+        await runQuestion(engine, character, trigger, {
+            lastCycleMessagesInfo,
+            questioningAgent: perceptionQuestioningAgent,
+            initializeAgent: initializePerceptionAgent,
         });
     }
 
     /** @type {import('./triggers-run-2.js').TriggerContext} */
     const context = {
-        engine, character, deObject, characterName, lastCycleMessagesInfo, questioningAgent, initializeAgent,
+        engine, character, deObject, characterName, lastCycleMessagesInfo,
+        perceptionQuestioningAgent, initializePerceptionAgent,
         microInjections: [], microVoices: [], smallQuestionsCache: {},
     };
 
     await runStateTriggers(context);
     await runBondTriggers(context);
 
-    if (initialized) {
-        await questioningAgent.next(null);
-        await questioningAgent.return();
+    if (initializedPerception) {
+        await perceptionQuestioningAgent.next(null);
+        await perceptionQuestioningAgent.return();
     }
 
     return {

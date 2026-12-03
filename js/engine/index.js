@@ -207,8 +207,15 @@ export function createCharacterFromUser(user) {
         initiative: 1,
         state: {},
         temp: {},
-        schizophrenia: 0,
-        schizophrenicVoiceDescription: "",
+        schizophrenia: {
+            perceptionRewriteProbability: 0,
+            perceptionRewrite: "",
+            voices: {},
+            objectiveEffect: "",
+            objectiveEffectProbability: 0,
+            perceptionRewriteAffectsDialogue: false,
+            thinkingEffect: "",
+        },
         stateDefinitions: {},
         sex: user.sex,
         strangerInitiative: 1,
@@ -248,7 +255,7 @@ export function createCharacterFromUser(user) {
 }
 
 /**
- * @typedef {Partial<Pick<DEObject, "playMode" | "userMode">> & Pick<DENarrationStyle, "lyricism" | "lyricalEffects">} EngineInitializeOptions
+ * @typedef {Partial<Pick<DEObject, "playMode" | "userMode">> & Pick<DENarrationStyle, "lyricism" | "lyricalEffects"> & { lyricismAppliesTo?: "user" | "party" }} EngineInitializeOptions
  */
 
 export class DEngine {
@@ -338,18 +345,6 @@ export class DEngine {
      */
     setWorldRulesDisabled(disabled) {
         this.disabledWorldRules = disabled;
-    }
-
-    /**
-     * Makes the user character schizophrenic which changes the behaviour
-     * of the testing of world rules, so the character is free to hallucinate
-     * instead of being constrained by reality
-     */
-    enableSchizophreniaModeForUser() {
-        if (!this.deObject) {
-            throw new Error("DEngine not initialized");
-        }
-        this.deObject.characters[this.deObject.user].schizophrenia = 1;
     }
 
     /**
@@ -454,7 +449,7 @@ export class DEngine {
      * @param {Omit<DEMinimalCharacterReference, "id" | "scriptGivenId" | "script"> | null} user
      * @param {EngineInitializeOptions} [options]
      */
-    async initialize(user, { playMode = "player", userMode = "standard", lyricism = "none", lyricalEffects = [] } = {}) {
+    async initialize(user, { playMode = "player", userMode = "standard", lyricism = "none", lyricalEffects = [], lyricismAppliesTo = "user" } = {}) {
         if (this.initialized) {
             throw new Error("DEngine already initialized");
         }
@@ -470,6 +465,7 @@ export class DEngine {
         this.deObject = {
             user: "",
             party: [],
+            lyricismAppliesTo: lyricismAppliesTo,
             world: {
                 metadata: {},
                 name: "Unnamed World",
@@ -1873,20 +1869,19 @@ export class DEngine {
                 content: [
                     {
                         type: "narration",
-                        fragments: objectiveNarrationParsed,
-                        displayFragments: narrationParsed,
+                        objectiveFragments: objectiveNarrationParsed,
+                        displayFragments: objectiveNarrationParsed !== narrationParsed ? narrationParsed : undefined,
                     },
                 ],
                 characterId: null,
                 isCharacter: false,
                 isRejectedMessage: false,
                 isStoryMasterMessage: true,
-                singleSummary: null,
                 emotion: null,
                 emotionalRange: null,
-                rumors: [],
                 metadata: {},
-                summariesByCharacterId: {},
+            }, {
+                lyricism: objectiveNarrationParsed !== narrationParsed ? "none" : "auto",
             });
 
             scene.sceneStarted && await scene.sceneStarted(scene);

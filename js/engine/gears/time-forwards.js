@@ -301,8 +301,7 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
                 content: [
                     {
                         type: "narration",
-                        fragments: fragments,
-                        displayFragments: fragments,
+                        objectiveFragments: fragments,
                     }
                 ],
                 emotion: null,
@@ -311,9 +310,6 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
                 isRejectedMessage: false,
                 isStoryMasterMessage: true,
                 metadata: {},
-                rumors: [],
-                singleSummary: null,
-                summariesByCharacterId: {},
             });
         }
     }

@@ -52,14 +52,11 @@ const messageFields = {
     untimed: "boolean",
     isProcessingSideEffects: "boolean",
     canOnlyBeSeenByCharacters: "json",
-    singleSummary: "text",
-    summariesByCharacterId: "json",
     perspectiveMessageByCharacterId: "json",
     perspectiveByCharacterId: "json",
     emotion: "text",
     emotionalRange: "json",
     metadata: "json",
-    rumors: "json",
 };
 
 /** @param {string} name */

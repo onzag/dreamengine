@@ -271,8 +271,7 @@ export async function* getHistory(engine, character, options) {
                 content: [
                     {
                         type: "narration",
-                        fragments: summaryFragments,
-                        displayFragments: summaryFragments,
+                        objectiveFragments: summaryFragments,
                     },
                 ],
                 characterId: null,
@@ -395,8 +394,7 @@ export async function* getHistory(engine, character, options) {
                     content: [
                         {
                             type: "narration",
-                            fragments: interactionFragments,
-                            displayFragments: interactionFragments,
+                            objectiveFragments: interactionFragments,
                         },
                     ],
                     id: null,
@@ -424,7 +422,7 @@ export async function* getHistory(engine, character, options) {
 }
 
 /**
- * @param {"objective" | "display"} displayMode
+ * @param {"objective" | "perception" | "display"} displayMode
  * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} content
  * @param {string} name
  * @param {string|null} characterId
@@ -447,7 +445,8 @@ function convertContentToSimpleList(
     for (const contentPart of content) {
         if (contentPart.type === "narration" || contentPart.type === "thought") {
             let message = contentPart.type === "thought" ? "" : "*";
-            for (const fragment of (displayMode === "display" ? contentPart.displayFragments : contentPart.fragments)) {
+            const fragmentsToDisplay = (displayMode === "display" ? (contentPart.displayFragments ?? contentPart.perceivedFragments ?? contentPart.objectiveFragments) : displayMode === "perception" ? (contentPart.perceivedFragments ?? contentPart.objectiveFragments) : contentPart.objectiveFragments);
+            for (const fragment of fragmentsToDisplay) {
                 if (typeof fragment === "string") {
                     message += fragment;
                 } else if (fragment.type === "identifier") {
@@ -468,7 +467,8 @@ function convertContentToSimpleList(
             // goes back inside asterisks, and voice/sound tags back inside square brackets.
             // The stored fragments never contain these markers themselves.
             const pieces = [];
-            for (const fragment of (displayMode === "display" ? contentPart.displayFragments : contentPart.fragments)) {
+            const fragmentsToDisplay = (displayMode === "display" ? (contentPart.displayFragments ?? contentPart.perceivedFragments ?? contentPart.objectiveFragments) : displayMode === "perception" ? (contentPart.perceivedFragments ?? contentPart.objectiveFragments) : contentPart.objectiveFragments);
+            for (const fragment of fragmentsToDisplay) {
                 if (fragment.type === "sound") {
                     const text = (fragment.text || "").trim();
                     if (!text) {
@@ -505,7 +505,7 @@ function convertContentToSimpleList(
 }
 
 /**
- * @param {"objective" | "display"} displayMode
+ * @param {"objective" | "perception" | "display"} displayMode
  * @param {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>, name: string, storyMaster: boolean, characterId: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>} messages
  * @returns {Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>}
  */
@@ -643,7 +643,7 @@ export async function getStoryFragment(engine, character, options) {
                 }
                 for (const contentBit of generator.value.content) {
                     if (contentBit.type === "narration") {
-                        for (const fragment of contentBit.fragments) {
+                        for (const fragment of [...contentBit.objectiveFragments, ...(contentBit.perceivedFragments || [])]) {
                             if (typeof fragment !== "string" && fragment.type === "identifier") {
                                 for (const identifier of fragment.identifiers) {
                                     if (identifier.startsWith("character-")) {
@@ -662,7 +662,7 @@ export async function getStoryFragment(engine, character, options) {
                             }
                         }
                     } else if (contentBit.type === "dialogue") {
-                        for (const fragment of contentBit.fragments) {
+                        for (const fragment of [...contentBit.objectiveFragments, ...(contentBit.perceivedFragments || [])]) {
                             if (fragment.type === "narration") {
                                 for (const subFragment of fragment.fragments) {
                                     if (typeof subFragment !== "string" && subFragment.type === "identifier") {

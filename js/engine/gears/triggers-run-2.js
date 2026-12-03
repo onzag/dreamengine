@@ -9,8 +9,8 @@ import { runQuestion } from "./triggers-run-1.js";
  * @property {DEObject} deObject
  * @property {string} characterName
  * @property {DEStoryFragment} lastCycleMessagesInfo
- * @property {import('../inference/base.js').QuestionAgentGeneratorResponse} questioningAgent
- * @property {() => Promise<void>} initializeAgent
+ * @property {import('../inference/base.js').QuestionAgentGeneratorResponse} perceptionQuestioningAgent
+ * @property {() => Promise<void>} initializePerceptionAgent
  * @property {string[]} microInjections
  * @property {DEVoiceDescription[]} microVoices
  * @property {Record<string, boolean>} smallQuestionsCache
@@ -19,8 +19,8 @@ import { runQuestion } from "./triggers-run-1.js";
 /** @param {TriggerContext} context */
 export async function runStateTriggers(context) {
     const {
-        engine, character, deObject, characterName, lastCycleMessagesInfo, questioningAgent,
-        initializeAgent, microInjections, smallQuestionsCache,
+        engine, character, deObject, characterName, lastCycleMessagesInfo,
+        perceptionQuestioningAgent, initializePerceptionAgent, microInjections, smallQuestionsCache,
     } = context;
 
     for (const stateForCharacter of deObject.stateFor[character.id].states) {
@@ -39,6 +39,7 @@ export async function runStateTriggers(context) {
                         const question = "Has " + causantName + " apologized to " + characterName + " for causing them to become " + stateForCharacter.state + ": " + JSON.stringify(characterName + " " + cause.description) + " (done by " + causantName + ")?";
                         if (!smallQuestionsCache[question]) {
                             await runQuestion(engine, character, {
+                                reality: "perceived",
                                 type: "yes_no",
                                 question: () => ({ question }),
                                 /**
@@ -49,8 +50,8 @@ export async function runStateTriggers(context) {
                                 },
                             }, {
                                 lastCycleMessagesInfo,
-                                questioningAgent,
-                                initializeAgent,
+                                questioningAgent: perceptionQuestioningAgent,
+                                initializeAgent: initializePerceptionAgent,
                             });
                         }
 

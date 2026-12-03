@@ -29,6 +29,9 @@ class PlayOverlay extends HTMLElement {
         /** @type {import('./play/identity.js').PlayMode} */
         this.identityMode = 'player';
         this.lyricism = normalizePlayLyricism(localStorage.getItem('playLyricism'));
+        this.allowPartyLyricism = false;
+        /** @type {DEObject['lyricismAppliesTo']} */
+        this.lyricismAppliesTo = 'user';
         this.lyricalEffect = localStorage.getItem('playLyricalEffect') ?? '';
         /** @type {Set<string>} */
         this.expandedPartyNamespaces = new Set();
@@ -98,12 +101,20 @@ class PlayOverlay extends HTMLElement {
     async initializeNarration() {
         const version = ++this.availabilityVersion;
         this.narrationReady = false;
-        const [enabled, adapter, name] = await Promise.allSettled([
+        const [enabled, adapter, name, simulationType] = await Promise.allSettled([
             window.API.getConfigValue('voiceEnabled'),
             window.API.getConfigValue('voiceAdapter'),
             window.API.getConfigValue('user.name'),
+            window.API.getConfigValue('simulationType'),
         ]);
         if (!this.isConnected || version !== this.availabilityVersion) return;
+        const mode = simulationType.status === 'fulfilled' ? simulationType.value?.toLowerCase() : '';
+        this.allowPartyLyricism = mode === 'debug' || mode === 'disembodied';
+        const lyricismStep = /** @type {PlayLyricismStep | null} */ (this.root.querySelector('app-play-lyricism'));
+        if (lyricismStep) {
+            lyricismStep.allowPartyLyricism = this.allowPartyLyricism;
+            lyricismStep.updateScope();
+        }
         const adapterName = adapter.status === 'fulfilled' ? adapter.value || 'Vocalizer' : 'Vocalizer';
         this.steps = this.steps.filter(step => step.id !== 'narration');
         if (enabled.status === 'fulfilled' && enabled.value && VOICE_ADAPTERS[adapterName] && typeof window.API.listNarrators === 'function') {
@@ -224,12 +235,15 @@ class PlayOverlay extends HTMLElement {
     createLyricismStep() {
         const step = new PlayLyricismStep();
         step.level = this.lyricism;
+        step.allowPartyLyricism = this.allowPartyLyricism;
+        step.appliesTo = this.lyricismAppliesTo;
         step.effect = this.lyricalEffect;
         step.addEventListener('lyricism-change', event => {
-            const { level, effect } = /** @type {CustomEvent<{level: import('./play/lyricism.js').PlayLyricism, effect: string}>} */ (event).detail;
+            const { level, effect, appliesTo } = /** @type {CustomEvent<{level: import('./play/lyricism.js').PlayLyricism, effect: string, appliesTo: DEObject['lyricismAppliesTo']}>} */ (event).detail;
             if (level !== this.lyricism) localStorage.setItem('playLyricism', level);
             if (effect !== this.lyricalEffect) localStorage.setItem('playLyricalEffect', effect);
             this.lyricism = level;
+            this.lyricismAppliesTo = appliesTo;
             this.lyricalEffect = effect;
         });
         return step;
@@ -319,6 +333,7 @@ class PlayOverlay extends HTMLElement {
                 partyCharacters: [...this.partyScriptGivenIds],
                 voiceName: this.userSelfName,
                 lyricism: this.lyricism,
+                lyricismAppliesTo: this.allowPartyLyricism && this.lyricism !== 'none' ? this.lyricismAppliesTo : 'user',
                 lyricalEffect: this.lyricism === 'none' ? '' : this.lyricalEffect.trim(),
                 ...(this.narrationChoice !== null ? { narratorVoice: this.narrationChoice } : {}),
             },

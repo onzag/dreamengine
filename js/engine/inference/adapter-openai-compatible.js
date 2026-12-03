@@ -11,6 +11,7 @@ import { BaseInferenceAdapter } from './base.js';
 import { emotions, mergeEmotionSuggestions } from '../util/emotions.js';
 import { generateGrammarForVoice, generateNarrativeGrammar } from '../util/grammar.js';
 import { parseDialogue, parseNarration } from '../util/narration-and-dialogue.js';
+import { findBestIdentifier } from '../util/identifiers.js';
 import { whatIsWeatherLikeForCharacter } from '../util/character-info.js';
 import { makeTimestamp } from '../util/messages.js';
 import { getWeatherSystemForLocationAndWeather } from '../util/world.js';
@@ -23,26 +24,84 @@ const basicLyricismWords = new Set((
 ).split(" "));
 
 /**
+ * @param {DEConversationMessageNarrationFragment[]} paragraph
+ * @param {Record<string, string>} referAs
+ */
+function referenceDirections(paragraph, referAs) {
+    const ids = new Set(paragraph.flatMap(part => typeof part === "string" ? [] : part.identifiers));
+    return Object.entries(referAs)
+        .filter(([id, label]) => ids.has(id) && label.trim())
+        .map(([id, label]) => `When referring explicitly to ${id}, use this label: ${label}. Apply any parenthetical direction to the prose and keep it out of the marker text.`)
+        .join("\n");
+}
+
+const referenceOnlyInstruction = "Rewrite only the character references and grammar needed to follow the naming directions. Preserve the wording and meaning elsewhere.";
+
+/**
  * Restore the original identifier objects, including grouped IDs and their display metadata.
  * @param {string} text
  * @param {Map<string, DEConversationMessageFragmentIdentifier[]>} identifiers
- * @returns {DEConversationMessageNarrationFragment[] | null}
+ * @param {(ids: string, name: string) => Promise<DEConversationMessageFragmentIdentifier>} [resolvePerceivedMarker]
+ * @returns {Promise<DEConversationMessageNarrationFragment[] | null>}
  */
-function restoreLyricalIdentifiers(text, identifiers) {
+async function restoreRewriteIdentifiers(text, identifiers, resolvePerceivedMarker) {
     /** @type {DEConversationMessageNarrationFragment[]} */
     const fragments = [];
     let offset = 0;
-    for (const match of text.matchAll(/<[^<>:\s]+:[^<>]+>/gu)) {
-        const [marker] = match;
-        const identifier = identifiers.get(marker)?.shift();
+    for (const match of text.matchAll(/<([^<>:\s]+):([^<>]+)>/gu)) {
+        const [marker, ids, name] = match;
+        const original = identifiers.get(ids)?.shift();
+        const identifier = original && original.text !== name ? { ...original, text: name }
+            : original ?? await resolvePerceivedMarker?.(ids, name);
         if (!identifier) return null;
         if (match.index > offset) fragments.push(text.slice(offset, match.index));
         fragments.push(identifier);
         offset = match.index + marker.length;
     }
-    if ([...identifiers.values()].some(matches => matches.length > 0)) return null;
+    if (!resolvePerceivedMarker && [...identifiers.values()].some(matches => matches.length > 0)) return null;
     if (offset < text.length) fragments.push(text.slice(offset));
     return fragments;
+}
+
+/**
+ * @param {DEConversationMessageNarrationFragment[]} paragraph
+ * @param {string} instruction
+ * @param {(ids: string, name: string) => Promise<DEConversationMessageFragmentIdentifier>} [resolvePerceivedMarker]
+ * @returns {Generator<InferenceStep, DEConversationMessageNarrationFragment[]>}
+ */
+function* rewriteParagraph(paragraph, instruction, resolvePerceivedMarker) {
+    /** @type {Map<string, DEConversationMessageFragmentIdentifier[]>} */
+    const identifiers = new Map();
+    const source = paragraph.map(fragment => {
+        if (typeof fragment === "string") return fragment;
+        const ids = fragment.identifiers.join(",");
+        const matches = identifiers.get(ids) ?? [];
+        matches.push(fragment);
+        identifiers.set(ids, matches);
+        return `<${ids}:${fragment.text}>`;
+    }).join("");
+    if (!source.trim()) return paragraph;
+
+    let display = paragraph;
+    const maxSafetyCharacters = Math.max(1000, source.length * 4);
+    yield {
+        userMessage: instruction + "\n\n" + source,
+        maxParagraphs: 1,
+        maxSafetyCharacters,
+        continueOnError: true,
+        async acceptReply(reply) {
+            const text = reply.content.trim();
+            if (!text || reply.content.length >= maxSafetyCharacters || /[\r\n]/u.test(text)
+                || text.startsWith("*") || text.endsWith("*")) return false;
+            const leadingSpace = source.match(/^\s*/u)?.[0] ?? "";
+            const trailingSpace = source.match(/\s*$/u)?.[0] ?? "";
+            const rewritten = await restoreRewriteIdentifiers(leadingSpace + text + trailingSpace, identifiers, resolvePerceivedMarker);
+            if (!rewritten) return false;
+            display = rewritten;
+            return true;
+        },
+    };
+    return display;
 }
 
 /**
@@ -102,6 +161,9 @@ function buildNextMessageInstructions(DE, character, options, includeThirdPerson
             }
         }
         instructions.push(buildVoiceTagInstructions(options, soundOnly));
+        if (options.voiceDescription) {
+            instructions.push(options.voiceDescription);
+        }
     } else if (options.type === "thought") {
         instructions.push(`Write EXACTLY ONE line of ${formattedCharacterName}'s internal thoughts, beginning with "${formattedCharacterName} (thought):".`);
         instructions.push("Write internal thoughts only in first person, without action beats or asterisks; the thoughts must help the character reason about their situation.");
@@ -111,6 +173,11 @@ function buildNextMessageInstructions(DE, character, options, includeThirdPerson
     instructions.push(`Let ${formattedCharacterName}'s response reflect these feelings, strongest first: ${feelings}.`);
     if (options.type !== "thought") {
         instructions.push("Advance the scene with new events. Do not repeat, summarize, or paraphrase previous text.");
+    }
+
+    const delusionEffect = options.delusionEffect || null;
+    if (delusionEffect) {
+        instructions.push(`IMPORTANT: ${delusionEffect}`);
     }
     return `# Write the next message like this\n\n${instructions.join(" ")}`;
 }
@@ -162,25 +229,6 @@ export function buildVoiceTagInstructions(options, soundOnly = false) {
     instructions.push("To indicate a pause in speech, write the bracket tag [pause] (or [short pause], [medium pause], [long pause] for length). Always write pauses as bracket tags â€” never as *pause* with asterisks, since asterisks are reserved for third-person action sentences.");
 
     return instructions.join("\n");
-}
-
-/**
- * @param {string} text 
- * @returns {string}
- */
-function getLastParagraphChunkOf(text) {
-    // get the last paragraph of the text
-    const lastParagraph = text.split("\n\n").slice(-1)[0];
-    // we want to always cut it, so it always starts with ... so we always want to cut it a bit shorter
-    // by default we want to show the last 60, but we will reduce that
-    let truncateToLength = 60;
-    while (lastParagraph.length < truncateToLength && truncateToLength > 0) {
-        truncateToLength -= 10;
-    }
-    // now we will cut the paragraph to that size, then split in words and drop the first word which may have been cut in half and join again
-    const truncated = lastParagraph.slice(-truncateToLength).split(" ").slice(1).join(" ");
-    // now we can add our ellipsis
-    return "..." + truncated;
 }
 
 
@@ -259,7 +307,14 @@ function isNLIOnlyModel(model) {
  *   reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
  *   maxSafetyCharacters?: number,
  * }} InferenceOptions
- * @typedef {import('./tools.js').ResponseConstraints & {instruction?: string, tools?: DEInferenceTools}} InferenceStep
+ * @typedef {import('./tools.js').ResponseConstraints & {
+ *   instruction?: string,
+ *   tools?: DEInferenceTools,
+ *   userMessage?: string,
+ *   maxSafetyCharacters?: number,
+ *   acceptReply?: (reply: AssistantReply) => boolean | Promise<boolean>,
+ *   continueOnError?: boolean,
+ * }} InferenceStep
  */
 
 /** @param {string} grammar @param {string[]} tags @param {boolean} useUnderscores */
@@ -534,13 +589,16 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {string} model
      * @param {ChatMessage[]} messages
      * @param {InferenceOptions} options
-     * @param {readonly InferenceStep[]} steps
+     * @param {Iterable<InferenceStep>} steps
      * @returns {AsyncGenerator<AssistantReply, void>}
      */
     async *runInference(model, messages, options, steps) {
         const history = messages.slice();
         const effort = options.reasoningEffort ?? "medium";
-        for (const [index, step] of steps.entries()) {
+        let index = -1;
+        for (const step of steps) {
+            index++;
+            const previousHistoryLength = history.length;
             if (step.grammar && !step.grammar.startsWith("root ::=")) {
                 throw new Error("Grammar must start with 'root ::= ...', it is a limitation of the non-native modes so it is always enforced");
             }
@@ -549,6 +607,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
 
             const { modelEntry, payload, mappedEffort } = this.buildInferenceRequest(model, options);
+            if (step.userMessage !== undefined) history.push({ role: "user", content: step.userMessage });
 
             // Lookup requests must allow function calls before the answer grammar takes effect.
             if (step.instruction !== undefined) {
@@ -570,14 +629,24 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
             this.addExtraOptions(payload, { ...options, grammar });
             payload.messages = this.processMessagesByModel(history, modelEntry);
-            const reply = await this._chatCompletion(payload, modelEntry, text => responseCutoff(text, step, options.maxSafetyCharacters ?? 0));
+            let reply;
+            try {
+                reply = await this._chatCompletion(payload, modelEntry,
+                    text => responseCutoff(text, step, step.maxSafetyCharacters ?? options.maxSafetyCharacters ?? 0));
+            } catch (error) {
+                if (!step.continueOnError) throw error;
+                console.warn("Inference step failed", error);
+                history.length = previousHistoryLength;
+                continue;
+            }
             console.log({
                 reply,
                 payload,
                 step,
                 options,
             });
-            history.push(reply);
+            if (!step.acceptReply || await step.acceptReply(reply)) history.push(reply);
+            else history.length = previousHistoryLength;
             yield reply;
         }
     }
@@ -612,10 +681,12 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     async requestStepInstruction(lookup, modelEntry, history, tools, availableEmotions) {
         lookup.tools = Object.entries(tools).map(([name, tool]) => ({
             type: "function",
-            function: { name, description: tool.description, parameters: {
-                type: "object", properties: tool.parameters, required: tool.requiredParameters,
-                additionalProperties: false,
-            } },
+            function: {
+                name, description: tool.description, parameters: {
+                    type: "object", properties: tool.parameters, required: tool.requiredParameters,
+                    additionalProperties: false,
+                }
+            },
         }));
         const emotion = { type: "string", enum: availableEmotions };
         const stepTool = availableEmotions ? {
@@ -656,7 +727,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                         }
                         selectedEmotions = {
                             primaryEmotion: args.primaryEmotion,
-                            emotionalRange: [...new Set(/** @type {DEEmotionNames[]} */ (args.emotionalRange))].filter(value => value !== args.primaryEmotion),
+                            emotionalRange: [...new Set(/** @type {DEEmotionNames[]} */(args.emotionalRange))].filter(value => value !== args.primaryEmotion),
                         };
                     } else if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length) {
                         throw new Error("get_next_step expects an empty arguments object.");
@@ -1209,34 +1280,41 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             suggestion.emotionalRange.length && `Suggested emotional range: ${suggestion.emotionalRange.join(", ")}.`,
         ].filter(Boolean).join(" ");
 
-        const { system: systemPrompt, user: userPrompt } = await this.buildPrompt(DE, character, {
-            characterRules: await Promise.all(Object.values(character.characterRules).map(rule => typeof rule.rule === "string" ? rule.rule : rule.rule({
-                char: character,
-            }))),
-            description: options.perspective.internalDescription.general,
-            externalDescription: options.perspective.externalDescription,
-            dislikes: character.dislikes,
-            likes: character.likes,
-            lore: DE.world.lore ? typeof DE.world.lore === "string" ? DE.world.lore : await DE.world.lore({ char: character }) : "",
-            relationships: options.perspective.internalDescription.relevantRelationshipsSummary.map(({ title, summary }) => ({ title, description: summary })),
-            states: options.perspective.internalDescription.activeStates,
-            worldRules: await Promise.all(Object.values(DE.worldRules).map(rule => typeof rule.rule === "string" ? rule.rule : rule.rule({
-                char: character,
-            }))),
-            messages: options.messages,
-            nextMessageInstructions: [
-                `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use get_details_of_relationship and search_in_memory as needed to understand the situation and upcoming actions.`,
-                actions.length && "Upcoming actions for this turn:\n" + actions.join("\n"),
-                emotionGuidance && `Strong emotional suggestion for the whole turn: ${emotionGuidance}`,
-                "Finish discovery and review everything you learned before calling get_next_step. Choose the emotions that fit the character's situation, active states and upcoming actions taken together. Adjust any suggested emotions if what you learned supports a different reaction. Call get_next_step once with the primary emotion and any distinct secondary emotions the character feels (an empty range is fine).",
-            ].filter(Boolean).join("\n\n"),
-            narrativeEffects: options.narrativeEffects,
-            mute: options.mute,
-            muteReasoning: options.muteReasoning,
-            willNotGenerateDialogue: options.willNotGenerateDialogue,
-            additionalInjections: options.additionalInjections,
-            perspective: options.perspective,
-        });
+        /**
+         * @param {typeof options.perceptionMessages} messages
+         */
+        const buildPromptWithMessages = async (messages) => {
+            return await this.buildPrompt(DE, character, {
+                characterRules: await Promise.all(Object.values(character.characterRules).map(rule => typeof rule.rule === "string" ? rule.rule : rule.rule({
+                    char: character,
+                }))),
+                description: options.perspective.internalDescription.general,
+                externalDescription: options.perspective.externalDescription,
+                dislikes: character.dislikes,
+                likes: character.likes,
+                lore: DE.world.lore ? typeof DE.world.lore === "string" ? DE.world.lore : await DE.world.lore({ char: character }) : "",
+                relationships: options.perspective.internalDescription.relevantRelationshipsSummary.map(({ title, summary }) => ({ title, description: summary })),
+                states: options.perspective.internalDescription.activeStates,
+                worldRules: await Promise.all(Object.values(DE.worldRules).map(rule => typeof rule.rule === "string" ? rule.rule : rule.rule({
+                    char: character,
+                }))),
+                messages: messages,
+                nextMessageInstructions: [
+                    `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use get_details_of_relationship and search_in_memory as needed to understand the situation and upcoming actions.`,
+                    actions.length && "Upcoming actions for this turn:\n" + actions.join("\n"),
+                    emotionGuidance && `Strong emotional suggestion for the whole turn: ${emotionGuidance}`,
+                    "Finish discovery and review everything you learned before calling get_next_step. Choose the emotions that fit the character's situation, active states and upcoming actions taken together. Adjust any suggested emotions if what you learned supports a different reaction. Call get_next_step once with the primary emotion and any distinct secondary emotions the character feels (an empty range is fine).",
+                ].filter(Boolean).join("\n\n"),
+                narrativeEffects: options.narrativeEffects,
+                mute: options.mute,
+                muteReasoning: options.muteReasoning,
+                willNotGenerateDialogue: options.willNotGenerateDialogue,
+                additionalInjections: options.additionalInjections,
+                perspective: options.perspective,
+            });
+        }
+
+        const { system: systemPrompt, user: userPrompt } = await buildPromptWithMessages(options.perceptionMessages);
 
         if (this.canCountTokens()) {
             let tokensExhaustedApprox = 512; // initial buffer
@@ -1278,6 +1356,13 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         // The priming request stops at the assistant's tool call. Its tool result
         // will be the instruction built from the first step the caller sends.
         const primed = await requestInstruction(availableEmotions);
+
+        const { system: secondSystemPrompt, user: secondUserPrompt } = await buildPromptWithMessages(options.objectiveMessages);
+
+        // rewrite the prompt to use the objective messages to continue the story
+        chatMessages[0] = { role: "system", content: secondSystemPrompt };
+        chatMessages[1] = { role: "user", content: secondUserPrompt };
+
         const selectedEmotions = primed?.selectedEmotions ?? {
             primaryEmotion: /** @type {DEEmotionNames} */ (availableEmotions[0]), emotionalRange: [],
         };
@@ -1287,7 +1372,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const name = DE.utils.templates.formatCharacterName(character);
         while (step !== null) {
             if (!step) throw new Error("Send a fragment step or null after priming.");
-            const includeBeat = step.type === "dialogue" && Math.random() >= step.thirdPersonBeatChance;
+            const includeBeat = step.type === "dialogue" && Math.random() < step.thirdPersonBeatChance;
             const soundOnly = step.type === "dialogue" && Math.random() < step.soundsOnlyChance;
             let instruction = buildNextMessageInstructions(DE, character, {
                 ...step,
@@ -1318,10 +1403,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             const previousAction = step.followingAction ?? null;
             if (step.type === "dialogue") {
                 const parsed = await parseDialogue(DE, content, character);
-                step = yield { type: "dialogue", fragments: parsed, displayFragments: parsed };
+                step = yield { type: "dialogue", objectiveFragments: parsed };
             } else {
                 const parsed = await parseNarration(DE, content, character);
-                step = yield { type: step.type, fragments: parsed, displayFragments: parsed };
+                step = yield { type: step.type, objectiveFragments: parsed };
             }
 
             pendingId = undefined;
@@ -1335,25 +1420,26 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
     /**
      * @param {DEObject} DE
+     * @param {DECompleteCharacterReference} viewpoint Character receiving this version of the message
+     * @param {DECompleteCharacterReference[]} characters Relevant characters, including the viewpoint character
      * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
      * @param {import('./base.js').LyricismSettings} options
      */
-    async applyLyricism(DE, fragments, { lyricism, lyricalEffects, avoidWords, useWords }) {
-        if (lyricism === "none" || !fragments.length) return fragments;
+    async applyLyricism(DE, viewpoint, characters, fragments, { lyricism, lyricalEffects, avoidWords, useWords, referAs = {} }) {
+        if ((lyricism === "none" && !Object.keys(referAs).length) || !fragments.length) return fragments;
 
         const style = lyricism === "high"
             ? "Use lavish, florid prose, layered figurative language, bold hyperbole, and sublime or mythic imagery. Let ordinary moments take on the grandeur of a legend."
             : "Use a measured lyrical style, with rhythmic prose, vivid imagery, and restrained figurative language or hyperbole.";
-        /** @type {ChatMessage[]} */
-        const history = [{ role: "system", content: [
-            "You are a literary editor. Embellish one passage of narration at a time in its original language, point of view, and tense.",
+        const system = [
+            "You are a literary editor. Follow the editing instructions for each passage. Keep its original language, point of view, and tense unless its naming directions call for a change.",
             "Preserve the same idea, events, participants, and their relationships. Use imagery and exaggeration as figures of speech without adding story facts.",
-            "Copy every <id:name> marker exactly, including repeated markers, and integrate each naturally into the prose. Use only the markers in the current passage.",
+            "Preserve every marker ID, including grouped IDs and repeated occurrences. The label after the colon may change. Follow passage-specific naming and narrative-person directions.",
             "Avoid repeating distinctive words, images, and phrasing across passages. Keep essential terms and meaning even when a word cannot be avoided.",
             "Return only the rewritten text in one paragraph, without surrounding asterisks, a heading, or commentary.",
-            style,
+            `For passages that request embellishment: ${style}`,
             ...lyricalEffects.map(effect => `Stylistic direction: ${effect}`),
-        ].join("\n") }];
+        ];
 
         const wordsToUse = new Set(useWords.join(" ").toLowerCase().match(/\p{L}{4,}/gu) ?? []);
         const wordsToAvoid = new Set(avoidWords.map(word => word.toLowerCase()));
@@ -1370,78 +1456,185 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             return paragraph;
         };
 
-        /** @param {DEConversationMessageNarrationFragment[]} paragraph @param {boolean} isBeat */
-        const embellish = async (paragraph, isBeat) => {
-            /** @type {Map<string, DEConversationMessageFragmentIdentifier[]>} */
-            const identifiers = new Map();
-            const source = paragraph.map(fragment => {
-                if (typeof fragment === "string") return fragment;
-                const marker = `<${fragment.identifiers.join(",")}:${fragment.text}>`;
-                const matches = identifiers.get(marker) ?? [];
-                matches.push(fragment);
-                identifiers.set(marker, matches);
-                return marker;
-            }).join("");
-            if (!source.trim()) return paragraph;
-
-            /** @type {ChatMessage} */
-            const request = { role: "user", content: [
-                `Embellish this ${isBeat ? "third-person dialogue beat. Keep it brief." : "narration paragraph."}`,
+        /**
+         * @param {DEConversationMessageNarrationFragment[]} paragraph
+         * @param {boolean} isBeat
+         * @param {string} directions
+         */
+        function embellish(paragraph, isBeat, directions) {
+            return rewriteParagraph(paragraph, [
+                `Embellish this ${isBeat ? "dialogue beat. Keep it brief." : "narration paragraph."}`,
+                directions,
                 wordsToAvoid.size && `Avoid these words where possible: ${[...wordsToAvoid].join(", ")}.`,
                 useWords.length && `Use these words where they fit naturally: ${useWords.join(", ")}.`,
-                source,
-            ].filter(Boolean).join("\n\n") };
-
-            try {
-                await this.ensureInitialized();
-                const model = this.selectedModel?.id;
-                if (!model) throw new Error("Adapter is not initialized, no model selected");
-                const maxSafetyCharacters = Math.max(1000, source.length * 4);
-                const reply = await firstInferenceResult(this.runInference(model, [...history, request], {
-                    ...this._standardOpenAIOptions(),
-                    maxSafetyCharacters,
-                }, [{ maxParagraphs: 1 }]));
-                const text = reply.content.trim();
-                if (!text || reply.content.length >= maxSafetyCharacters || /[\r\n]/u.test(text)
-                    || text.startsWith("*") || text.endsWith("*")) return paragraph;
-                const leadingSpace = source.match(/^\s*/u)?.[0] ?? "";
-                const trailingSpace = source.match(/\s*$/u)?.[0] ?? "";
-                const rewritten = restoreLyricalIdentifiers(leadingSpace + text + trailingSpace, identifiers);
-                if (!rewritten) return paragraph;
-                history.push(request, reply);
-                return rewritten;
-            } catch (error) {
-                console.warn("Could not apply lyricism to narration", error);
-                return paragraph;
-            }
-        };
+            ].filter(Boolean).join("\n\n"));
+        }
 
         /** @type {typeof fragments} */
         const result = [];
-        for (const fragment of fragments) {
-            if (fragment.type === "narration") {
-                const paragraph = fragment.displayFragments ?? fragment.fragments;
-                const displayFragments = rememberWords(lyricism !== "low" || Math.random() < 0.5
-                    ? await embellish(paragraph, false) : paragraph);
-                result.push(displayFragments === paragraph ? fragment : { ...fragment, displayFragments });
-            } else if (fragment.type === "dialogue") {
-                /** @type {DEConversationMessageDialogueFragment[]} */
-                const displayFragments = [];
-                let changed = false;
-                for (const part of fragment.displayFragments ?? fragment.fragments) {
-                    if (part.type !== "narration") {
-                        displayFragments.push(part);
-                        continue;
+        /** @returns {Generator<InferenceStep, void>} */
+        function* rewrite() {
+            for (const fragment of fragments) {
+                if (fragment.type !== "dialogue") {
+                    const paragraph = fragment.perceivedFragments ?? fragment.objectiveFragments;
+                    const directions = referenceDirections(paragraph, referAs);
+                    let displayFragments = paragraph;
+                    if (fragment.type === "narration" && lyricism !== "none"
+                        && (directions || lyricism !== "low" || Math.random() < 0.5)) {
+                        displayFragments = yield* embellish(paragraph, false, directions);
+                    } else if (directions) {
+                        displayFragments = yield* rewriteParagraph(paragraph, referenceOnlyInstruction + "\n" + directions);
                     }
-                    const shouldEmbellish = lyricism === "high" || (lyricism === "medium" && Math.random() < 0.5);
-                    const paragraph = rememberWords(shouldEmbellish ? await embellish(part.fragments, true) : part.fragments);
-                    if (paragraph !== part.fragments) changed = true;
-                    displayFragments.push(paragraph === part.fragments ? part : { ...part, fragments: paragraph });
+                    if (fragment.type === "narration") rememberWords(displayFragments);
+                    result.push(displayFragments === paragraph ? fragment : { ...fragment, displayFragments });
+                } else {
+                    /** @type {DEConversationMessageDialogueFragment[]} */
+                    const displayFragments = [];
+                    let changed = false;
+                    for (const part of fragment.perceivedFragments ?? fragment.objectiveFragments) {
+                        if (part.type === "sound") {
+                            displayFragments.push(part);
+                            continue;
+                        }
+                        const directions = referenceDirections(part.fragments, referAs);
+                        let paragraph = part.fragments;
+                        if (part.type === "narration" && lyricism !== "none"
+                            && (directions || lyricism === "high" || (lyricism === "medium" && Math.random() < 0.5))) {
+                            paragraph = yield* embellish(part.fragments, true, directions);
+                        } else if (directions) {
+                            paragraph = yield* rewriteParagraph(part.fragments, referenceOnlyInstruction + "\n" + directions);
+                        }
+                        if (part.type === "narration") rememberWords(paragraph);
+                        if (paragraph !== part.fragments) changed = true;
+                        displayFragments.push(paragraph === part.fragments ? part : { ...part, fragments: paragraph });
+                    }
+                    result.push(changed ? { ...fragment, displayFragments } : fragment);
                 }
-                result.push(changed ? { ...fragment, displayFragments } : fragment);
-            } else {
-                result.push(fragment);
             }
+        }
+
+        const steps = rewrite();
+        const first = steps.next();
+        if (first.done) return fragments;
+        const firstStep = first.value;
+        const allSteps = (function* () {
+            yield firstStep;
+            yield* steps;
+        })();
+
+        const relevant = [...new Map(characters.map(character => [character.id, character])).values()];
+        const references = await Promise.allSettled(relevant.map(async character => {
+            const description = (await DE.utils.characterInfo.getExternalDescriptionOfCharacter(
+                character, viewpoint, true, true,
+            )).trim();
+            return description && `${DE.utils.templates.formatCharacterName(character, viewpoint)}: ${description}`;
+        }));
+        const descriptions = references.flatMap(reference => reference.status === "fulfilled" && reference.value ? [reference.value] : []);
+        if (descriptions.length) system.push(
+            "Character appearance reference only. Use these descriptions to understand the imagery and references already in the passage. Never introduce a character or appearance detail from this list unless it is already present in the passage.",
+            ...descriptions,
+        );
+
+        try {
+            await this.ensureInitialized();
+            const model = this.selectedModel?.id;
+            if (!model) throw new Error("Adapter is not initialized, no model selected");
+            for await (const _ of this.runInference(model, [{ role: "system", content: system.join("\n") }],
+                this._standardOpenAIOptions(), allSteps)) {
+                // Advancing the run builds the next request from the accepted rewrite.
+            }
+        } catch (error) {
+            console.warn("Could not finish applying lyricism to narration", error);
+            return result.concat(fragments.slice(result.length));
+        }
+        return result;
+    }
+
+    /**
+     * @param {DEObject} DE
+     * @param {DECompleteCharacterReference} viewpoint Character receiving this version of the message
+     * @param {DECompleteCharacterReference[]} characters Relevant characters, including the viewpoint character
+     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
+     * @param {import('./base.js').PerceptionFilterSettings} options
+     */
+    async applyPerceptionFilter(DE, viewpoint, characters, fragments, { perceptionEffects = [], affectDialogue = false, referAs = {} }) {
+        const effects = perceptionEffects.filter(effect => effect.trim());
+        if ((!effects.length && !Object.keys(referAs).length) || !fragments.length) return fragments;
+
+        const observer = DE.utils.templates.formatCharacterName(viewpoint, viewpoint);
+        const system = [
+            `Rewrite each objective passage as ${observer} perceives it. Present that experience directly in the original language, narrative person, and tense unless the passage requests a change of person.`,
+            "For passages that request a perceived rewrite, let the specified perception effects determine what seems different. For passages requesting only naming changes, preserve all other details.",
+            "Use the source <id:name> markers to ground the perception in the scene. You may omit repeated mentions or change whom or what the character perceives when the effect calls for it.",
+            "Return only the rewritten passage in one paragraph, without a heading, enclosing asterisks, or explanation.",
+            ...effects.map(effect => `Perception effect: ${effect}`),
+        ];
+
+        /** @param {string} ids @param {string} name */
+        const resolvePerceivedMarker = (ids, name) => findBestIdentifier(DE, ids, name, viewpoint.id);
+
+        /**
+         * @param {DEConversationMessageNarrationFragment[]} paragraph
+         * @param {string} instruction
+         * @param {boolean} applyEffects
+         * @returns {Generator<InferenceStep, DEConversationMessageNarrationFragment[]>}
+         */
+        function* perceive(paragraph, instruction, applyEffects) {
+            const directions = referenceDirections(paragraph, referAs);
+            if (!applyEffects && !directions) return paragraph;
+            return yield* rewriteParagraph(paragraph, [applyEffects ? instruction : referenceOnlyInstruction, directions]
+                .filter(Boolean).join("\n"), resolvePerceivedMarker);
+        }
+
+        /** @type {typeof fragments} */
+        const result = [];
+        /** @returns {Generator<InferenceStep, void>} */
+        function* rewrite() {
+            for (const fragment of fragments) {
+                if (fragment.type !== "dialogue") {
+                    const perceivedFragments = yield* perceive(fragment.objectiveFragments, "Describe this objective narration as perceived.",
+                        effects.length > 0 && fragment.type === "narration");
+                    result.push(perceivedFragments === fragment.objectiveFragments ? fragment : { ...fragment, perceivedFragments });
+                } else {
+                    /** @type {DEConversationMessageDialogueFragment[]} */
+                    const perceivedFragments = [];
+                    let changed = false;
+                    for (const part of fragment.objectiveFragments) {
+                        if (part.type === "sound") {
+                            perceivedFragments.push(part);
+                            continue;
+                        }
+                        const instruction = part.type === "dialogue"
+                            ? "Return the words the viewpoint character hears in this objective speech. Keep them as direct speech."
+                            : "Describe this objective dialogue beat as perceived. Keep it brief.";
+                        const perceived = yield* perceive(part.fragments, instruction, effects.length > 0 && (part.type === "narration" || affectDialogue));
+                        perceivedFragments.push(perceived === part.fragments ? part : { ...part, fragments: perceived });
+                        if (perceived !== part.fragments) changed = true;
+                    }
+                    result.push(changed ? { ...fragment, perceivedFragments } : fragment);
+                }
+            }
+        }
+
+        const steps = rewrite();
+        const first = steps.next();
+        if (first.done) return fragments;
+        const firstStep = first.value;
+        const allSteps = (function* () {
+            yield firstStep;
+            yield* steps;
+        })();
+        try {
+            await this.ensureInitialized();
+            const model = this.selectedModel?.id;
+            if (!model) throw new Error("Adapter is not initialized, no model selected");
+            for await (const _ of this.runInference(model, [{ role: "system", content: system.join("\n") }],
+                this._standardOpenAIOptions(), allSteps)) {
+                // Consuming the steps assembles the perceived fragments.
+            }
+        } catch (error) {
+            console.warn("Could not finish applying perception effects", error);
+            return result.concat(fragments.slice(result.length));
         }
         return result;
     }
@@ -1525,8 +1718,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
         return parsed.map(narration => ({
             type: "narration",
-            fragments: narration,
-            displayFragments: narration,
+            objectiveFragments: narration,
         }));
     }
 

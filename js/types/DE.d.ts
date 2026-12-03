@@ -257,6 +257,14 @@ declare interface DEActionPromptInjection<TemplateType> {
      */
     actionMustBe?: "dialogue" | "narration" | "any";
     /**
+     * Whether the action is delusional, meaning that the character believes they are doing the action but in reality they are not, this is useful for characters that are delusional or have a mental disorder that causes them to believe they are doing something when they are not
+     * Keep in mind that this is used for the rewrite to consider the character is having a schizophrenic or delusional episode, the action itself
+     * should be written specifying what it is actually done
+     * 
+     * So the action could be "{{char}} will believe and act like they are punching {{other}} in the face but in reality they are just waving their arms around" and the actionIsDelusional would be true
+     */
+    actionIsDelusional?: boolean;
+    /**
     /**
      * An optional narrive effect for the action, suppose for example the action is
      * {{char}} begins to cry
@@ -1714,45 +1722,51 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
      */
     autism: number;
     /**
-     * A schizophrenia score from 0 to 1 that determines how likely the character is to experience schizophrenic symptoms
-     * such as delusions and hallucinations, higher means more likely to experience symptoms
-     * 
-     * A value of 1 means that they will experience symptoms very frequently, potentially every inference cycle
-     * 
-     * A value of 0 means that they will never experience symptoms
-     * 
-     * Because LLM basically can hallucinate on its own, you do not need to specify the chararacter as being shcizophrenic or hearing voices
-     * in the general description, it may give the character more natural delusions like that; as the LLM itself will be unaware that it is
-     * hearing voices or experiencing delusions; good luck trying to convice them they are not hearing things!
-     * 
-     * While there are ways to simulate more deep schizophrenic symptoms like disorganized thinking, negative symptoms, and cognitive impairments
-     * those are more complex to simulate and may require more advanced prompt engineering and state management to achieve a convincing effect
-     * this may be a simplified approach to just have the character hear voices and have delusions, it should be good enough for most scenarios
-     * And for the motives of a RPG game.
-     * 
-     * It may seem insulting if you are schizophrenic yourself, but this is just a simplified approach; tried to make it as well as I could
-     * without overcomplicating things too much based on a family member that is schizophrenic and my own research on the topic
-     * 
-     * TODO not implemented in talk.js yet
+     * Schizophrenia behaviours, this is an overly simplified representation of schizophrenia that can affect characters
+     * and it is used to create perception rewrites, it can also be used to simulate voices and hallucinations
      */
-    schizophrenia: number;
-    /**
-     * The description of the schizophrenic voices the character hears, they could be nice or mean, for example, and inject them with ideas
-     * 
-     * For schizophrenic delusions, you may want to include those in the general description of the character instead, the voices are different
-     * as they actually act as separate entities that interact with the character, sometimes even conversing with them, while other characters
-     * cannot hear them, so even other LLM characters will be confused when the schizophrenic character talks to themselves
-     * 
-     * This is a "system prompt" as it behaves as its own character, so you should write it in 3rd person format
-     * 
-     * For example
-     * """
-     * Chad is a voice in {{char}}'s head. Chad often talks to {{char}} and sometimes argues with {{format_object_pronoun char}}. Chad can be supportive at times, but also likes to mess with {{format_object_pronoun char}}'s mind. Chad enjoys making {{char}} question reality and doubt {{format_object_pronoun char}} own thoughts. Chad often suggests ideas to {{char}}, some of which are helpful, while others are downright dangerous. Chad's tone can vary from playful to sinister, depending on the mood.
-     * """
-     * 
-     * If schizophrenia is given, but no voice description is provided, a default one will be used
-     */
-    schizophrenicVoiceDescription: DEStringTemplateCharOnly;
+    schizophrenia: {
+        voices: {
+            [voiceName: string]: {
+                description: DEStringTemplateCharOnly;
+                probability: number;
+            }
+        },
+        /**
+         * The way the character perceives reality altered as, for example
+         * they might have objectiveEffect as them being aggressive but might perceive themselves as being calm and friendly, so the perception rewrite is how they perceive themselves, while the objective effect is how they actually are
+         * 
+         * eg. {{char}} perceives themselves as being calm and friendly, rewrite their expressions and actions to reflect this perception, even if they are actually being aggressive and hostile
+         */
+        perceptionRewrite: DEStringTemplateCharOnly;
+        /**
+         * Whether the perception rewrite affects the character's dialogue, for example, if they perceive themselves as being calm and friendly, they might think they
+         * talk in a calm and friendly manner
+         * 
+         * This will also affect other characters dialogue
+         */
+        perceptionRewriteAffectsDialogue: boolean;
+        /**
+         * The objective effect that a delusional trigger causes to the character, for example
+         * the character might act highly aggressive
+         * 
+         * eg. {{char}} is acting aggressive and hostile
+         */
+        objectiveEffect: DEStringTemplateCharOnly;
+        /**
+         * How likely is the objective effect to happen when a delusional trigger happens, a number between 0 and 1, higher means more likely to happen
+         */
+        objectiveEffectProbability: number;
+        /**
+         * The way it affects how the character thinks and prepares for actions
+         */
+        thinkingEffect: DEStringTemplateCharOnly;
+        /**
+         * Probability of a delusional perception rewrite happening, note that if the objective effect happens the perception rewrite also happens
+         * but a perception rewrite can happen without the objective effect happening, so this is a separate probability that is checked after the objective effect probability
+         */
+        perceptionRewriteProbability: number;
+    };
     /**
      * The crux of the engine, the states that define the character's behaviours
      * and how they react to different situations, the more states a character has
@@ -1998,6 +2012,11 @@ declare type DETriggerQuestion<TTemplate, TAnswer> = (state: DETriggerState) => 
 >;
 
 declare interface DECharacterQuestionBase {
+    /**
+     * Whether the question is about the character's perceived reality or actual reality.
+     * normally they are the same, unless the character is hallucinating or delusional
+     */
+    reality: "perceived" | "actual";
     /** Optional structured-cloneable initial state. Each invocation, including a chained trigger, gets a fresh copy. */
     state?: DETriggerState;
     /**
@@ -3521,20 +3540,57 @@ declare interface DEStatefulLocation extends DELocation {
 
 declare interface DEConversationMessageNarration {
     type: "narration";
-    fragments: Array<DEConversationMessageNarrationFragment>;
-    displayFragments: Array<DEConversationMessageNarrationFragment>;
+    /**
+     * Objective fragments of the narration, these are the fragments as they actually happened in the world
+     */
+    objectiveFragments: Array<DEConversationMessageNarrationFragment>;
+    /**
+     * The fragments from the perspective of the character that listened to this message, usually these
+     * are not defined unless the character has schizophrenia or other mental condition that alters their
+     * perception of reality
+     */
+    perceivedFragments?: Array<DEConversationMessageNarrationFragment>;
+    /**
+     * Actual fragments that are displayed in the UI, these are embellished either from
+     * objective or perceived fragments
+     */
+    displayFragments?: Array<DEConversationMessageNarrationFragment>;
 }
 
 declare interface DEConversationMessageThought {
     type: "thought";
-    fragments: Array<DEConversationMessageNarrationFragment>;
-    displayFragments: Array<DEConversationMessageNarrationFragment>;
+    /**
+     * Objective fragments of the thought, these are the fragments as they actually happened in the world
+     */
+    objectiveFragments: Array<DEConversationMessageNarrationFragment>;
+    /**
+     * The fragments from the perspective of the character that listened to this message, usually this
+     * is the exact same, it is only kept here for consistency with the other message types
+     */
+    perceivedFragments?: Array<DEConversationMessageNarrationFragment>;
+    /**
+     * Also never really used, but kept here for consistency with the other message types, this is the fragments that are displayed in the UI
+     */
+    displayFragments?: Array<DEConversationMessageNarrationFragment>;
 }
 
 declare interface DEConversationMessageDialogue {
     type: "dialogue";
-    fragments: Array<DEConversationMessageDialogueFragment>;
-    displayFragments: Array<DEConversationMessageDialogueFragment>;
+    /**
+     * The objective fragments of the dialogue, these are the fragments as they actually happened in the world
+     */
+    objectiveFragments: Array<DEConversationMessageDialogueFragment>;
+    /**
+     * The fragments from the perspective of the character that listened to this message, usually these
+     * are not defined unless the character has schizophrenia or other mental condition that alters their
+     * perception of reality
+     */
+    perceivedFragments?: Array<DEConversationMessageDialogueFragment>;
+    /**
+     * Embellished fragments that are displayed in the UI, these are embellished either from
+     * objective or perceived fragments, and are usually embellished to make the dialogue more interesting
+     */
+    displayFragments?: Array<DEConversationMessageDialogueFragment>;
 }
 
 declare type DEConversationMessageDialogueFragment = DEConversationMessageDialogueFragmentText | DEConversationMessageDialogueFragmentSound;
@@ -3636,25 +3692,6 @@ declare interface DEConversationMessage {
     canOnlyBeSeenByCharacters: string[] | null;
 
     /**
-     * A very short summary of this same message, this is used because the LLM has a hard time keeping track
-     * of long conversations, so this summary kicks in to keep the context window short
-     */
-    singleSummary: string | null;
-
-    /**
-     * The collective summaries of this message in layers
-     * where the first item represents a summary of say, a collection of 10 messages, the second
-     * 100 messages, the third 1000 messages, etc... this is used to keep the context window short for long conversations
-     * 
-     * The summary size used is created using the exponentialSummaryScale property
-     * 
-     * Summaries are available at "summaries" property on the DE object
-     */
-    summariesByCharacterId: {
-        [characterId: string]: Array<string>;
-    };
-
-    /**
      * The perspective message by each character, this mirrors the content but as seen from the perspective of each character (or participant) in the conversation
      * at the moment in time when the message was sent
      * 
@@ -3695,12 +3732,6 @@ declare interface DEConversationMessage {
      * and your game might not run in real time
      */
     metadata: Record<string, any>;
-
-    /**
-     * Rumors the character learned in the conversation
-     * TODO
-     */
-    rumors: Array<DERumor>;
 }
 
 // TODO
@@ -3730,23 +3761,6 @@ declare interface DEImportantEvent {
      * The characters that are known to be involved in the important event
      */
     participants: Array<string>;
-}
-
-// TODO
-declare interface DERumor {
-    /**
-     * The id of the important event that the rumor is about
-     */
-    eventId: string;
-    /**
-     * How many layers of separation the character is from the source of the rumor, this is an arbitrary number that represents how many degrees of separation there are between the character and the source of the rumor, it can be used to determine how reliable the rumor is, for example, a rumor that is only one layer away from the character is more likely to be true than a rumor that is three layers away
-     */
-    layers: number;
-    /**
-     * Who this character got the rumor from, this can be used to determine the reliability of the rumor
-     * if no character specified the rumor was obtained firsthand
-     */
-    source: string | null;
 }
 
 /**
@@ -4287,7 +4301,7 @@ declare interface DEPerspectiveCharacter {
     /**
      * All the names of the character as known by the perspective character at the time, this includes nicknames, aliases, and other names that the character might be known by
      */
-    allNames: Array<{name: string, isNickname: boolean}>;
+    allNames: Array<{ name: string, isNickname: boolean }>;
     /**
      * Bond level at the time, for self it is 0
      */
@@ -5405,15 +5419,39 @@ declare interface DEUtils {
         addMessageToConversation(
             conversationId: DEConversation | string,
             message: Omit<DEConversationMessage, "id" | "startTime" | "duration" | "endTime" | "untimed" | "isProcessingSideEffects" | "perspectiveMessageByCharacterId" | "perspectiveByCharacterId">,
-            options: { unsafeMode?: boolean } = {},
+            options: {
+                unsafeMode?: boolean;
+                lyricism?: "auto" | "none" | "low" | "medium" | "high";
+                lyricalEffects?: string[];
+                delusionalCharacters?: {
+                    effect?: "manual" | "auto-add";
+                    characters?: Array<DECompleteCharacterReference | string>;
+                };
+            } = {},
         ): Promise<DEAddedConversationMessageResult>;
         addMessageIntoCharactersConversation(
-            targetCharacterId: DECompleteCharacterReference | string, message: Omit<DEConversationMessage, "id" | "startTime" | "duration" | "endTime" | "untimed" | "isProcessingSideEffects" | "perspectiveMessageByCharacterId" | "perspectiveByCharacterId">,
+            targetCharacterId: DECompleteCharacterReference | string,
+            message: Omit<DEConversationMessage, "id" | "startTime" | "duration" | "endTime" | "untimed" | "isProcessingSideEffects" | "perspectiveMessageByCharacterId" | "perspectiveByCharacterId">,
             options?: {
-                teleportParticipantsTo?: string | [string, string] | ((participant: DECompleteCharacterReference) => string | [string, string] | null),
-                unsafeMode?: boolean, isolation?: "isolate" | "join-target-group" | "merge-groups",
-                ghost?: boolean,
-                messageCommunicator?: { type: "new" | "inherit" | "remove"; communicatorName?: string; communicatorItemId?: string; }
+                teleportParticipantsTo?: string | [string, string] | ((participant: DECompleteCharacterReference) => string | [string, string] | null);
+                unsafeMode?: boolean;
+                /**
+                 * 1. Isolates the target character and the sender and separates them from their group, creating a new conversation group for them only
+                 * 2. Joins the the sender to the target character's conversation group, if they have one, otherwise creates a new conversation group for them only
+                 * 3. Merges the sender's conversation group with the target character's conversation group, if they have one, otherwise creates a new conversation group for them only
+                 */
+                isolation?: "isolate" | "join-target-group" | "merge-groups";
+                /**
+                 * The target character id is not real
+                 */
+                ghost?: boolean;
+                messageCommunicator?: { type: "new" | "inherit" | "remove"; communicatorName?: string; communicatorItemId?: string; };
+                lyricism?: "auto" | "none" | "low" | "medium" | "high";
+                lyricalEffects?: string[];
+                delusionalCharacters?: {
+                    effect?: "manual" | "auto-add";
+                    characters?: Array<DECompleteCharacterReference | string>;
+                };
             }
         ): Promise<DEAddedConversationMessageResult>;
         /**
@@ -5422,15 +5460,24 @@ declare interface DEUtils {
          * The sender is not deemed a participant
          * 
          * @param message a function, modify what the message received is based on the distance
-         * @param location the location where the message is broadcasted
-         * @param travelDistance 
-         * @param travelDistaceType
+         * @param options.location the location to broadcast from
+         * @param options.travelDistance the distance to broadcast, in meters or connections
+         * @param options.travelDistanceType whether the distance is in meters or connections
+         * @param options.lyricism whether to use lyricism in the message, auto will use it if the message is long enough, none will not use it, low will use it for short messages, medium will use it for medium messages, high will use it for all messages
          */
         broadcastMessage(
             message: (distance: number) => Omit<DEConversationMessage, "id" | "startTime" | "duration" | "endTime" | "untimed" | "isProcessingSideEffects">,
-            location: DELocation | string,
-            travelDistance: number,
-            travelDistaceType: "meters" | "connections",
+            options: {
+                location: DELocation | string;
+                travelDistance: number;
+                travelDistanceType: "meters" | "connections";
+                lyricism?: "auto" | "none" | "low" | "medium" | "high";
+                lyricalEffects?: string[];
+                delusionalCharacters?: {
+                    effect?: "manual" | "auto-add";
+                    characters?: Array<DECompleteCharacterReference | string>;
+                },
+            },
         ): Promise<Array<{ message: DEConversationMessage }>>;
         newConversation(conversation: Pick<DEConversation, "participants" | "communicators" | "pseudoConversation" | "pseudoConversationSummary">, options: { teleportParticipantsTo?: string | [string, string] | ((participant: DECompleteCharacterReference) => string | [string, string] | null), unsafeMode?: boolean } = {}): Promise<DEConversation>;
     },
@@ -5897,7 +5944,7 @@ declare interface DEUtils {
             perspectiveCharacter: DECompleteCharacterReference | string | null,
             previouslyHeardIdentifiers?: Array<DEConversationMessageFragmentIdentifier> | null,
         ): Promise<Array<DEConversationMessageNarrationFragment>>;
-        
+
         /**
          * Reprocesses already-parsed dialogue fragments so that character names are
          * expressed in the perspective of the perspective character. Embedded narration
@@ -6037,6 +6084,7 @@ declare interface DEInternalDescriptionOfCharacter {
 declare interface DEObject {
     user: string;
     party: string[];
+    lyricismAppliesTo: "user" | "party";
     characters: {
         [charId: string]: DECompleteCharacterReference;
     };

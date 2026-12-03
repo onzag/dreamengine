@@ -1440,6 +1440,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
             return addedConversation;
         },
         async addMessageToConversation(conversationId, message, options = {}) {
+            if (!engine.inferenceAdapter) {
+                throw new Error("Cannot add message to conversation without an inference adapter");
+            }
             const conversationObject = await DE.utils.conversations.getConversation(conversationId);
             if (!conversationObject) {
                 throw new Error(`Conversation with ID ${conversationId} not found`);
@@ -1483,6 +1486,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
              */
             const beforePerspectivePerCharacterId = {};
 
+            const relevantParticipants = conversationObject.participants.map(participantId => {
+                return DE.characters[participantId];
+            }).filter(participantChar => !!participantChar);
+
             for (const participantId of conversationObject.participants) {
                 const participantChar = DE.characters[participantId];
                 if (!participantChar) {
@@ -1508,17 +1515,51 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     after: null,
                 };
 
+                // default is going to be none
+                const lyricismToUse = options.lyricism || "none";
+                const actualLyricism = lyricismToUse === "auto" ? DE.narrationStyle.lyricism || "none" : lyricismToUse;
+                let actualLyricism2 = actualLyricism === "auto" ? "none" : actualLyricism;
+
+                const isAlreadyLyrical = newMessage.content.some(fragment => !!fragment.displayFragments);
+                if (isAlreadyLyrical && actualLyricism2 !== "none") {
+                    actualLyricism2 = "none";
+                    console.warn(`Message already has displayFragments, but lyricism is set to ${actualLyricism2}, lyricism and lyrical effects cannot be applied to this message.`);
+                }
+
+                const isInDelusionalCharacterList = (options.delusionalCharacters?.characters || []).find(c => typeof c === "string" ? c === participantId : c.id === participantId);
+                let isDelusionalAndWillRequireAPerspectiveRewrite = options.delusionalCharacters?.effect === "manual" ? isInDelusionalCharacterList : (
+                    isInDelusionalCharacterList || Math.random() < participantChar.schizophrenia.perceptionRewriteProbability
+                );
+
+                const alreadyHasACustomPerceivedMessageContent = newMessage.content.some(fragment => !!fragment.perceivedFragments);
+                if (alreadyHasACustomPerceivedMessageContent && isDelusionalAndWillRequireAPerspectiveRewrite) {
+                    isDelusionalAndWillRequireAPerspectiveRewrite = false;
+                    console.warn(`Message already has perceivedFragments, delusion cannot be applied to this message.`);
+                }
+
+                const lyricalEffectsToUse = options.lyricalEffects ?? DE.narrationStyle.lyricalEffects ?? [];
+
+                // TODO apply the lyricism
+                // const fixedUpResults = await engine.inferenceAdapter.applyLyricism(engine.deObject, participantChar, relevantCharacters, generatedResults, {
+                //     lyricism: lyricism === "auto" ? "none" : lyricism,
+                //     lyricalEffects: [...(baseVoice?.narrationStyle?.lyricalEffects || []), ...(engine.deObject.narrationStyle?.lyricalEffects || [])],
+                //     avoidWords: [],
+                //     useWords: [],
+                // });
+
                 /**
                  * @type {Array<DEConversationMessageDialogue | DEConversationMessageNarration | DEConversationMessageThought>}
                  */
-                const perspectiveMessage = [];
+                let perspectiveMessage = [];
 
                 for (const dialogueOrNarration of message.content) {
-
                     if (dialogueOrNarration.type === "dialogue") {
-                        const resultOfDialogueInPerspectiveDisplayFragments = await putDialogueInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers);
-                        const resultOfDialogueInPerspectiveFragments = await putDialogueInPerspective(DE, dialogueOrNarration.fragments, emitterChar, participantChar, heardIdentifiers);
-                        for (const newIdentifier of resultOfDialogueInPerspectiveDisplayFragments.heardIdentifiers) {
+                        const resultOfDialogueInPerspectiveDisplayFragments = dialogueOrNarration.displayFragments ?
+                            await putDialogueInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                        const resultOfDialogueInPerspectivePerceivedFragments = dialogueOrNarration.perceivedFragments ?
+                            await putDialogueInPerspective(DE, dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                        const resultOfDialogueInPerspectiveFragments = await putDialogueInPerspective(DE, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
+                        for (const newIdentifier of (resultOfDialogueInPerspectiveDisplayFragments || resultOfDialogueInPerspectivePerceivedFragments || resultOfDialogueInPerspectiveFragments).heardIdentifiers) {
                             if (!heardIdentifiers.some(id => id.type === newIdentifier.type && id.text === newIdentifier.text && id.identifiers.every(id => newIdentifier.identifiers.includes(id)))) {
                                 // this should also modify the DE.stateFor[participantId].heardIdentifiers array, since heardIdentifiers is a reference to that array
                                 heardIdentifiers.push(newIdentifier);
@@ -1526,17 +1567,64 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         }
                         perspectiveMessage.push({
                             ...dialogueOrNarration,
-                            fragments: resultOfDialogueInPerspectiveFragments.fragments,
-                            displayFragments: resultOfDialogueInPerspectiveDisplayFragments.fragments,
+                            objectiveFragments: resultOfDialogueInPerspectiveFragments.fragments,
+                            displayFragments: resultOfDialogueInPerspectiveDisplayFragments ? resultOfDialogueInPerspectiveDisplayFragments.fragments : undefined,
+                            perceivedFragments: resultOfDialogueInPerspectivePerceivedFragments ? resultOfDialogueInPerspectivePerceivedFragments.fragments : undefined,
                         });
                     } else if (dialogueOrNarration.type === "narration" || (dialogueOrNarration.type === "thought" && (isOminicientUser || canReadThoughts || (emitterChar && emitterChar.id === participantChar.id)))) {
+                        const resultOfNarrationInPerspectiveDisplayFragments = dialogueOrNarration.displayFragments ?
+                            await putNarrationInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                        const resultOfNarrationInPerspectivePerceivedFragments = dialogueOrNarration.perceivedFragments ?
+                            await putNarrationInPerspective(DE, dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                        const resultOfNarrationInPerspectiveFragments = await putNarrationInPerspective(DE, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
                         perspectiveMessage.push({
                             ...dialogueOrNarration,
-                            fragments: (await putNarrationInPerspective(DE, dialogueOrNarration.fragments, emitterChar, participantChar, heardIdentifiers)).fragments,
-                            displayFragments: (await putNarrationInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers)).fragments,
+                            objectiveFragments: resultOfNarrationInPerspectiveFragments.fragments,
+                            perceivedFragments: resultOfNarrationInPerspectivePerceivedFragments ? resultOfNarrationInPerspectivePerceivedFragments.fragments : undefined,
+                            displayFragments: resultOfNarrationInPerspectiveDisplayFragments ? resultOfNarrationInPerspectiveDisplayFragments.fragments : undefined,
                         });
                     }
                 }
+
+                // TODO the referAs pass, is it necessary even?...
+                // putNarrationInPerspective is already putting good labels onto the stuff
+                // that is already context aware
+
+                // Now we must apply perception-altering conditions if they do matter
+                if (isDelusionalAndWillRequireAPerspectiveRewrite) {
+                    let perspectiveRewriteEffects = (typeof participantChar.schizophrenia.perceptionRewrite === "string" ? participantChar.schizophrenia.perceptionRewrite : await participantChar.schizophrenia.perceptionRewrite({
+                        char: participantChar,
+                    })).trim();
+
+                    if (!perspectiveRewriteEffects) {
+                        console.warn(`Character ${participantChar.id} has a perception rewrite effect that returned an empty string, cannot apply perception rewrite to the message, skipping.`);
+                    } else {
+                        // Apply the perspective rewrite effects to the perspectiveMessage
+                        // This is a placeholder for the actual implementation
+                        const effectsMultiple = perspectiveRewriteEffects.split("\n").map(effect => effect.trim()).filter(effect => effect.length > 0);
+                        if (!effectsMultiple.length) {
+                            console.warn(`Character ${participantChar.id} has a perception rewrite effect that returned an empty string, cannot apply perception rewrite to the message, skipping.`);
+                        } else {
+                            perspectiveMessage = await engine.inferenceAdapter.applyPerceptionFilter(DE, participantChar, relevantParticipants, perspectiveMessage, {
+                                affectDialogue: participantChar.schizophrenia.perceptionRewriteAffectsDialogue,
+                                perceptionEffects: effectsMultiple,
+                            });
+                        }
+                    }
+                }
+
+                // Now apply the lyricism if it matters
+                if ((DE.lyricismAppliesTo === "party" && DE.party.includes(participantId) || DE.lyricismAppliesTo === "user" && participantId === DE.user) && actualLyricism2 !== "none") {
+                    // TODO avoid words and use words, we need to get them from old messages in the conversation
+                    // from this character's own history
+                    perspectiveMessage = await engine.inferenceAdapter.applyLyricism(DE, participantChar, relevantParticipants, perspectiveMessage, {
+                        lyricism: actualLyricism2,
+                        avoidWords: [],
+                        useWords: [],
+                        lyricalEffects: lyricalEffectsToUse,
+                    });
+                }
+
                 newMessage.perspectiveMessageByCharacterId[participantId] = perspectiveMessage;
             }
 
@@ -1789,9 +1877,12 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             return DE.utils.conversations.addMessageToConversation(targetConversation.id, message, {
                 unsafeMode: options.unsafeMode || senderIsGhost || message.isStoryMasterMessage || false,
+                lyricalEffects: options.lyricalEffects,
+                lyricism: options.lyricism,
+                delusionalCharacters: options.delusionalCharacters,
             });
         },
-        async broadcastMessage(message, location, travelDistance, travelDistanceType) {
+        async broadcastMessage(message, {location, travelDistance, travelDistanceType, lyricism, lyricalEffects, delusionalCharacters}) {
             location = typeof location === "string" ? location : location.id;
             const locationsToBroadcast = new Set([
                 {
@@ -1835,10 +1926,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 }
 
                 for (const conversationId of allRelevantConversationIds) {
-                    finalConversationeMessages.push(await DE.utils.conversations.addMessageToConversation(conversationId, m.message, { unsafeMode: true }));
+                    finalConversationeMessages.push(await DE.utils.conversations.addMessageToConversation(conversationId, m.message, { unsafeMode: true, lyricism, lyricalEffects, delusionalCharacters }));
                 }
                 for (const charId of charactersWithoutConversation) {
-                    finalConversationeMessages.push(await DE.utils.conversations.addMessageIntoCharactersConversation(charId, m.message, { unsafeMode: true, ghost: true }));
+                    finalConversationeMessages.push(await DE.utils.conversations.addMessageIntoCharactersConversation(charId, m.message, { unsafeMode: true, ghost: true, lyricism, lyricalEffects, delusionalCharacters  }));
                 }
             });
 
@@ -3217,8 +3308,7 @@ async function makeCharacterConversationStoryMasterMessage(deObject, stateName, 
         content: [
             {
                 type: "narration",
-                fragments,
-                displayFragments: fragments,
+                objectiveFragments: fragments,
             },
         ],
         emotion: null,
@@ -3227,9 +3317,6 @@ async function makeCharacterConversationStoryMasterMessage(deObject, stateName, 
         isRejectedMessage: false,
         isStoryMasterMessage: true,
         metadata: {},
-        rumors: [],
-        singleSummary: null,
-        summariesByCharacterId: {},
     });
 }
 

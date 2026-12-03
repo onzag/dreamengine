@@ -46,7 +46,8 @@ import { DEngine } from "../index.js";
 
 /**
  * @typedef {object} StoryFragmentContext
- * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} messages
+ * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} objectiveMessages
+ * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} perceptionMessages
  * @property {DEPerspective} perspective
  * @property {string[]} narrativeEffects
  * @property {"physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now"} mute
@@ -58,10 +59,18 @@ import { DEngine } from "../index.js";
 
 /**
  * @typedef {object} LyricismSettings
+ * @property {Record<string, string>} [referAs] - Explicit character labels by ID, optionally including narrative-person instructions
  * @property {NonNullable<"none" | "low" | "medium" | "high">} lyricism - Narrative effect for narration and eligible dialogue beats
  * @property {string[]} lyricalEffects - Narrative lyrical effects
  * @property {string[]} avoidWords - Words to avoid in the generated text
  * @property {string[]} useWords - Words to use in the generated text
+ */
+
+/**
+ * @typedef {object} PerceptionFilterSettings
+ * @property {Record<string, string>} [referAs] - Explicit character labels by ID, optionally including narrative-person instructions
+ * @property {string[]} perceptionEffects - Narrative perception effects
+ * @property {boolean} affectDialogue - Whether to affect dialogue or not
  */
 
 /**
@@ -73,10 +82,11 @@ import { DEngine } from "../index.js";
  * @property {string[]} forcedSounds
  * @property {number} thirdPersonBeatChance
  * @property {number} soundsOnlyChance
+ * @property {string | null} voiceDescription
  */
 
 /**
- * @typedef {({type: "narration"} | DialogueStep | {type: "thought"}) & {followingAction?: string | null}} StoryFragmentStep
+ * @typedef {({type: "narration"} | DialogueStep | {type: "thought"}) & {followingAction?: string | null, delusionEffect?: string | null}} StoryFragmentStep
  */
 
 /**
@@ -179,17 +189,40 @@ export class BaseInferenceAdapter {
 
     /**
      * 
-     * @param {DEObject} DE 
+     * @param {DEObject} DE
+     * @param {DECompleteCharacterReference} viewpoint Character receiving this version of the message
+     * @param {DECompleteCharacterReference[]} characters Relevant characters, including the viewpoint character
      * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
      * @param {LyricismSettings} options
      * @returns {Promise<Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>>}
      */
     async applyLyricism(
         DE,
+        viewpoint,
+        characters,
         fragments,
         options,
     ) {
         throw new Error("Method 'applyLyricism()' must be implemented.");
+    }
+
+    /**
+     * 
+     * @param {DEObject} DE
+     * @param {DECompleteCharacterReference} viewpoint Character receiving this version of the message
+     * @param {DECompleteCharacterReference[]} characters Relevant characters, including the viewpoint character
+     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
+     * @param {PerceptionFilterSettings} options
+     * @returns {Promise<Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>>}
+     */
+    async applyPerceptionFilter(
+        DE,
+        viewpoint,
+        characters,
+        fragments,
+        options,
+    ) {
+        throw new Error("Method 'applyPerceptionFilter()' must be implemented.");
     }
 
     /**

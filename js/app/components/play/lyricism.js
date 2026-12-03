@@ -37,6 +37,9 @@ export class PlayLyricismStep extends HTMLElement {
         this.root = this.attachShadow({ mode: 'open' });
         /** @type {PlayLyricism} */
         this.level = 'none';
+        this.allowPartyLyricism = false;
+        /** @type {DEObject['lyricismAppliesTo']} */
+        this.appliesTo = 'user';
         this.effect = '';
     }
 
@@ -61,6 +64,9 @@ export class PlayLyricismStep extends HTMLElement {
                 .description, .example { grid-column: 2; }
                 .example { font-style: italic; color: #ffd9b0; overflow-wrap: anywhere; }
                 .effect { margin-top: 1.25rem; }
+                .scope { margin-top: 1.25rem; }
+                .scope select { font: inherit; color: #fff1de; background: #211629; border: 1px solid #ffc89677; border-radius: .45rem; padding: .5rem; }
+                .scope p { margin: .5rem 0 0; }
                 .effect p { margin: .25rem 0 .5rem; }
                 textarea {
                     display: block; width: 100%; padding: .7rem; resize: vertical; font: inherit; color: #fff1de;
@@ -71,7 +77,7 @@ export class PlayLyricismStep extends HTMLElement {
             </style>
             <section aria-labelledby="lyricism-heading">
                 <h2 id="lyricism-heading" data-de-aria-text tabindex="0">Lyricism</h2>
-                <p id="lyricism-help" data-de-aria-text tabindex="0">Lyricism controls how poetic and figurative the game's base narration is. Characters may use their own style to match their personalities.</p>
+                <p id="lyricism-help" data-de-aria-text tabindex="0">Lyricism controls how poetic and figurative the game's base narration is. Characters may use their own style to match their personalities. Lyrical rewrites require extra AI generation, so higher levels can make turns slower and more expensive.</p>
                 <fieldset aria-describedby="lyricism-help">
                     <legend>Lyricism level</legend>
                     <div class="levels">
@@ -85,6 +91,14 @@ export class PlayLyricismStep extends HTMLElement {
                             </label>`).join('')}
                     </div>
                 </fieldset>
+                <div class="scope" hidden>
+                    <label for="lyricism-scope">Generate lyrical narration for</label>
+                    <select id="lyricism-scope" aria-describedby="scope-help">
+                        <option value="user">My character only</option>
+                        <option value="party">Entire party</option>
+                    </select>
+                    <p id="scope-help" aria-live="polite"></p>
+                </div>
                 <div class="effect" ${this.level === 'none' ? 'hidden' : ''}>
                     <label for="lyrical-effect">Lyrical effect (optional)</label>
                     <p id="effect-help">Give the rewriter an instruction about style, imagery, or tone.</p>
@@ -100,9 +114,18 @@ export class PlayLyricismStep extends HTMLElement {
             radio.addEventListener('change', () => {
                 this.level = normalizePlayLyricism(/** @type {HTMLInputElement} */ (radio).value);
                 effectField.hidden = this.level === 'none';
+                this.updateScope();
                 playConfirmSound();
                 this.notifyChange();
             });
+        });
+        this.updateScope();
+        const scope = /** @type {HTMLSelectElement} */ (this.root.querySelector('#lyricism-scope'));
+        scope.addEventListener('change', () => {
+            this.appliesTo = scope.value === 'party' ? 'party' : 'user';
+            this.updateScope();
+            playConfirmSound();
+            this.notifyChange();
         });
         editor.addEventListener('input', () => {
             this.effect = editor.value;
@@ -110,8 +133,20 @@ export class PlayLyricismStep extends HTMLElement {
         });
     }
 
+    updateScope() {
+        const field = /** @type {HTMLElement} */ (this.root.querySelector('.scope'));
+        field.hidden = !this.allowPartyLyricism || this.level === 'none';
+        if (field.hidden) this.appliesTo = 'user';
+        const select = /** @type {HTMLSelectElement} */ (this.root.querySelector('#lyricism-scope'));
+        select.value = this.appliesTo;
+        const help = /** @type {HTMLElement} */ (this.root.querySelector('#scope-help'));
+        help.textContent = this.appliesTo === 'party'
+            ? 'Build Lyrical Prose for all the characters in the party allowing to read them when you switch bodies. Each additional perspective requires extra AI inference, which can make turns slower and more expensive.'
+            : 'Build Lyrical Prose for the character you currently control only.';
+    }
+
     notifyChange() {
-        this.dispatchEvent(new CustomEvent('lyricism-change', { detail: { level: this.level, effect: this.effect } }));
+        this.dispatchEvent(new CustomEvent('lyricism-change', { detail: { level: this.level, effect: this.effect, appliesTo: this.appliesTo } }));
     }
 }
 

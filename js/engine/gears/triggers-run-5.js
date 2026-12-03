@@ -9,8 +9,8 @@ import { weightedRandomWithNullsIfNoWeight } from "../../util/random.js";
  */
 export async function runAffectionActions(context, proneToInitiateAffectionProbability) {
     const {
-        engine, character, deObject, characterName, lastCycleMessagesInfo, questioningAgent,
-        initializeAgent, microInjections, microVoices, smallQuestionsCache, bond, bondDeclaration,
+        engine, character, deObject, characterName, lastCycleMessagesInfo, perceptionQuestioningAgent,
+        initializePerceptionAgent, microInjections, microVoices, smallQuestionsCache, bond, bondDeclaration,
         otherName, otherFamilyRelation, otherRelationship,
     } = context;
 
@@ -123,6 +123,7 @@ export async function runAffectionActions(context, proneToInitiateAffectionProba
                                 otherRelationship,
                             })).trim();
                             await runQuestion(engine, character, {
+                                reality: "perceived",
                                 type: "yes_no",
                                 question: () => ({ question: questionValue }),
                                 /**
@@ -133,8 +134,8 @@ export async function runAffectionActions(context, proneToInitiateAffectionProba
                                 },
                             }, {
                                 lastCycleMessagesInfo,
-                                questioningAgent,
-                                initializeAgent,
+                                questioningAgent: perceptionQuestioningAgent,
+                                initializeAgent: initializePerceptionAgent,
                             });
 
                             if (smallQuestionsCache[questionValue]) {
@@ -168,6 +169,7 @@ export async function runAffectionActions(context, proneToInitiateAffectionProba
                                 answerAmbigousBool = questionAmbigous.toLowerCase() === "yes";
                             } else if (!smallQuestionsCache[questionAmbigous]) {
                                 await runQuestion(engine, character, {
+                                    reality: "perceived",
                                     type: "yes_no",
                                     question: () => ({ question: questionAmbigous }),
                                     /**
@@ -178,8 +180,8 @@ export async function runAffectionActions(context, proneToInitiateAffectionProba
                                     },
                                 }, {
                                     lastCycleMessagesInfo,
-                                    questioningAgent,
-                                    initializeAgent,
+                                    questioningAgent: perceptionQuestioningAgent,
+                                    initializeAgent: initializePerceptionAgent,
                                 });
                                 answerAmbigousBool = smallQuestionsCache[questionAmbigous];
                             }
@@ -200,6 +202,7 @@ export async function runAffectionActions(context, proneToInitiateAffectionProba
                                     answerBool = question.toLowerCase() === "yes";
                                 } else if (!smallQuestionsCache[question]) {
                                     await runQuestion(engine, character, {
+                                        reality: "perceived",
                                         type: "yes_no",
                                         question: () => ({ question }),
                                         /**
@@ -210,8 +213,8 @@ export async function runAffectionActions(context, proneToInitiateAffectionProba
                                         },
                                     }, {
                                         lastCycleMessagesInfo,
-                                        questioningAgent,
-                                        initializeAgent,
+                                        questioningAgent: perceptionQuestioningAgent,
+                                        initializeAgent: initializePerceptionAgent,
                                     });
                                     answerBool = smallQuestionsCache[question];
                                 }
