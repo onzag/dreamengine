@@ -2173,7 +2173,7 @@ export async function generateBonds(engine, scriptgenerator, guider) {
             ...BASIC_MODIFIERS_INTIMACY_ALL,
         },
         "In public around family": {
-            condition: "DE.utils.isAroundFamily(char, {exclude: other})",
+            condition: "DE.utils.believesIsAroundFamily(char, {exclude: other})",
             reasonYes: [
                 "they are around family, and that makes it more comfortable",
                 "they are around family, it would be better in a more private setting",

@@ -275,7 +275,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
 }
 
 /**
- * @param {DESingleBondDescription | null} bond
+ * @param {DEBond | null} bond
  * @returns {DEPerspectiveCharacter['allNames']}
  */
 function getPerspectiveNames(bond) {

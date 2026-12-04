@@ -552,7 +552,7 @@ export async function generateAffectiveStates(engine, scriptgenerator, guider) {
     }
 
     const affectionActs = insertSection(intimateHead.body, "affection-showcases", (s) => {
-        s.head.push(`/** @type {DEIntimateAction[]} */`);
+        s.head.push(`/** @type {DESocialAction[]} */`);
         s.head.push(`const affectionActs = [`);
         s.foot.push(`];`);
     });
@@ -589,7 +589,7 @@ export async function generateAffectiveStates(engine, scriptgenerator, guider) {
     }
 
     const intimateAffectionActs = insertSection(intimateHead.body, "intimate-affection-acts-section", (s) => {
-        s.head.push(`/** @type {DEIntimateAction[]} */`);
+        s.head.push(`/** @type {DESocialAction[]} */`);
         s.head.push(`const intimateAffectionActs = [`);
         s.foot.push(`];`);
     });
@@ -798,7 +798,7 @@ export async function generateAffectiveStates(engine, scriptgenerator, guider) {
     }
 
     const sexActsSection = insertSection(intimateHead.body, "sex-acts-section", (s) => {
-        s.head.push(`/** @type {DEIntimateAction[]} */`);
+        s.head.push(`/** @type {DESocialAction[]} */`);
         s.head.push(`const sexActs = [`);
         s.foot.push(`];`);
     });
@@ -904,14 +904,14 @@ export async function generateAffectiveStates(engine, scriptgenerator, guider) {
 
     if (!hasSpecialComment(intimateHead.body, "affection-acts-open-to")) {
         insertSpecialComment(intimateHead.body, "affection-acts-open-to");
-        intimateHead.body.push(`/** @type {DEIntimateOpenActivity[]} */`);
+        intimateHead.body.push(`/** @type {DESocialResponseActivity[]} */`);
         intimateHead.body.push(`const openToAffectionResponses = [`)
         intimateHead.body.push(`];`);
     }
 
     if (!hasSpecialComment(intimateHead.body, "intimate-affection-acts-open-to")) {
         insertSpecialComment(intimateHead.body, "intimate-affection-acts-open-to");
-        intimateHead.body.push(`/** @type {DEIntimateOpenActivity[]} */`);
+        intimateHead.body.push(`/** @type {DESocialResponseActivity[]} */`);
         intimateHead.body.push(`const openToIntimateAffectionResponses = [`)
         intimateHead.body.push(`];`);
     }
@@ -924,7 +924,7 @@ export async function generateAffectiveStates(engine, scriptgenerator, guider) {
 
     {
         insertSpecialComment(intimateHead.body, "sex-acts-open-to");
-        intimateHead.body.push(`/** @type {DEIntimateOpenActivity[]} */`);
+        intimateHead.body.push(`/** @type {DESocialResponseActivity[]} */`);
         intimateHead.body.push(`const openToSexResponses = [`)
 
         if (!isAsexualValue) {

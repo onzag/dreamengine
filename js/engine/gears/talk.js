@@ -392,7 +392,7 @@ export async function talk(engine, character, options) {
             const isTopNaked = engine.deObject.utils.characterInfo.isTopNaked(participantId);
             const isFullyNaked = isBottomNaked && isTopNaked;
 
-            const andIsAStranger = engine.deObject.utils.bonds.isStrangerTowards(character.id, participantId);
+            const andIsAStranger = engine.deObject.utils.bonds.isStrangersWith(character.id, participantId);
 
             const participantName = getNameIdentificationForOneCharacterTowardsAnother(engine.deObject, character, participantCharacterObject);
 

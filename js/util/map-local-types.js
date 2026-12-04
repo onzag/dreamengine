@@ -81,6 +81,7 @@ function extractTypedefs(sourceFile, checker) {
     const typedefs = [];
     /** @type {Set<string>} */
     const seen = new Set();
+    const printer = ts.createPrinter();
 
     /** @param {ts.Node} node */
     function visit(node) {
@@ -101,9 +102,13 @@ function extractTypedefs(sourceFile, checker) {
                     const symbol = checker.getSymbolAtLocation(nameNode);
                     if (!symbol) continue;
 
+                    const typeParameters = checker.symbolToTypeParameterDeclarations(symbol, sourceFile, ts.NodeBuilderFlags.NoTruncation);
+                    const parameterList = typeParameters?.length
+                        ? `<${typeParameters.map(parameter => printer.printNode(ts.EmitHint.Unspecified, parameter, sourceFile)).join(", ")}>`
+                        : "";
                     const type = checker.getDeclaredTypeOfSymbol(symbol);
                     const typeStr = checker.typeToString(type, sourceFile, TYPE_FORMAT_IN_ALIAS);
-                    typedefs.push(`type ${name} = ${typeStr};`);
+                    typedefs.push(`type ${name}${parameterList} = ${typeStr};`);
                 }
             }
         }

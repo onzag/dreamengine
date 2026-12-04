@@ -1846,7 +1846,7 @@ export async function getInternalDescriptionOfCharacter(deObject, characterId, p
 /**
  * @param {DEObject} deObject 
  * @param {DECompleteCharacterReference} character 
- * @param {DESingleBondDescription} bond 
+ * @param {DEBond} bond 
  */
 export function getBondDeclarationFromBondDescription(deObject, character, bond) {
     if (!character.bonds || !character.bonds.declarations) {

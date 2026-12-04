@@ -5,7 +5,7 @@ import { runIntimacyActions } from "./triggers-run-4.js";
 
 /**
  * @typedef {import('./triggers-run-2.js').TriggerContext & {
- *   bond: DESingleBondDescription,
+ *   bond: DEBond,
  *   bondDeclaration: DEBondDeclaration,
  *   otherName: string,
  *   otherFamilyRelation: DEFamilyRelation | null,
@@ -89,7 +89,7 @@ export async function runBondTriggers(context) {
                 let alreadyInAffectionateAct = false;
 
                 /**
-                 * @type {DEOpenToIntimacyResponse}
+                 * @type {DEOpenToSocialResponse}
                  */
                 const rejectedIntimacyNegative = {
                     value: "not",

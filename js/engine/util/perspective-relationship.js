@@ -65,7 +65,7 @@ function combatAssessment(observer, opponent, self, other) {
  * @param {DEObject} DE
  * @param {DECompleteCharacterReference} observer
  * @param {DECompleteCharacterReference} target
- * @param {DESingleBondDescription | null} bond
+ * @param {DEBond | null} bond
  * @param {{isConversing: boolean, isPerceivedNearby: boolean, isDead: boolean}} context
  * @returns {Promise<DEPerspectiveCharacter['relationship']>}
  */

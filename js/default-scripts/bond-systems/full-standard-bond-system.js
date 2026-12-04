@@ -1,76 +1,47 @@
 /**
- * A complex 4 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike
+ * A standard 4 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike
  */
 
 /**
- * @typedef {Object} FSSBase
- * @property {DEStringTemplateCharAndOther} description The template to use for this bond definition, should include {{char}} and {{other}} as placeholders and {{other_family_relation}} if family ties are relevant
- * @property {DEStringTemplateCharAndOther} relationshipName The relationship name, should be one word, eg. friend, lover, colleague, etc... this is used for reasoning about the relationship and for the character to refer to the other character in the relationship, for example, if the relationship name is "friend", the character may refer to the other character as "my friend" or just "friend" when talking about them
- * @property {DEStringTemplateCharAndOther} [generalCharacterDescriptionInjection] A template that can be injected into the general character description when this bond declaration is active, it will have access to the same variables as the description, but it is meant to be a smaller piece of text that can be added to the general description when relevant, instead of being the main description of the bond level.
- * @property {DEStringTemplateCharAndOther} [descriptionSurroundingNonConversing] An optional description injected when the other character is present but not conversing with this character
- * @property {DEStringTemplateCharAndOther} [descriptionNotSurrounding] An optional description injected when the other character is not around
- * @property {DEStringTemplateCharAndOther} [descriptionSurroundingDead] An optional description injected when the other character is dead and present in the same location
- * @property {DEStringTemplateCharAndOther} [descriptionNonSurroundingDead] An optional description injected when the other character is known to be dead but not present
- * @property {(char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<DEOpenToIntimacyResponse>} openToAffection
- * @property {(char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<DEOpenToIntimacyResponse>} openToIntimateAffection
- * @property {(char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<DEOpenToIntimacyResponse>} openToSex
- * @property {{ probability: (char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<number>, actions: DEIntimateAction[] }} proneToInitiatingAffection
- * @property {{ probability: (char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<number>, actions: DEIntimateAction[] }} proneToInitiatingIntimateAffection
- * @property {{ probability: (char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<number>, actions: DEIntimateAction[] }} proneToInitiatingSex
- * @property {Array<DEIntimateOpenActivity>} openToAffectionResponses
- * @property {Array<DEIntimateOpenActivity>} openToIntimateAffectionResponses
- * @property {Array<DEIntimateOpenActivity>} openToSexResponses
+ * @typedef {Object} FSSIntimateActionReasoning
+ * @property {"strongly yes"|"yes"|"strongly no"|"no"|"maybe"} value
+ * @property {string} reason
  */
 
 /**
- * @typedef {Object} FSSByFamilyTie
- * @property {FSSBase} [family]
- * @property {FSSBase} [nonFamily]
+ * @typedef {Object} FSSIntimateActionInfo
+ * @property {number} attractionLevel
+ * @property {boolean} isFamily
+ * @property {boolean} inPublicAroundFamilyOnly
+ * @property {boolean} inPublicAroundFriendsOnly
+ * @property {boolean} inPublicAroundStrangersOnly
+ * @property {boolean} inPrivate
+ * @property {DECompleteCharacterReference} char
+ * @property {DECompleteCharacterReference} other
  */
 
 /**
- * @typedef {Object} FSSLoveDefinition
- * @property {FSSByFamilyTie} [deepInLove_50_100]
- * @property {FSSByFamilyTie} [strongRomanticInterest_35_50]
- * @property {FSSByFamilyTie} [romanticInterest_20_35]
- * @property {FSSByFamilyTie} [slightRomanticInterest_10_20]
- * @property {FSSByFamilyTie} noRomanticInterest_0_10
+ * @template {PropertyKey} AffectionKey
+ * @template {PropertyKey} IntimateAffectionKey
+ * @template {PropertyKey} SexKey
+ * @typedef {Object} FSSDefinition
+ * @property {DEStringTemplateCharAndOther} description
+ * @property {(info: FSSIntimateActionInfo) => boolean} noticesThemInACrowd
+ * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToAffection
+ * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToIntimateAffection
+ * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToSex
+ * @property {(info: FSSIntimateActionInfo) => Record<AffectionKey, FSSIntimateActionReasoning>} affectionResponses
+ * @property {(info: FSSIntimateActionInfo) => Record<IntimateAffectionKey, FSSIntimateActionReasoning>} intimateAffectionResponses
+ * @property {(info: FSSIntimateActionInfo) => Record<SexKey, FSSIntimateActionReasoning>} sexResponses
+ * @property {string} [relationshipName]
  */
 
 /**
- * @typedef {Object} FSSLoveDefinitionNoFamily
- * @property {FSSBase} [deepInLove_50_100]
- * @property {FSSBase} [strongRomanticInterest_35_50]
- * @property {FSSBase} [romanticInterest_20_35]
- * @property {FSSBase} [slightRomanticInterest_10_20]
- * @property {FSSBase} noRomanticInterest_0_10
- */
-
-/**
- * @typedef {Object} FSSCreepyLoveDefinition
- * @property {FSSByFamilyTie} [sexualAbuseInterest_50_100]
- * @property {FSSByFamilyTie} [stalkingInterest_35_50]
- * @property {FSSByFamilyTie} [obsessiveInterest_20_35]
- * @property {FSSByFamilyTie} [creepyInterest_10_20]
- * @property {FSSByFamilyTie} noRomance_0_10
- */
-
-/**
- * @typedef {Object} FSSCreepyLoveDefinitionNoFamily
- * @property {FSSBase} [sexualAbuseInterest_50_100]
- * @property {FSSBase} [stalkingInterest_35_50]
- * @property {FSSBase} [obsessiveInterest_20_35]
- * @property {FSSBase} [creepyInterest_10_20]
- * @property {FSSBase} noRomance_0_10
- */
-
-
-/**
+ * @template {PropertyKey} AffectionKey
+ * @template {PropertyKey} IntimateAffectionKey
+ * @template {PropertyKey} SexKey
  * @typedef {Object} FSS4DOptions
  * 
- * @property {"4d_standard"} type
- * @property {boolean} familyCreepy Whether family ties should be treated as creepy, default false, if true, the bond definitions for family members will be the ones in the "family" property of the love definitions, if false, they will be the ones in the "nonFamily" property
- * 
  * @property {number} [bondChangeFineTune] Multiplier for bond changes, default 1
  * @property {number} [bondChangeNegativityBias] Multiplier for negative bond changes, default 1.5
  * @property {number} [strangerBreakawayBondWeightAbsolute] Absolute bond weight threshold for strangers to break away, default 10
@@ -79,177 +50,92 @@
  * @property {number} [strangerPositiveMultiplier] Multiplier for bond changes with strangers when the change is positive, default 1.0
  * @property {number} [neutralInteractionBondChange] number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there, default 0.5
  * 
- * @property {FSSLoveDefinition} foe_n100_n50
- * @property {FSSLoveDefinition} hostile_n50_n35
- * @property {FSSLoveDefinition} antagonistic_n35_n20
- * @property {FSSLoveDefinition} unfriendly_n20_n10
- * @property {FSSLoveDefinition} unpleasant_n10_0
- * @property {FSSLoveDefinition} acquaintance_0_10
- * @property {FSSLoveDefinition} friendly_10_20
- * @property {FSSLoveDefinition} goodFriend_20_35
- * @property {FSSLoveDefinition} closeFriend_35_50
- * @property {FSSLoveDefinition} bestFriend_50_100
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} foe_n100_n50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} hostile_n50_n35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} antagonistic_n35_n20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} unfriendly_n20_n10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} unpleasant_n10_0
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} acquaintance_0_10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} friendly_10_20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} goodFriend_20_35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} closeFriend_35_50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} bestFriend_50_100
  * 
- * @property {FSSLoveDefinitionNoFamily} strangerBad_n100_n5
- * @property {FSSLoveDefinitionNoFamily} strangerNeutral_n5_5
- * @property {FSSLoveDefinitionNoFamily} strangerGood_5_100
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} strangerBad_n100_n5
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} strangerNeutral_n5_5
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} strangerGood_5_100
  * 
- * @property {DEStringTemplateCharAndOthers} totalStrangersBondDescription
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} abuser_50_100
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} stalker_35_50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} obsessive_20_35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} creep_10_20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} neutral_0_10
  * 
- * @property {DECharacterBondRelevancy} bondAlwaysRelevant
- * @property {DECharacterBondSecondaryRelevancy} bond2AlwaysRelevant
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} noRomanticInterest_0_10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} slightRomanticInterest_10_20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} romanticInterest_20_35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} strongRomanticInterest_35_50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} deepInLove_50_100
+ * 
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} satanHimself_75_100
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} pureEvil_50_75
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} evil_35_50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} bad_20_35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} mischievous_10_20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} neutral_0_10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} good_n10_0
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} virtuous_n20_n10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} aPureSoul_n35_n20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} anAngel_n50_n35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} incapableOfWrong_n100_n50
+ * 
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} totallyIncompetent_n100_n50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} deeplyIncompetent_n50_n35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} incompetent_n35_n20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} mediocre_n20_n10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} barelyCompetent_n10_0
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} neutral_0_10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} somewhatCompetent_10_20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} competent_20_35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} highlyCompetent_35_50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} masterOfTheCraft_50_100
+ * 
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} betrayerMasterOfLies_n100_n50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} extremelyDeceitful_n50_n35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} deceitful_n35_n20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} questionable_n20_n10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} unreliable_n10_0
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} neutral_0_10
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} trustworthy_10_20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} honest_20_35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} veryHonest_35_50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} incorruptible_50_100
+ * 
+ * @property {boolean} denyFamilyRomanticInterest
+ * @property {"positive" | "neutral" | "negative"} startsWithStrangersAt
+ * @property {"light" | "moderate" | "strong"} attractionBias
  */
 
 /**
- * @typedef {Object} FSS4DCreepyOptions
- * @property {"4d_creepy"} type
- * 
- * @property {number} [bondChangeFineTune] Multiplier for bond changes, default 1
- * @property {number} [bondChangeNegativityBias] Multiplier for negative bond changes, default 1.5
- * @property {number} [strangerBreakawayBondWeightAbsolute] Absolute bond weight threshold for strangers to break away, default 10
- * @property {number} [strangerBreakawayTimeMinutes] Time in minutes after which a stranger can break away, default 30
- * @property {number} [strangerNegativeMultiplier] Multiplier for bond changes with strangers when the change is negative, default 1.5
- * @property {number} [strangerPositiveMultiplier] Multiplier for bond changes with strangers when the change is positive, default 1.0
- * @property {number} [neutralInteractionBondChange] number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there, default 0.5
- * 
- * @property {FSSCreepyLoveDefinition} foe_n100_n50
- * @property {FSSCreepyLoveDefinition} hostile_n50_n35
- * @property {FSSCreepyLoveDefinition} antagonistic_n35_n20
- * @property {FSSCreepyLoveDefinition} unfriendly_n20_n10
- * @property {FSSCreepyLoveDefinition} unpleasant_n10_0
- * @property {FSSCreepyLoveDefinition} acquaintance_0_10
- * @property {FSSCreepyLoveDefinition} friendly_10_20
- * @property {FSSCreepyLoveDefinition} goodFriend_20_35
- * @property {FSSCreepyLoveDefinition} closeFriend_35_50
- * @property {FSSCreepyLoveDefinition} bestFriend_50_100
- * 
- * @property {FSSCreepyLoveDefinitionNoFamily} strangerBad_n100_n5
- * @property {FSSCreepyLoveDefinitionNoFamily} strangerNeutral_n5_5
- * @property {FSSCreepyLoveDefinitionNoFamily} strangerGood_5_100
- * 
- * @property {DEStringTemplateCharAndOthers} totalStrangersBondDescription
- * 
- * @property {DECharacterBondRelevancy} bondAlwaysRelevant
- * @property {DECharacterBondSecondaryRelevancy} bond2AlwaysRelevant
+ * @template Responses
+ * @typedef {Responses extends unknown ? keyof Responses : never} FSSResponseKeys
  */
-
 
 /**
- * @param {any} value 
- * @param {any} defaultValue 
- * @returns 
+ * @template Definition
+ * @template {PropertyKey} Callback
+ * @typedef {Definition extends Record<Callback, (...args: never[]) => infer Responses>
+ *     ? FSSResponseKeys<Responses> : never} FSSDefinitionActionKeys
  */
-function valueOrDefault(value, defaultValue) {
-    return value !== undefined ? value : defaultValue;
-}
 
 /**
- * 
- * @param {FSS4DCreepyOptions} creepyOptions 
+ * Collect the keys from each response map before checking that every definition has them all.
+ * @template {FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>} Options
+ * @template {"affectionResponses" | "intimateAffectionResponses" | "sexResponses"} Callback
+ * @typedef {{
+ *     [Range in keyof FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>]-?: FSSDefinitionActionKeys<Options[Range], Callback>
+ * }[keyof FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>]} FSSOptionActionKeys
  */
-function convertCreepyOptionsToStandardOptions(creepyOptions) {
-    /**
-     * @type {FSS4DOptions}
-     */
-    const standardOptions = {
-        ...creepyOptions,
-        type: "4d_standard",
-        familyCreepy: true,
-        strangerBad_n100_n5: {
-            noRomanticInterest_0_10: creepyOptions.strangerBad_n100_n5.noRomance_0_10,
-            slightRomanticInterest_10_20: creepyOptions.strangerBad_n100_n5.creepyInterest_10_20,
-            romanticInterest_20_35: creepyOptions.strangerBad_n100_n5.obsessiveInterest_20_35,
-            strongRomanticInterest_35_50: creepyOptions.strangerBad_n100_n5.stalkingInterest_35_50,
-            deepInLove_50_100: creepyOptions.strangerBad_n100_n5.sexualAbuseInterest_50_100,
-        },
-        strangerNeutral_n5_5: {
-            noRomanticInterest_0_10: creepyOptions.strangerNeutral_n5_5.noRomance_0_10,
-            slightRomanticInterest_10_20: creepyOptions.strangerNeutral_n5_5.creepyInterest_10_20,
-            romanticInterest_20_35: creepyOptions.strangerNeutral_n5_5.obsessiveInterest_20_35,
-            strongRomanticInterest_35_50: creepyOptions.strangerNeutral_n5_5.stalkingInterest_35_50,
-            deepInLove_50_100: creepyOptions.strangerNeutral_n5_5.sexualAbuseInterest_50_100,
-        },
-        strangerGood_5_100: {
-            noRomanticInterest_0_10: creepyOptions.strangerGood_5_100.noRomance_0_10,
-            slightRomanticInterest_10_20: creepyOptions.strangerGood_5_100.creepyInterest_10_20,
-            romanticInterest_20_35: creepyOptions.strangerGood_5_100.obsessiveInterest_20_35,
-            strongRomanticInterest_35_50: creepyOptions.strangerGood_5_100.stalkingInterest_35_50,
-            deepInLove_50_100: creepyOptions.strangerGood_5_100.sexualAbuseInterest_50_100,
-        },
-        foe_n100_n50: {
-            deepInLove_50_100: creepyOptions.foe_n100_n50.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.foe_n100_n50.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.foe_n100_n50.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.foe_n100_n50.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.foe_n100_n50.noRomance_0_10,
-        },
-        hostile_n50_n35: {
-            deepInLove_50_100: creepyOptions.hostile_n50_n35.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.hostile_n50_n35.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.hostile_n50_n35.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.hostile_n50_n35.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.hostile_n50_n35.noRomance_0_10,
-        },
-        antagonistic_n35_n20: {
-            deepInLove_50_100: creepyOptions.antagonistic_n35_n20.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.antagonistic_n35_n20.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.antagonistic_n35_n20.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.antagonistic_n35_n20.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.antagonistic_n35_n20.noRomance_0_10,
-        },
-        unfriendly_n20_n10: {
-            deepInLove_50_100: creepyOptions.unfriendly_n20_n10.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.unfriendly_n20_n10.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.unfriendly_n20_n10.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.unfriendly_n20_n10.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.unfriendly_n20_n10.noRomance_0_10,
-        },
-        unpleasant_n10_0: {
-            deepInLove_50_100: creepyOptions.unpleasant_n10_0.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.unpleasant_n10_0.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.unpleasant_n10_0.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.unpleasant_n10_0.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.unpleasant_n10_0.noRomance_0_10,
-        },
-        acquaintance_0_10: {
-            deepInLove_50_100: creepyOptions.acquaintance_0_10.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.acquaintance_0_10.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.acquaintance_0_10.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.acquaintance_0_10.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.acquaintance_0_10.noRomance_0_10,
-        },
-        friendly_10_20: {
-            deepInLove_50_100: creepyOptions.friendly_10_20.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.friendly_10_20.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.friendly_10_20.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.friendly_10_20.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.friendly_10_20.noRomance_0_10,
-        },
-        goodFriend_20_35: {
-            deepInLove_50_100: creepyOptions.goodFriend_20_35.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.goodFriend_20_35.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.goodFriend_20_35.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.goodFriend_20_35.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.goodFriend_20_35.noRomance_0_10,
-        },
-        closeFriend_35_50: {
-            deepInLove_50_100: creepyOptions.closeFriend_35_50.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.closeFriend_35_50.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.closeFriend_35_50.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.closeFriend_35_50.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.closeFriend_35_50.noRomance_0_10,
-        },
-        bestFriend_50_100: {
-            deepInLove_50_100: creepyOptions.bestFriend_50_100.sexualAbuseInterest_50_100,
-            strongRomanticInterest_35_50: creepyOptions.bestFriend_50_100.stalkingInterest_35_50,
-            romanticInterest_20_35: creepyOptions.bestFriend_50_100.obsessiveInterest_20_35,
-            slightRomanticInterest_10_20: creepyOptions.bestFriend_50_100.creepyInterest_10_20,
-            noRomanticInterest_0_10: creepyOptions.bestFriend_50_100.noRomance_0_10,
-        },
-    }
-
-    return standardOptions;
-}
 
 /**
  * @type {Array<[string, number, number, boolean]>}
@@ -265,9 +151,6 @@ const RANGES = [
     ["goodFriend_20_35", 20, 35, false],
     ["closeFriend_35_50", 35, 50, false],
     ["bestFriend_50_100", 50, 100, false],
-    ["strangerBad_n100_n5", -100, -5, true],
-    ["strangerNeutral_n5_5", -5, 5, true],
-    ["strangerGood_5_100", 5, 100, true],
 ];
 
 /**
@@ -282,28 +165,29 @@ const SECOND_RANGES = [
 ];
 
 /**
+ * @template {FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>} Options
  * @param {DEObject} DE
  * @param {Omit<DECompleteCharacterReference, "id" | "scriptGivenId" | "bonds">} character
- * @param {FSS4DOptions | FSS4DCreepyOptions} options
+ * @param {Options & FSS4DOptions<
+ *     FSSOptionActionKeys<Options, "affectionResponses">,
+ *     FSSOptionActionKeys<Options, "intimateAffectionResponses">,
+ *     FSSOptionActionKeys<Options, "sexResponses">
+ * >} options
  * @returns {Omit<DECompleteCharacterReference, "id" | "scriptGivenId">}
  */
 function setup(DE, character, options) {
     const forcedCharacterWithBonds = /** @type {Omit<DECompleteCharacterReference, "id" | "scriptGivenId">} */ (character);
 
-    forcedCharacterWithBonds.bonds = {
+    forcedCharacterWithBonds.bondSystem = {
         system: "STANDARD_FULL",
-        bond2DoesNotTrackAttraction: options.type === "4d_creepy",
-        // @ts-ignore
-        bond2DoesNotTrackAttractionForFamily: options.type === "4d_creepy" || (options.familyCreepy === true),
-        bondChangeFineTune: valueOrDefault(options.bondChangeFineTune, 1), // Multiplier for bond changes
-        bondChangeNegativityBias: valueOrDefault(options.bondChangeNegativityBias, 1.5),
-        declarations: [],
-        strangerBreakawayBondWeightAbsolute: valueOrDefault(options.strangerBreakawayBondWeightAbsolute, 10),
-        strangerBreakawayTimeMinutes: valueOrDefault(options.strangerBreakawayTimeMinutes, 30),
-        strangerNegativeMultiplier: valueOrDefault(options.strangerNegativeMultiplier, 1.5),
-        strangerPositiveMultiplier: valueOrDefault(options.strangerPositiveMultiplier, 1.0),
+        bondChangeFineTune: options.bondChangeFineTune ?? 1, // Multiplier for bond changes
+        bondChangeNegativityBias: options.bondChangeNegativityBias ?? 1.5,
+        strangerBreakawayBondWeightAbsolute: options.strangerBreakawayBondWeightAbsolute ?? 10,
+        strangerBreakawayTimeMinutes: options.strangerBreakawayTimeMinutes ?? 30,
+        strangerNegativeMultiplier: options.strangerNegativeMultiplier ?? 1.5,
+        strangerPositiveMultiplier: options.strangerPositiveMultiplier ?? 1.0,
         descriptionGeneralInjection: null,
-        bond2Graduation: {
+        romanceGraduation: {
             slight: 10,
             moderate: 20,
             strong: 35,
@@ -321,10 +205,52 @@ function setup(DE, character, options) {
             closeFriend: 35,
             bestFriend: 50,
         },
-        bond2AlwaysRelevant: options.bond2AlwaysRelevant,
-        bondAlwaysRelevant: options.bondAlwaysRelevant,
-        totalStrangersBondDescription: options.totalStrangersBondDescription,
-        neutralInteractionBondChange: valueOrDefault(options.neutralInteractionBondChange, 0.5), // number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there
+        acceptableBehaviours: {
+            // "affection": {
+            //     label: "Affection",
+            //     openTo: (bond, char, other) => {
+            //         return {
+            //             value: "not",
+            //             reason: "",
+            //         }
+            //     },
+            //     proneToInitiating: {
+            //         probability: (bond, char, other) => 0,
+            //         actions: (bond, char, other) => [],
+            //     },
+            //     responsesTo: (bond, char, other) => ([]),
+            // },
+        },
+        firstImpressions: {
+            baseline: {
+                bond: 0,
+                competence: 0,
+                creep: 0,
+                maliciousness: 0,
+                romance: 0,
+                stranger: options.startsWithStrangersAt === "positive" ? 10 : options.startsWithStrangersAt === "negative" ? -10 : 0,
+                trust: 0,
+            },
+            modifiers: [
+                {
+                    shift: (bond, char, other) => {
+                        const attraction = DE.utils.bonds.isAttractedToWithLevel(char, other);
+                        if (!attraction) return bond;
+                        if (attraction === "moderate" || attraction === "slight") {
+                            bond.trust += 5;
+                            bond.competence += 5;
+                            bond.romance += 2.5;
+                        }
+                        if (attraction === "strong") {
+                            bond.trust += 10;
+                            bond.competence += 10;
+                            bond.romance += 5;
+                        }
+                    }
+                }
+            ],
+        },
+        neutralInteractionBondChange: options.neutralInteractionBondChange ?? 0.5, // number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there
     };
 
     {
@@ -415,7 +341,7 @@ engine.exports = {
         if (!deUserCharacter || deUserCharacter.bonds.system !== "UNKNOWN") return;
 
         // Track relationships without assigning the player's feelings, labels or actions.
-        /** @returns {DEOpenToIntimacyResponse} */
+        /** @returns {DEOpenToSocialResponse} */
         const noAutomaticIntimacy = () => ({
             value: "not",
             reason: "",
@@ -444,7 +370,7 @@ engine.exports = {
             ])),
         ]));
 
-        setup(DE, deUserCharacter, /** @type {FSS4DOptions} */ ({
+        setup(DE, deUserCharacter, /** @type {FSS4DOptions<never, never, never>} */ ({
             ...definitions,
             type: "4d_standard",
             familyCreepy: true,

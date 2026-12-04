@@ -13,7 +13,7 @@ import { getPerspective } from "./util/perspective.js";
 import { createGrammarFromList, createGrammarListFromList, parseListFromGrammarResponse, yesNoGrammar, numberGrammar, isYes } from "./util/grammar.js";
 
 // NOTE: DE.characters, DE.bonds, DE.stateFor are all keyed by character id (character.id), not character name.
-// DESingleBondDescription.towards is a character id.
+// DEBond.towards is a character id.
 // All string arguments that represent a character accept a character id string.
 
 /**
@@ -900,8 +900,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
 
             if (!options.forceOverride) {
-                // bonds are keyed by character id; DESingleBondDescription.towards is also a character id
-                const existingBond = DE.bonds[char1Ref.id].active.find(b => b.towards === towardsRef.id);
+                // bonds are keyed by character id; DEBond.towards is also a character id
+                const existingBond = DE.bonds[char1Ref.id].list.find(b => b.towards === towardsRef.id);
                 if (existingBond) {
                     return existingBond;
                 }
@@ -910,7 +910,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 towards: towardsRef.id,
                 ...bondDefinition,
             };
-            DE.bonds[char1Ref.id].active.push(newBond);
+            DE.bonds[char1Ref.id].list.push(newBond);
             return newBond;
         },
         defineMutualBond(char1, char2, bondDefinition) {
@@ -918,29 +918,20 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const bond2 = DE.utils.characters.defineBond(char2, char1, bondDefinition);
             return [bond1, bond2];
         },
-        defineFamilyRelation(char1, towards, relation) {
+        defineObjectiveFamilyRelation(char1, towards, relation) {
             const character1 = resolveCharacter(DE, char1);
             const towardsRef = resolveCharacter(DE, towards);
 
-            /** @type {DEFamilyTie | null} */
-            let familyTie1 = null;
             if (!character1) {
-                console.warn(`Character with id ${char1} not found when trying to create family relation towards ${towards}`);
-            } else {
-                if (typeof towards === "string") {
-                    // towards is a character id string
-                    character1.familyTies[towards] = { relation };
-                    familyTie1 = character1.familyTies[towards];
-                } else if (towardsRef) {
-                    character1.familyTies[towardsRef.id] = { relation };
-                    familyTie1 = character1.familyTies[towardsRef.id];
-                } else {
-                    console.warn(`Received null as towards reference when trying to create family relation from ${char1}`);
-                }
+                throw new Error(`Character with id ${char1} not found when trying to create family relation towards ${towards}`);
+            }
+            if (!towardsRef) {
+                throw new Error(`Character with id ${towards} not found when trying to create family relation from ${char1}`);
             }
 
-            /** @type {DEFamilyTie | null} */
-            let familyTie2 = null;
+            const familyTie1 = { relation };
+            const familyTie2 = { relation };
+            
             if (!towardsRef) {
                 console.warn(`Character with id ${towards} not found when trying to create family relation from ${char1}`);
             } else if (character1) {
@@ -998,11 +989,13 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         inverseRelation = "other";
                 }
 
-                towardsRef.familyTies[character1.id] = { relation: inverseRelation };
-                familyTie2 = towardsRef.familyTies[character1.id];
+                familyTie2.relation = inverseRelation;
             } else {
                 console.warn(`Received null as character reference when trying to create family relation towards ${towards}`);
             }
+
+            character1.objectiveFamilyTies[towardsRef.id] = familyTie1;
+            towardsRef.objectiveFamilyTies[character1.id] = familyTie2;
 
             return [familyTie1, familyTie2];
         },
@@ -1347,8 +1340,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 });
                 // bonds are keyed by character id
                 newConversation.bondsAtStart[participantId] = {
-                    active: DE.bonds[participantId].active.map(b => ({ ...b })),
-                    ex: DE.bonds[participantId].ex.map(b => ({ ...b })),
+                    list: DE.bonds[participantId].list.map(b => ({ ...b })),
                 };
                 if (oldConversation) {
                     let existingOldConversation = conversationsEnded.find(c => c.id === oldConversation.id);
@@ -1402,8 +1394,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
                     for (const allParticipantId of participantsLeft) {
                         newConversationForRemainingParticipants.bondsAtStart[allParticipantId] = {
-                            active: DE.bonds[allParticipantId].active.map(b => ({ ...b })),
-                            ex: DE.bonds[allParticipantId].ex.map(b => ({ ...b })),
+                            list: DE.bonds[allParticipantId].list.map(b => ({ ...b })),
                         };
                         newConversationForRemainingParticipants.previousConversationIdsPerParticipant[allParticipantId] = endedConversation.id;
                     }
@@ -1882,7 +1873,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 delusionalCharacters: options.delusionalCharacters,
             });
         },
-        async broadcastMessage(message, {location, travelDistance, travelDistanceType, lyricism, lyricalEffects, delusionalCharacters}) {
+        async broadcastMessage(message, { location, travelDistance, travelDistanceType, lyricism, lyricalEffects, delusionalCharacters }) {
             location = typeof location === "string" ? location : location.id;
             const locationsToBroadcast = new Set([
                 {
@@ -1929,7 +1920,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     finalConversationeMessages.push(await DE.utils.conversations.addMessageToConversation(conversationId, m.message, { unsafeMode: true, lyricism, lyricalEffects, delusionalCharacters }));
                 }
                 for (const charId of charactersWithoutConversation) {
-                    finalConversationeMessages.push(await DE.utils.conversations.addMessageIntoCharactersConversation(charId, m.message, { unsafeMode: true, ghost: true, lyricism, lyricalEffects, delusionalCharacters  }));
+                    finalConversationeMessages.push(await DE.utils.conversations.addMessageIntoCharactersConversation(charId, m.message, { unsafeMode: true, ghost: true, lyricism, lyricalEffects, delusionalCharacters }));
                 }
             });
 
@@ -2133,7 +2124,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return false;
             }
 
-            if (!char1Ref.bonds) {
+            if (!char1Ref.bondSystem) {
                 console.warn(`Character ${char1Ref.name} does not have a bond system, cannot check if around friends or better`);
                 return false;
             }
@@ -2144,18 +2135,19 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const excludesAsAssuredArray = (Array.isArray(excludes) ? excludes : [excludes]).map(e => typeof e === "string" ? e : e.id);
 
             for (const memberId of Object.keys(DE.stateFor)) {
-                if (memberId !== char1Ref.id && !excludesAsAssuredArray.includes(memberId) && (options.excludeFamily ? !char1Ref.familyTies[memberId] : true)) {
+                const bondTowards = DE.bonds[char1Ref.id].list.find(b => b.towards === memberId);
+                const isFamilyMember = !!bondTowards?.seesAsFamilyRelation;
+                if (!bondTowards) {
+                    continue;
+                }
+                if (memberId !== char1Ref.id && !excludesAsAssuredArray.includes(memberId) && (options.excludeFamily ? !isFamilyMember : true)) {
                     // here we will consider if they are alive as well
                     const isDeadEndedOrDead = DE.stateFor[memberId].deadEnded;
                     if (isDeadEndedOrDead) {
                         continue;
                     }
                     if (DE.stateFor[memberId].location === char1Location) {
-                        const bondTowards = DE.bonds[char1Ref.id].active.find(b => b.towards === memberId);
-                        if (!bondTowards) {
-                            continue;
-                        }
-                        const friendsThreshold = char1Ref.bonds.bondGraduation.friend;
+                        const friendsThreshold = char1Ref.bondSystem.bondGraduation.friend;
                         if (bondTowards.bond >= friendsThreshold) {
                             return true;
                         }
@@ -2164,7 +2156,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
             return false;
         },
-        isAroundFamily(char1, options) {
+        believesIsAroundFamily(char1, options) {
             const char1Ref = resolveCharacter(DE, char1);
             if (!char1Ref) {
                 console.warn(`Character reference not found when checking if around family`);
@@ -2184,9 +2176,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     if (isDeadEndedOrDead) {
                         continue;
                     }
-                    // familyTies keyed by character id
-                    const familyTie = char1Ref.familyTies[memberId];
-                    if (familyTie) {
+                    const existingBond = DE.bonds[char1Ref.id].list.find(b => b.towards === memberId);
+                    if (existingBond?.seesAsFamilyRelation) {
                         return true;
                     }
                 }
@@ -2358,17 +2349,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
     },
 
     bonds: {
-        isStrangerTowards(char1, towards) {
-            const char1Ref = resolveCharacter(DE, char1);
-            const towardsRef = resolveCharacter(DE, towards);
-            if (!char1Ref || !towardsRef) {
-                console.warn(`Cannot check if ${char1} is stranger towards ${towards} because one of the characters was not found`);
-                return true;
-            }
-            // bonds keyed by char id; DESingleBondDescription.towards is a char id
-            const bond = DE.bonds[char1Ref.id].active.find(b => b.towards === towardsRef.id);
-            return !bond || bond.stranger;
-        },
         isAttractedTo(char1, potentialAttractiveChar2) {
             return DE.utils.bonds.isAttractedToWithReasoning(char1, potentialAttractiveChar2).attracted;
         },
@@ -2401,36 +2381,43 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return { level: false, attracted: false, reasoning: `Character ${char1Name} is asexual and therefore not attracted to ${char2Name}` };
             }
 
-            if (!char1Ref.bonds) {
-                console.warn(`Character ${char1Name} does not have bonds property, cannot check attraction towards ${char2Name}`);
-                return { level: false, attracted: false, reasoning: `Character ${char1Name} has no bonds and therefore cannot feel attraction towards ${char2Name}` };
+            if (!char1Ref.bondSystem) {
+                console.warn(`Character ${char1Name} does not have bondSystem property, cannot check attraction towards ${char2Name}`);
+                return { level: false, attracted: false, reasoning: `Character ${char1Name} has no bondSystem and therefore cannot feel attraction towards ${char2Name}` };
             }
+
+            const bondValue = DE.utils.bonds.getBondTowards(char1Ref, char2Ref);
+            const theyAreFamily = bondValue.seesAsFamilyRelation;
 
             /** @type {"slight" | "moderate" | "strong" | false} */
-            let actuallyFeelsAttractionRegardless = false;
-            const defaultAttraction = "moderate";
+            let attractionFromBondValue = false;
 
-            // familyTies keyed by character id
-            const isFamilyMember = char1Ref.familyTies[char2Ref.id];
-
-            if (isFamilyMember ? !char1Ref.bonds.bond2DoesNotTrackAttractionForFamily : !char1Ref.bonds.bond2DoesNotTrackAttraction) {
-                const bond2Value = DE.bonds[char1Ref.id].active.find(b => b.towards === char2Ref.id)?.bond2 || 0;
-                if (bond2Value >= char1Ref.bonds.bond2Graduation.slight) {
-                    actuallyFeelsAttractionRegardless = "slight";
-                }
-                if (bond2Value >= char1Ref.bonds.bond2Graduation.moderate) {
-                    actuallyFeelsAttractionRegardless = "moderate";
-                }
-                if (bond2Value >= char1Ref.bonds.bond2Graduation.strong) {
-                    actuallyFeelsAttractionRegardless = "strong";
-                }
-                if (bond2Value >= char1Ref.bonds.bond2Graduation.veryStrong) {
-                    actuallyFeelsAttractionRegardless = "strong";
-                }
+            const bond2Value = DE.bonds[char1Ref.id].list.find(b => b.towards === char2Ref.id)?.romance || 0;
+            if (bond2Value >= char1Ref.bondSystem.romanceGraduation.slight) {
+                attractionFromBondValue = "slight";
+            }
+            if (bond2Value >= char1Ref.bondSystem.romanceGraduation.moderate) {
+                attractionFromBondValue = "moderate";
+            }
+            if (bond2Value >= char1Ref.bondSystem.romanceGraduation.strong) {
+                attractionFromBondValue = "strong";
+            }
+            if (bond2Value >= char1Ref.bondSystem.romanceGraduation.veryStrong) {
+                attractionFromBondValue = "strong";
             }
 
-            let level = actuallyFeelsAttractionRegardless || defaultAttraction;
             let char1Attractions = (char1Ref.attractions || []).slice();
+
+            if (theyAreFamily) {
+                char1Attractions = char1Attractions.filter(a => !a.includeFamily || (Array.isArray(a.includeFamily) && !a.includeFamily.includes(theyAreFamily)));
+
+                if (char1Attractions.length === 0) {
+                    if (attractionFromBondValue) {
+                        return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to their own ${theyAreFamily}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
+                    }
+                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to their own ${theyAreFamily}` };
+                }
+            }
 
             char1Attractions = char1Attractions.filter(a => !a.speciesType || a.speciesType === char2Ref.speciesType);
 
@@ -2440,8 +2427,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     "animal": "animals",
                     "feral": "feral animalistic creatures of any kind",
                 };
-                if (actuallyFeelsAttractionRegardless) {
-                    return { level, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                if (attractionFromBondValue) {
+                    return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}` };
             }
@@ -2449,8 +2436,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
             char1Attractions = char1Attractions.filter(a => !a.species || a.species.includes(char2Ref.species));
 
             if (char1Attractions.length === 0) {
-                if (actuallyFeelsAttractionRegardless) {
-                    return { level, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Ref.species} species, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                if (attractionFromBondValue) {
+                    return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Ref.species} species, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Ref.species} species` };
             }
@@ -2460,14 +2447,14 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             if (char1Attractions.length === 0) {
                 const isTooOld = char2Ref.ageYears > oldChar1AttractionsBeforeAgeCheck[0].ageRange[1];
-                if (actuallyFeelsAttractionRegardless) {
+                if (attractionFromBondValue) {
                     const ageReason = isTooOld ? `${char2Name} being too old` : `${char2Name} being too young`;
-                    return { level, attracted: true, reasoning: `Despite ${ageReason}, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                    return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${ageReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (isTooOld) {
-                    return { level, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too old for them` };
+                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too old for them` };
                 } else {
-                    return { level, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too young for them` };
+                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too young for them` };
                 }
             }
 
@@ -2488,8 +2475,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
             char1Attractions = char1Attractions.filter(a => !a.towards || (a.towards === "any" || a.towards === char2Gender));
 
             if (char1Attractions.length === 0) {
-                if (actuallyFeelsAttractionRegardless) {
-                    return { level, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Name}'s gender appearing to be ${char2Gender}, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                if (attractionFromBondValue) {
+                    return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Name}'s gender appearing to be ${char2Gender}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} gender being ${char2Gender}` };
             }
@@ -2497,8 +2484,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
             char1Attractions = char1Attractions.filter(a => !a.sex || a.sex.includes(char2Ref.sex));
 
             if (char1Attractions.length === 0) {
-                if (actuallyFeelsAttractionRegardless) {
-                    return { level, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Name}'s biological sex being ${char2Ref.sex}, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                if (attractionFromBondValue) {
+                    return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Name}'s biological sex being ${char2Ref.sex}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} biological sex being ${char2Ref.sex}` };
             }
@@ -2506,9 +2493,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
             char1Attractions = char1Attractions.filter(a => !a.race || a.race === char2Ref.race);
 
             if (char1Attractions.length === 0) {
-                if (actuallyFeelsAttractionRegardless) {
+                if (attractionFromBondValue) {
                     const raceReason = char1Ref.race ? `not being attracted to ${char2Name}'s race being ${char2Ref.race}` : `${char2Name} having no racial identity`;
-                    return { level, attracted: true, reasoning: `Despite ${raceReason}, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                    return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${raceReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (char1Ref.race) {
                     return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} race being ${char2Ref.race}` };
@@ -2522,10 +2509,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             if (char1Attractions.length === 0) {
                 const groupsThatMatter = [...new Set(beforeGroupBelongingFilterAttractions.map(a => a.group))].filter(g => g);
-                if (actuallyFeelsAttractionRegardless) {
+                if (attractionFromBondValue) {
                     // @ts-ignore
                     const groupReason = groupsThatMatter.length === 1 ? `not belonging to the group of ${groupsThatMatter[0]}` : `not belonging to any of the following required groups: ${formatOrHelper(groupsThatMatter)}`;
-                    return { level, attracted: true, reasoning: `Despite ${groupReason}, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                    return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${groupReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (groupsThatMatter.length === 1) {
                     return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to the group of ${groupsThatMatter[0]}` };
@@ -2538,8 +2525,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const tooUnattractive = char2Ref.attractiveness < minPickiness;
 
             if (tooUnattractive) {
-                if (actuallyFeelsAttractionRegardless) {
-                    return { level, attracted: true, reasoning: `Despite ${char2Name} not being attractive enough, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                if (attractionFromBondValue) {
+                    return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char2Name} not being attractive enough, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because they are not attractive enough for them` };
             }
@@ -2547,57 +2534,112 @@ export const deEngineUtilsFn = (DE, engine) => ({
             if (minPickiness > 0.65) {
                 const tooUncharismatic = char2Ref.charisma < (minPickiness * 0.75);
                 if (tooUncharismatic) {
-                    if (actuallyFeelsAttractionRegardless) {
-                        return { level, attracted: true, reasoning: `Despite ${char2Name} lacking charisma, ${char1Name} still feels ${actuallyFeelsAttractionRegardless} sexual/romantic attraction towards ${char2Name}` };
+                    if (attractionFromBondValue) {
+                        return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char2Name} lacking charisma, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                     }
                     return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} lacks charisma` };
                 }
             }
 
-            const specialReason = char1Attractions.find(a => a.specialReason);
+            const specialReasons = char1Attractions.filter(a => a.specialReason);
 
-            if (actuallyFeelsAttractionRegardless) {
-                level = "strong";
-            }
+            let level = attractionFromBondValue || "slight";
 
             const diffBetweenMinPickinessAndAttractiveness = minPickiness - char2Ref.attractiveness;
             if (diffBetweenMinPickinessAndAttractiveness > 0.35) {
-                level = "strong";
+                if (level === "slight") {
+                    level = "moderate";
+                } else if (level === "moderate") {
+                    level = "strong";
+                }
             }
 
-            if (specialReason) {
-                return { level, attracted: true, reasoning: `${char1Name} is romantically/sexually attracted to ${char2Name} because ${specialReason.specialReason}` };
+            if (specialReasons.length > 0) {
+                return { level, attracted: true, reasoning: `${char1Name} is romantically/sexually attracted to ${char2Name} because ${specialReasons.map(a => a.specialReason).join(", ")}` };
             }
 
-            return { level, attracted: true, reasoning: `${char1Name} is romantically/sexually attracted to ${char2Name}` };
+            const levelWithLy = {
+                "slight": "slightly",
+                "moderate": "moderately",
+                "strong": "strongly",
+            }
+
+            return { level, attracted: true, reasoning: `${char1Name} is ${levelWithLy[level]} romantically/sexually attracted to ${char2Name}` };
         },
         doesNotKnow(char, towardsChar) {
             const charRef = resolveCharacter(DE, char);
             const towardsRef = resolveCharacter(DE, towardsChar);
             if (!charRef || !towardsRef) return true;
-            const bond = DE.bonds[charRef.id].active.find(b => b.towards === towardsRef.id);
+            const bond = DE.bonds[charRef.id].list.find(b => b.towards === towardsRef.id);
             return !bond;
         },
         isStrangersWith(char, towardsChar) {
             const charRef = resolveCharacter(DE, char);
             const towardsRef = resolveCharacter(DE, towardsChar);
             if (!charRef || !towardsRef) return true;
-            const bond = DE.bonds[charRef.id].active.find(b => b.towards === towardsRef.id);
-            return !bond || bond.stranger;
+            const bond = DE.bonds[charRef.id].list.find(b => b.towards === towardsRef.id);
+            return !bond || bond.isStranger;
         },
         getBondTowards(char, towardsChar) {
             const charRef = resolveCharacter(DE, char);
             const towardsRef = resolveCharacter(DE, towardsChar);
-            if (!charRef || !towardsRef) return 0;
-            const bond = DE.bonds[charRef.id].active.find(b => b.towards === towardsRef.id);
-            return bond ? bond.bond : 0;
-        },
-        getSecondaryBondTowards(char, towardsChar) {
-            const charRef = resolveCharacter(DE, char);
-            const towardsRef = resolveCharacter(DE, towardsChar);
-            if (!charRef || !towardsRef) return 0;
-            const bond = DE.bonds[charRef.id].active.find(b => b.towards === towardsRef.id);
-            return bond ? bond.bond2 : 0;
+
+            /**
+             * @type {DEBond}
+             */
+            const defaultImpossibleBond = {
+                seesAsFamilyRelation: null,
+                believesDead: false,
+                stranger: 0,
+                bond: 0,
+                trust: 0,
+                romance: 0,
+                isStranger: true,
+                competence: 0,
+                creep: 0,
+                description: "No bond system available",
+                knowsAs: [],
+                maliciousness: 0,
+                seesAsGender: null,
+                towards: towardsRef?.id || "null",
+                undoableShifts: {},
+                createdAt: DE.currentTime,
+            };
+
+            if (!charRef || !towardsRef) return defaultImpossibleBond;
+
+            const bondSystem = charRef.bondSystem;
+
+            if (!bondSystem) {
+                console.warn(`Character ${charRef.name} does not have bondSystem property, cannot get bond towards ${towardsRef.name}`);
+                return defaultImpossibleBond;
+            }
+
+            const bond = DE.bonds[charRef.id].list.find(b => b.towards === towardsRef.id);
+            if (bond) {
+                return bond;
+            }
+
+            let baseline = bondSystem.firstImpressions.baseline;
+
+            for (const modifier of bondSystem.firstImpressions.modifiers) {
+                baseline = modifier.shift(baseline, charRef, towardsRef);
+            }
+
+            /**
+             * @type {DEBond}
+             */
+            return {
+                ...baseline,
+                believesDead: false,
+                description: "",
+                knowsAs: [],
+                towards: towardsRef.id,
+                undoableShifts: {},
+                createdAt: DE.currentTime,
+                seesAsFamilyRelation: null,
+                seesAsGender: null,
+            };
         },
         hasBondBeenShiftedThisCycle(char1, towards) {
             const char1Ref = resolveCharacter(DE, char1);
@@ -2610,86 +2652,59 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const alreadyShiftedSecondary = char1Ref.temp["alreadyShiftedBondSecondary_" + towardsRef.id] || 0;
             return alreadyShiftedPrimary !== 0 || alreadyShiftedSecondary !== 0;
         },
-        shiftBond(char1, towards, primaryShift, secondaryShift) {
+        shiftBond(char1, towards, deltas, reason) {
             const char1Ref = resolveCharacter(DE, char1);
             const towardsRef = resolveCharacter(DE, towards);
             if (!char1Ref || !towardsRef) {
                 console.warn(`Cannot shift bond from ${char1} towards ${towards} because one of the characters was not found`);
                 return;
             }
-            if (!char1Ref.bonds) {
-                console.warn(`Character ${char1Ref.name} does not have bonds property, cannot shift bond towards ${towardsRef.name}`);
+            if (!char1Ref.bondSystem) {
+                console.warn(`Character ${char1Ref.name} does not have bondSystem property, cannot shift bond towards ${towardsRef.name}`);
                 return;
             }
-            let bond = DE.bonds[char1Ref.id].active.find(b => b.towards === towardsRef.id);
+
+            let bond = DE.bonds[char1Ref.id].list.find(b => b.towards === towardsRef.id);
             if (!bond) {
-                bond = {
-                    towards: towardsRef.id,
-                    bond: 0,
-                    bond2: 0,
-                    createdAt: DE.currentTime,
-                    knowsAs: [],
-                    seesAs: null,
-                    stranger: true,
-                    believesDead: false,
-                    undoableShifts: {},
-                };
-                DE.bonds[char1Ref.id].active.push(bond);
+                bond = DE.utils.bonds.getBondTowards(char1Ref, towardsRef);
+                DE.bonds[char1Ref.id].list.push(bond);
             }
 
             if (bond) {
-                const overallShift = primaryShift + secondaryShift;
-                const conditionMultiplier = (bond.stranger ? (overallShift < 0 ? char1Ref.bonds.strangerNegativeMultiplier : char1Ref.bonds.strangerPositiveMultiplier) :
-                    (overallShift < 0 ? char1Ref.bonds.bondChangeNegativityBias : char1Ref.bonds.bondChangeFineTune));
-                let actualPrimaryShift = primaryShift * conditionMultiplier;
-                let actualSecondaryShift = secondaryShift * conditionMultiplier;
+                const willBeDeemedStranger = deltas.isStranger ?? bond.isStranger;
+                const overallShift = (deltas.bond ?? deltas.stranger ?? 0) + (deltas.trust || 0) + (deltas.stranger || 0);
+                const conditionMultiplier = (willBeDeemedStranger ? (overallShift < 0 ? char1Ref.bondSystem.strangerNegativeMultiplier : char1Ref.bondSystem.strangerPositiveMultiplier) :
+                    (overallShift < 0 ? char1Ref.bondSystem.bondChangeNegativityBias : char1Ref.bondSystem.bondChangeFineTune));
 
-                const alreadyShiftedPrimary = char1Ref.temp["alreadyShiftedBondPrimary_" + towardsRef.id] || 0;
-                if (alreadyShiftedPrimary !== 0) {
-                    if ((alreadyShiftedPrimary > 0 && actualPrimaryShift > 0 && actualPrimaryShift <= alreadyShiftedPrimary) ||
-                        (alreadyShiftedPrimary < 0 && actualPrimaryShift < 0 && actualPrimaryShift >= alreadyShiftedPrimary)) {
-                        actualPrimaryShift = alreadyShiftedPrimary;
+                const reshiftedDeltas = {
+                    ...deltas,
+                }
+
+                for (const key of Object.keys(reshiftedDeltas)) {
+                    const actualKey = /** @type {keyof typeof reshiftedDeltas} */ (key);
+                    if (actualKey === "isStranger") continue;
+
+                    const delta = reshiftedDeltas[actualKey];
+                    if (typeof delta === "number") {
+                        reshiftedDeltas[actualKey] = delta * conditionMultiplier;
                     }
                 }
 
-                const alreadyShiftedSecondary = char1Ref.temp["alreadyShiftedBondSecondary_" + towardsRef.id] || 0;
-                if (alreadyShiftedSecondary !== 0) {
-                    if ((alreadyShiftedSecondary > 0 && actualSecondaryShift > 0 && actualSecondaryShift <= alreadyShiftedSecondary) ||
-                        (alreadyShiftedSecondary < 0 && actualSecondaryShift < 0 && actualSecondaryShift >= alreadyShiftedSecondary)) {
-                        actualSecondaryShift = alreadyShiftedSecondary;
+                for (const key of Object.keys(reshiftedDeltas)) {
+                    const actualKey = /** @type {keyof typeof reshiftedDeltas} */ (key);
+                    if (actualKey === "isStranger") {
+                        console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by isStranger=${reshiftedDeltas.isStranger}`);
+                        bond.isStranger = !!reshiftedDeltas.isStranger;
+                        continue;
+                    }
+
+                    const delta = reshiftedDeltas[actualKey];
+                    if (typeof delta === "number") {
+                        console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by ${actualKey}=${delta}`);
+                        bond[actualKey] += delta;
                     }
                 }
-
-                const effectivePrimary = actualPrimaryShift - alreadyShiftedPrimary;
-                const effectiveSecondary = actualSecondaryShift - alreadyShiftedSecondary;
-
-                if (effectivePrimary === 0 && effectiveSecondary === 0) {
-                    console.log(`Already shifted bond from ${char1Ref.name} towards ${towardsRef.name} by primary=${alreadyShiftedPrimary}, secondary=${alreadyShiftedSecondary}, skipping because new shifts are smaller or equal.`);
-                    return;
-                }
-
-                console.log(
-                    `Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by primary=%c${effectivePrimary}%c, secondary=%c${effectiveSecondary}`,
-                    effectivePrimary >= 0 ? 'color: green; font-weight: bold' : 'color: red; font-weight: bold',
-                    'color: unset; font-weight: normal',
-                    effectiveSecondary >= 0 ? 'color: green; font-weight: bold' : 'color: red; font-weight: bold'
-                );
-
-                bond.bond += effectivePrimary;
-                bond.bond2 += effectiveSecondary;
-
-                char1Ref.temp["alreadyShiftedBondPrimary_" + towardsRef.id] = actualPrimaryShift;
-                char1Ref.temp["alreadyShiftedBondSecondary_" + towardsRef.id] = actualSecondaryShift;
             }
-        },
-        rejectIntimacy(char1, towards) {
-            const char1Ref = resolveCharacter(DE, char1);
-            const towardsRef = resolveCharacter(DE, towards);
-            if (!char1Ref || !towardsRef) {
-                console.warn(`Cannot reject intimacy from ${char1} towards ${towards} because one of the characters was not found`);
-                return;
-            }
-            char1Ref.temp["rejectIntimacy_" + towardsRef.id] = true;
         },
         async justStartedTalkingToEachOther(char1, char2) {
             if (!char1 || !char2) return false;
@@ -2715,81 +2730,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             // message.sender is a character id
             return conversationToUse.messages.filter((m) => m.characterId === char1Ref.id || m.characterId === char2Ref.id).length <= 1;
-        },
-        getSocialGroup(char, minBondLevel, maxBondLevel, min2BondLevel, max2BondLevel) {
-            const charRef = resolveCharacter(DE, char);
-            if (!charRef) {
-                console.warn(`Character reference for ${char} not found when getting social group`);
-                return [];
-            }
-            return DE.bonds[charRef.id].active.filter(bond => {
-                return bond.bond >= minBondLevel && bond.bond <= maxBondLevel && bond.bond2 >= min2BondLevel && bond.bond2 <= max2BondLevel;
-            }).map(bond => bond.towards);
-        },
-        getPresentSocialGroup(char, minBondLevel, maxBondLevel, min2BondLevel, max2BondLevel) {
-            const charRef = resolveCharacter(DE, char);
-            if (!charRef) {
-                console.warn(`Character reference for ${char} not found when getting present social group`);
-                return [];
-            }
-            const currentLocation = DE.world.currentLocation;
-            const socialGroup = DE.bonds[charRef.id].active.filter(bond => {
-                const isDeadEnded = DE.stateFor[bond.towards].deadEnded && !DE.stateFor[bond.towards].dead;
-                if (isDeadEnded) return false;
-                return bond.bond >= minBondLevel && bond.bond <= maxBondLevel && bond.bond2 >= min2BondLevel && bond.bond2 <= max2BondLevel;
-            }).map(bond => bond.towards);
-            // bond.towards is a character id; stateFor keyed by id
-            return socialGroup.filter(memberId => DE.stateFor[memberId].location === currentLocation);
-        },
-        async getPresentConversingSocialGroup(char, minBondLevel, maxBondLevel, min2BondLevel, max2BondLevel) {
-            const charRef = resolveCharacter(DE, char);
-            if (!charRef) {
-                console.warn(`Character reference for ${char} not found when getting present conversing social group`);
-                return [];
-            }
-            const conversationId = DE.stateFor[charRef.id].conversationId;
-            if (!conversationId) return [];
-            const conversation = await DE.database.getConversation(conversationId);
-            if (!conversation) return [];
-            if (minBondLevel === -100 && maxBondLevel === 100 && min2BondLevel === 0 && max2BondLevel === 100) {
-                return conversation.participants.filter(memberId => {
-                    const isDeadEnded = DE.stateFor[memberId].deadEnded && !DE.stateFor[memberId].dead;
-                    if (isDeadEnded) return false;
-                    return memberId !== charRef.id;
-                });
-            }
-            const socialGroup = DE.bonds[charRef.id].active.filter(bond => {
-                const isDeadEnded = DE.stateFor[bond.towards].deadEnded && !DE.stateFor[bond.towards].dead;
-                if (isDeadEnded) return false;
-                return bond.bond >= minBondLevel && bond.bond <= maxBondLevel && bond.bond2 >= min2BondLevel && bond.bond2 <= max2BondLevel;
-            }).map(bond => bond.towards);
-            return conversation.participants.filter(memberId => socialGroup.includes(memberId));
-        },
-        getDifferenceOfPresentSocialGroup(char, list) {
-            const charRef = resolveCharacter(DE, char);
-            if (!charRef) {
-                console.warn(`Character reference for ${char} not found when getting difference of present social group`);
-                return [];
-            }
-            const currentLocation = DE.world.currentLocation;
-            const socialGroup = DE.bonds[charRef.id].active.map(bond => bond.towards);
-            const presentSocialGroup = socialGroup.filter(memberId => {
-                const isDeadEnded = DE.stateFor[memberId].deadEnded && !DE.stateFor[memberId].dead;
-                if (isDeadEnded) return false;
-                return DE.stateFor[memberId].location === currentLocation;
-            });
-            return list.map(member => typeof member === "string" ? member : member.id)
-                .filter(id => !presentSocialGroup.includes(id));
-        },
-        getExSocialGroup(char, minBondLevel, maxBondLevel, min2BondLevel, max2BondLevel) {
-            const charRef = resolveCharacter(DE, char);
-            if (!charRef) {
-                console.warn(`Character reference for ${char} not found when getting ex social group`);
-                return [];
-            }
-            return DE.bonds[charRef.id].ex.filter(bond => {
-                return bond.bond >= minBondLevel && bond.bond <= maxBondLevel && bond.bond2 >= min2BondLevel && bond.bond2 <= max2BondLevel;
-            }).map(bond => bond.towards);
         },
     },
 
@@ -3051,7 +2991,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
     triggersAndAccumulators: {
         triggerActionNext(action, characterId) {
             DE.internalState.NEXT_ACTIONS = DE.internalState.NEXT_ACTIONS || [];
-            DE.internalState.NEXT_ACTIONS.push({action, characterId});
+            DE.internalState.NEXT_ACTIONS.push({ action, characterId });
         },
         accumulateInCharacter(character, accumulatorName, amount) {
             const characterRef = resolveCharacter(DE, character);
@@ -3492,17 +3432,6 @@ export function markCharacterAsDeadEnded(deObject, character, reason, isDeath) {
     }
 
     deObject.party = deObject.party.filter((charId) => charId !== character.id);
-
-    const socialBonds = deObject.bonds;
-    for (const charName in socialBonds) {
-        const charBonds = socialBonds[charName];
-        const existingBond = charBonds.active.find((bond) => bond.towards === character.id);
-        if (existingBond) {
-            charBonds.active = charBonds.active.filter((bond) => bond.towards !== character.id);
-            charBonds.ex.push(existingBond);
-        }
-    }
-
     // the dead ended characters will actually remain in the conversation that still occurs
 }
 
