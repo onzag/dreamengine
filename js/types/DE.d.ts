@@ -1306,13 +1306,13 @@ declare interface DECharacterBondSystem {
      * The rest is combined
      */
     matrix: {
-        maliciousness: DEStringTemplateCharOnlyWithNumericBondValue;
-        stranger: DEStringTemplateCharOnlyWithNumericBondValue;
-        trust: DEStringTemplateCharOnlyWithNumericBondValue;
-        bond: DEStringTemplateCharOnlyWithNumericBondValue;
-        romance: DEStringTemplateCharOnlyWithNumericBondValue;
-        competence: DEStringTemplateCharOnlyWithNumericBondValue;
-        creep: DEStringTemplateCharOnlyWithNumericBondValue;
+        maliciousness: DEStringTemplateCharAndOtherWithNumericBondValue;
+        stranger: DEStringTemplateCharAndOtherWithNumericBondValue;
+        trust: DEStringTemplateCharAndOtherWithNumericBondValue;
+        bond: DEStringTemplateCharAndOtherWithNumericBondValue;
+        romance: DEStringTemplateCharAndOtherWithNumericBondValue;
+        competence: DEStringTemplateCharAndOtherWithNumericBondValue;
+        creep: DEStringTemplateCharAndOtherWithNumericBondValue;
     };
 
     /**
@@ -1416,7 +1416,7 @@ declare interface DECharacterBondSystem {
      * It is recommended to have a value higher than 1 to emulate negative bias towards strangers that had a 
      * negative first impression
      */
-    strangerNegativeMultiplier: number;
+    strangerNegativityBias: number;
 
     /**
      * Once a stranger bond is broken away from, the bond weight is multiplied by this value
@@ -1428,7 +1428,7 @@ declare interface DECharacterBondSystem {
      * It is recommended to have a value lower than 1 to emulate the difficulty of building strong relationships
      * from first impressions alone
      */
-    strangerPositiveMultiplier: number;
+    strangerPositivityBias: number;
 
     /**
      * A fine tune value that is multiplied to bond changes to make bonds evolve slightly faster or slower
@@ -2383,6 +2383,12 @@ declare interface DEBond extends DEBondValue {
      * of relationship that the character has with the other character, for example, if they are married, the relationship name can be "spouse" instead of "friend" or "lover"
      */
     relationshipNameOverride?: string | null;
+
+    accumulatedShifts: Array<{
+        deltas: Partial<DEBondValue>;
+        reason: string;
+        time: DETimeDescription;
+    }>
 }
 
 /**
@@ -3818,14 +3824,6 @@ declare interface DEStringTemplateInfoCharOnlyWithEmotion extends DEStringTempla
     emotion: DEEmotionNames;
 }
 
-declare interface DEStringTemplateInfoCharOnlyWithNumericBondValue extends DEStringTemplateInfoCharOnly {
-    /**
-     * The numeric value of the bond associated with the template, this is usually a number between -100 and 100, where negative values represent negative bonds and positive values represent positive bonds
-     * In romance and creepy it is a value between 0 and 100
-     */
-    value: number;
-}
-
 declare interface DEStringTemplateInfoCharOnlyWithBooleanBondValue extends DEStringTemplateInfoCharOnly {
     /**
      * The message associated with the template, this is only really relevant for stranger bonds
@@ -3854,6 +3852,13 @@ declare interface DEStringTemplateInfoCharAndOther {
      * The relationship with the other
      */
     otherRelationship: string | null,
+}
+
+declare interface DEStringTemplateInfoCharAndOtherWithNumericBondValue extends DEStringTemplateInfoCharAndOther {
+    /**
+     * The numeric value of the bond, this is only really relevant for stranger bonds
+     */
+    value: number;
 }
 
 declare interface DEStringTemplateInfoCharAndOthers {
@@ -3920,10 +3925,6 @@ declare type DEStringTemplateCharOnlyWithEmotion = string | ((
     info: DEStringTemplateInfoCharOnlyWithEmotion
 ) => Promise<string> | string);
 
-declare type DEStringTemplateCharOnlyWithNumericBondValue = string | ((
-    info: DEStringTemplateInfoCharOnlyWithNumericBondValue
-) => Promise<string> | string);
-
 declare type DEStringTemplateCharOnly = string | ((
     info: DEStringTemplateInfoCharOnly
 ) => Promise<string> | string);
@@ -3938,6 +3939,10 @@ declare type DEStringTemplateCharOnlyAllowsNull = string | ((
 
 declare type DEStringTemplateCharAndOther = string | ((
     info: DEStringTemplateInfoCharAndOther
+) => Promise<string> | string);
+
+declare type DEStringTemplateCharAndOtherWithNumericBondValue = string | ((
+    info: DEStringTemplateInfoCharAndOtherWithNumericBondValue
 ) => Promise<string> | string);
 
 declare type DEStringTemplateCharAndOthers = string | ((

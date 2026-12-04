@@ -191,7 +191,7 @@ export default async function calculateBondsChange(engine, character) {
                 const neutralChange = character.bonds.neutralInteractionBondChange;
                 // Match shiftBond's multiplier so the limits apply to the effective change.
                 const multiplier = bond.stranger
-                    ? (neutralChange < 0 ? character.bonds.strangerNegativeMultiplier : character.bonds.strangerPositiveMultiplier)
+                    ? (neutralChange < 0 ? character.bonds.strangerNegativityBias : character.bonds.strangerPositivityBias)
                     : (neutralChange < 0 ? character.bonds.bondChangeNegativityBias : character.bonds.bondChangeFineTune);
                 let bondChange = neutralChange * multiplier;
 

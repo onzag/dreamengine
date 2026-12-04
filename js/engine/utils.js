@@ -931,7 +931,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             const familyTie1 = { relation };
             const familyTie2 = { relation };
-            
+
             if (!towardsRef) {
                 console.warn(`Character with id ${towards} not found when trying to create family relation from ${char1}`);
             } else if (character1) {
@@ -2604,6 +2604,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 towards: towardsRef?.id || "null",
                 undoableShifts: {},
                 createdAt: DE.currentTime,
+                accumulatedShifts: [],
             };
 
             if (!charRef || !towardsRef) return defaultImpossibleBond;
@@ -2639,6 +2640,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 createdAt: DE.currentTime,
                 seesAsFamilyRelation: null,
                 seesAsGender: null,
+                accumulatedShifts: [],
             };
         },
         hasBondBeenShiftedThisCycle(char1, towards) {
@@ -2670,41 +2672,45 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 DE.bonds[char1Ref.id].list.push(bond);
             }
 
-            if (bond) {
-                const willBeDeemedStranger = deltas.isStranger ?? bond.isStranger;
-                const overallShift = (deltas.bond ?? deltas.stranger ?? 0) + (deltas.trust || 0) + (deltas.stranger || 0);
-                const conditionMultiplier = (willBeDeemedStranger ? (overallShift < 0 ? char1Ref.bondSystem.strangerNegativeMultiplier : char1Ref.bondSystem.strangerPositiveMultiplier) :
-                    (overallShift < 0 ? char1Ref.bondSystem.bondChangeNegativityBias : char1Ref.bondSystem.bondChangeFineTune));
+            const willBeDeemedStranger = deltas.isStranger ?? bond.isStranger;
+            const overallShift = (deltas.bond ?? deltas.stranger ?? 0) + (deltas.trust || 0) + (deltas.stranger || 0);
+            const conditionMultiplier = (willBeDeemedStranger ? (overallShift < 0 ? char1Ref.bondSystem.strangerNegativityBias : char1Ref.bondSystem.strangerPositivityBias) :
+                (overallShift < 0 ? char1Ref.bondSystem.bondChangeNegativityBias : char1Ref.bondSystem.bondChangeFineTune));
 
-                const reshiftedDeltas = {
-                    ...deltas,
-                }
+            const reshiftedDeltas = {
+                ...deltas,
+            }
 
-                for (const key of Object.keys(reshiftedDeltas)) {
-                    const actualKey = /** @type {keyof typeof reshiftedDeltas} */ (key);
-                    if (actualKey === "isStranger") continue;
+            for (const key of Object.keys(reshiftedDeltas)) {
+                const actualKey = /** @type {keyof typeof reshiftedDeltas} */ (key);
+                if (actualKey === "isStranger") continue;
 
-                    const delta = reshiftedDeltas[actualKey];
-                    if (typeof delta === "number") {
-                        reshiftedDeltas[actualKey] = delta * conditionMultiplier;
-                    }
-                }
-
-                for (const key of Object.keys(reshiftedDeltas)) {
-                    const actualKey = /** @type {keyof typeof reshiftedDeltas} */ (key);
-                    if (actualKey === "isStranger") {
-                        console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by isStranger=${reshiftedDeltas.isStranger}`);
-                        bond.isStranger = !!reshiftedDeltas.isStranger;
-                        continue;
-                    }
-
-                    const delta = reshiftedDeltas[actualKey];
-                    if (typeof delta === "number") {
-                        console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by ${actualKey}=${delta}`);
-                        bond[actualKey] += delta;
-                    }
+                const delta = reshiftedDeltas[actualKey];
+                if (typeof delta === "number") {
+                    reshiftedDeltas[actualKey] = delta * conditionMultiplier;
                 }
             }
+
+            for (const key of Object.keys(reshiftedDeltas)) {
+                const actualKey = /** @type {keyof typeof reshiftedDeltas} */ (key);
+                if (actualKey === "isStranger") {
+                    console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by isStranger=${reshiftedDeltas.isStranger}`);
+                    bond.isStranger = !!reshiftedDeltas.isStranger;
+                    continue;
+                }
+
+                const delta = reshiftedDeltas[actualKey];
+                if (typeof delta === "number") {
+                    console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by ${actualKey}=${delta}`);
+                    bond[actualKey] += delta;
+                }
+            }
+
+            bond.accumulatedShifts.push({
+                deltas: reshiftedDeltas,
+                reason,
+                time: DE.currentTime,
+            });
         },
         async justStartedTalkingToEachOther(char1, char2) {
             if (!char1 || !char2) return false;

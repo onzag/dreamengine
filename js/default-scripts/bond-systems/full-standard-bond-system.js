@@ -46,8 +46,8 @@
  * @property {number} [bondChangeNegativityBias] Multiplier for negative bond changes, default 1.5
  * @property {number} [strangerBreakawayBondWeightAbsolute] Absolute bond weight threshold for strangers to break away, default 10
  * @property {number} [strangerBreakawayTimeMinutes] Time in minutes after which a stranger can break away, default 30
- * @property {number} [strangerNegativeMultiplier] Multiplier for bond changes with strangers when the change is negative, default 1.5
- * @property {number} [strangerPositiveMultiplier] Multiplier for bond changes with strangers when the change is positive, default 1.0
+ * @property {number} [strangerNegativityBias] Multiplier for bond changes with strangers when the change is negative, default 1.5
+ * @property {number} [strangerPositivityBias] Multiplier for bond changes with strangers when the change is positive, default 1.0
  * @property {number} [neutralInteractionBondChange] number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there, default 0.5
  * 
  * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} foe_n100_n50
@@ -113,7 +113,7 @@
  * 
  * @property {boolean} denyFamilyRomanticInterest
  * @property {"positive" | "neutral" | "negative"} startsWithStrangersAt
- * @property {"light" | "moderate" | "strong"} attractionBias
+ * @property {"none" | "light" | "moderate" | "strong"} attractionBias
  */
 
 /**
@@ -137,32 +137,77 @@
  * }[keyof FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>]} FSSOptionActionKeys
  */
 
-/**
- * @type {Array<[string, number, number, boolean]>}
- */
-const RANGES = [
-    ["foe_n100_n50", -100, -50, false],
-    ["hostile_n50_n35", -50, -35, false],
-    ["antagonistic_n35_n20", -35, -20, false],
-    ["unfriendly_n20_n10", -20, -10, false],
-    ["unpleasant_n10_0", -10, 0, false],
-    ["acquaintance_0_10", 0, 10, false],
-    ["friendly_10_20", 10, 20, false],
-    ["goodFriend_20_35", 20, 35, false],
-    ["closeFriend_35_50", 35, 50, false],
-    ["bestFriend_50_100", 50, 100, false],
-];
-
-/**
- * @type {Array<[string, number, number]>}
- */
-const SECOND_RANGES = [
-    ["noRomanticInterest_0_10", 0, 10],
-    ["slightRomanticInterest_10_20", 10, 20],
-    ["romanticInterest_20_35", 20, 35],
-    ["strongRomanticInterest_35_50", 35, 50],
-    ["deepInLove_50_100", 50, 100],
-];
+// Bounds are inclusive. At a shared boundary the first matching range wins.
+const RANGES = /** @type {const} */ ({
+    bond: [
+        ["acquaintance_0_10", 0, 10],
+        ["friendly_10_20", 10, 20],
+        ["goodFriend_20_35", 20, 35],
+        ["closeFriend_35_50", 35, 50],
+        ["bestFriend_50_100", 50, 100],
+        ["foe_n100_n50", -100, -50],
+        ["hostile_n50_n35", -50, -35],
+        ["antagonistic_n35_n20", -35, -20],
+        ["unfriendly_n20_n10", -20, -10],
+        ["unpleasant_n10_0", -10, 0],
+    ],
+    competence: [
+        ["neutral_0_10", 0, 10],
+        ["somewhatCompetent_10_20", 10, 20],
+        ["competent_20_35", 20, 35],
+        ["highlyCompetent_35_50", 35, 50],
+        ["masterOfTheCraft_50_100", 50, 100],
+        ["totallyIncompetent_n100_n50", -100, -50],
+        ["deeplyIncompetent_n50_n35", -50, -35],
+        ["incompetent_n35_n20", -35, -20],
+        ["mediocre_n20_n10", -20, -10],
+        ["barelyCompetent_n10_0", -10, 0],
+    ],
+    creep: [
+        ["neutral_0_10", 0, 10],
+        ["creep_10_20", 10, 20],
+        ["obsessive_20_35", 20, 35],
+        ["stalker_35_50", 35, 50],
+        ["abuser_50_100", 50, 100],
+    ],
+    maliciousness: [
+        ["neutral_0_10", 0, 10],
+        ["mischievous_10_20", 10, 20],
+        ["bad_20_35", 20, 35],
+        ["evil_35_50", 35, 50],
+        ["pureEvil_50_75", 50, 75],
+        ["satanHimself_75_100", 75, 100],
+        ["incapableOfWrong_n100_n50", -100, -50],
+        ["anAngel_n50_n35", -50, -35],
+        ["aPureSoul_n35_n20", -35, -20],
+        ["virtuous_n20_n10", -20, -10],
+        ["good_n10_0", -10, 0],
+    ],
+    romance: [
+        ["noRomanticInterest_0_10", 0, 10],
+        ["slightRomanticInterest_10_20", 10, 20],
+        ["romanticInterest_20_35", 20, 35],
+        ["strongRomanticInterest_35_50", 35, 50],
+        ["deepInLove_50_100", 50, 100],
+    ],
+    stranger: [
+        ["strangerNeutral_n5_5", -5, 5],
+        ["strangerGood_5_100", 5, 100],
+        ["strangerBad_n100_n5", -100, -5],
+    ],
+    trust: [
+        ["neutral_0_10", 0, 10],
+        ["trustworthy_10_20", 10, 20],
+        ["honest_20_35", 20, 35],
+        ["veryHonest_35_50", 35, 50],
+        ["incorruptible_50_100", 50, 100],
+        ["betrayerMasterOfLies_n100_n50", -100, -50],
+        ["extremelyDeceitful_n50_n35", -50, -35],
+        ["deceitful_n35_n20", -35, -20],
+        ["questionable_n20_n10", -20, -10],
+        ["unreliable_n10_0", -10, 0],
+    ],
+});
 
 /**
  * @template {FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>} Options
@@ -178,15 +223,30 @@ const SECOND_RANGES = [
 function setup(DE, character, options) {
     const forcedCharacterWithBonds = /** @type {Omit<DECompleteCharacterReference, "id" | "scriptGivenId">} */ (character);
 
+    /**
+     * @param {keyof typeof RANGES} dimension
+     * @param {DEStringTemplateInfoCharAndOtherWithNumericBondValue} info
+     */
+    function describeRange(dimension, info) {
+        for (const [rangeName, min, max] of RANGES[dimension]) {
+            if (info.value >= min && info.value <= max) {
+                const description = options[rangeName]?.description ?? "";
+                return typeof description === "string" ? description : description(info);
+            }
+        }
+        return "";
+    }
+
     forcedCharacterWithBonds.bondSystem = {
         system: "STANDARD_FULL",
         bondChangeFineTune: options.bondChangeFineTune ?? 1, // Multiplier for bond changes
         bondChangeNegativityBias: options.bondChangeNegativityBias ?? 1.5,
         strangerBreakawayBondWeightAbsolute: options.strangerBreakawayBondWeightAbsolute ?? 10,
         strangerBreakawayTimeMinutes: options.strangerBreakawayTimeMinutes ?? 30,
-        strangerNegativeMultiplier: options.strangerNegativeMultiplier ?? 1.5,
-        strangerPositiveMultiplier: options.strangerPositiveMultiplier ?? 1.0,
+        strangerNegativityBias: options.strangerNegativityBias ?? 1.5,
+        strangerPositivityBias: options.strangerPositivityBias ?? 1.0,
         descriptionGeneralInjection: null,
+        neutralInteractionBondChange: options.neutralInteractionBondChange ?? 0.5, // number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there
         romanceGraduation: {
             slight: 10,
             moderate: 20,
@@ -204,6 +264,15 @@ function setup(DE, character, options) {
             goodFriend: 20,
             closeFriend: 35,
             bestFriend: 50,
+        },
+        matrix: {
+            bond: (info) => describeRange("bond", info),
+            competence: (info) => describeRange("competence", info),
+            creep: (info) => describeRange("creep", info),
+            maliciousness: (info) => describeRange("maliciousness", info),
+            romance: (info) => describeRange("romance", info),
+            stranger: (info) => describeRange("stranger", info),
+            trust: (info) => describeRange("trust", info),
         },
         acceptableBehaviours: {
             // "affection": {
@@ -230,159 +299,134 @@ function setup(DE, character, options) {
                 romance: 0,
                 stranger: options.startsWithStrangersAt === "positive" ? 10 : options.startsWithStrangersAt === "negative" ? -10 : 0,
                 trust: 0,
+                isStranger: true,
             },
             modifiers: [
                 {
                     shift: (bond, char, other) => {
                         const attraction = DE.utils.bonds.isAttractedToWithLevel(char, other);
+                        const attractionBias = options.attractionBias;
+                        const multiplier = attractionBias === "none" ? 0 : attractionBias === "light" ? 0.5 : attractionBias === "moderate" ? 1 : 2;
                         if (!attraction) return bond;
                         if (attraction === "moderate" || attraction === "slight") {
-                            bond.trust += 5;
-                            bond.competence += 5;
-                            bond.romance += 2.5;
+                            bond.trust += 5 * multiplier;
+                            bond.competence += 5 * multiplier;
+                            bond.romance += 2.5 * multiplier;
+                        } else if (attraction === "strong") {
+                            bond.trust += 10 * multiplier;
+                            bond.competence += 10 * multiplier;
+                            bond.romance += 5 * multiplier;
                         }
-                        if (attraction === "strong") {
-                            bond.trust += 10;
-                            bond.competence += 10;
-                            bond.romance += 5;
-                        }
+                        return bond;
                     }
                 }
             ],
         },
-        neutralInteractionBondChange: options.neutralInteractionBondChange ?? 0.5, // number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there
+        takesNotice: (bond, char, other) => {
+            return false;
+        },
+        rewriteBond: (bond, char, other) => {
+            return "";
+        },
     };
-
-    {
-        const standardForm = options.type === "4d_creepy" ? convertCreepyOptionsToStandardOptions(options) : options;
-
-        for (const [bondName, min, max, isStranger] of RANGES) {
-            for (const [secondaryBondName, secondaryMin, secondaryMax] of SECOND_RANGES) {
-
-                /**
-                 * @type {FSSByFamilyTie}
-                 */
-                const secondRangeRule =
-                    // @ts-ignore
-                    standardForm[bondName][secondaryBondName]
-
-                for (const familyStatus of (isStranger ? ["nonFamily"] : ["nonFamily", "family"])) {
-                    /**
-                     * @type {FSSBase}
-                     */
-                    const baseRule = isStranger ?
-                        // Strangers have no family sub-layer: the romantic-interest
-                        // level is itself the rule. A romantic-interest level the
-                        // character is not capable of is emitted as an empty object,
-                        // which we treat as missing so the fallback below extends the
-                        // previous (lower) level to cover it — the same way missing
-                        // non-family relationship levels are handled.
-                        // @ts-ignore
-                        (secondRangeRule && Object.keys(secondRangeRule).length > 0 ? secondRangeRule : null) :
-                        // @ts-ignore
-                        secondRangeRule && secondRangeRule[familyStatus];
-
-                    if (!baseRule) {
-                        const lastSameFamilyRuleAddedArray = forcedCharacterWithBonds.bonds.declarations.filter(d => d.familyBond === (familyStatus === "family") && d.minBondLevel === min && d.maxBondLevel === max && d.strangerBond === isStranger);
-                        const lastSameFamilyRuleAdded = lastSameFamilyRuleAddedArray.length > 0 ? lastSameFamilyRuleAddedArray[lastSameFamilyRuleAddedArray.length - 1] : null;
-
-                        if (lastSameFamilyRuleAdded) {
-                            lastSameFamilyRuleAdded.max2BondLevel = Math.max(lastSameFamilyRuleAdded.max2BondLevel, secondaryMax);
-                        } else {
-                            throw new Error(`Missing bond definition for ${bondName} ${secondaryBondName} ${familyStatus}, and could not find a previous rule to copy from`);
-                        }
-
-                        continue;
-                    }
-
-                    forcedCharacterWithBonds.bonds.declarations.push({
-                        name: `${options.type}_${bondName}_${secondaryBondName}_${isStranger ? "stranger" : "non_stranger"}_${familyStatus}`,
-                        description: baseRule.description,
-                        relationshipName: baseRule.relationshipName,
-                        minBondLevel: min,
-                        maxBondLevel: max,
-                        min2BondLevel: secondaryMin,
-                        max2BondLevel: secondaryMax,
-                        strangerBond: isStranger,
-                        familyBond: familyStatus === "family",
-                        generalCharacterDescriptionInjection: baseRule.generalCharacterDescriptionInjection,
-                        descriptionSurroundingNonConversing: baseRule.descriptionSurroundingNonConversing,
-                        descriptionNotSurrounding: baseRule.descriptionNotSurrounding,
-                        descriptionSurroundingDead: baseRule.descriptionSurroundingDead,
-                        descriptionNonSurroundingDead: baseRule.descriptionNonSurroundingDead,
-                        intimacy: {
-                            openToAffection: baseRule.openToAffection,
-                            openToIntimateAffection: baseRule.openToIntimateAffection,
-                            openToSex: baseRule.openToSex,
-                            proneToInitiatingAffection: baseRule.proneToInitiatingAffection,
-                            proneToInitiatingIntimateAffection: baseRule.proneToInitiatingIntimateAffection,
-                            proneToInitiatingSex: baseRule.proneToInitiatingSex,
-                            openToAffectionResponses: baseRule.openToAffectionResponses,
-                            openToIntimateAffectionResponses: baseRule.openToIntimateAffectionResponses,
-                            openToSexResponses: baseRule.openToSexResponses,
-                        },
-                    });
-                }
-            }
-        }
-    }
 
     return forcedCharacterWithBonds;
 }
 
 engine.exports = {
     type: "misc",
-    description: "A complex 4 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike.",
+    description: "A complex 9 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike.",
     exposeProperties: {},
     language: "*",
 
     onWorldInitialized(DE) {
         const deUserCharacter = DE.user && DE.characters[DE.user];
-        if (!deUserCharacter || deUserCharacter.bonds.system !== "UNKNOWN") return;
+        if (!deUserCharacter || deUserCharacter.bondSystem.system !== "UNKNOWN") return;
 
-        // Track relationships without assigning the player's feelings, labels or actions.
-        /** @returns {DEOpenToSocialResponse} */
-        const noAutomaticIntimacy = () => ({
-            value: "not",
-            reason: "",
-            bondChangeEngaged: { primary: 0, secondary: 0 },
-        });
-        /** @returns {FSSBase} */
-        const neutralRule = () => ({
+        /**
+         * @param {boolean} [noticesThem]
+         * @param {FSSIntimateActionReasoning["value"]} [affection]
+         * @param {FSSIntimateActionReasoning["value"]} [intimateAffection]
+         * @returns {FSSDefinition<never, never, never>}
+         */
+        const definition = (noticesThem = false, affection = "no", intimateAffection = "no") => ({
             description: "",
             relationshipName: "",
-            openToAffection: noAutomaticIntimacy,
-            openToIntimateAffection: noAutomaticIntimacy,
-            openToSex: noAutomaticIntimacy,
-            proneToInitiatingAffection: { probability: () => 0, actions: [] },
-            proneToInitiatingIntimateAffection: { probability: () => 0, actions: [] },
-            proneToInitiatingSex: { probability: () => 0, actions: [] },
-            openToAffectionResponses: [],
-            openToIntimateAffectionResponses: [],
-            openToSexResponses: [],
+            noticesThemInACrowd: () => noticesThem,
+            openToAffection: () => ({ value: affection, reason: "" }),
+            openToIntimateAffection: () => ({ value: intimateAffection, reason: "" }),
+            openToSex: () => ({ value: "no", reason: "" }),
+            affectionResponses: () => ({}),
+            intimateAffectionResponses: () => ({}),
+            sexResponses: () => ({}),
         });
 
-        const definitions = Object.fromEntries(RANGES.map(([name, , , isStranger]) => [
-            name,
-            Object.fromEntries(SECOND_RANGES.map(([secondaryName]) => [
-                secondaryName,
-                isStranger ? neutralRule() : { family: neutralRule(), nonFamily: neutralRule() },
-            ])),
-        ]));
-
-        setup(DE, deUserCharacter, /** @type {FSS4DOptions<never, never, never>} */ ({
-            ...definitions,
-            type: "4d_standard",
-            familyCreepy: true,
-            bondChangeFineTune: 1,
+        setup(DE, deUserCharacter, {
             bondChangeNegativityBias: 1,
-            strangerBreakawayBondWeightAbsolute: 10,
-            strangerBreakawayTimeMinutes: 30,
-            strangerNegativeMultiplier: 1,
-            strangerPositiveMultiplier: 1,
+            strangerNegativityBias: 1,
             neutralInteractionBondChange: 0,
-            totalStrangersBondDescription: "",
-        }));
+            denyFamilyRomanticInterest: true,
+            startsWithStrangersAt: "neutral",
+            attractionBias: "none",
+
+            foe_n100_n50: definition(true),
+            hostile_n50_n35: definition(true),
+            antagonistic_n35_n20: definition(),
+            unfriendly_n20_n10: definition(),
+            unpleasant_n10_0: definition(),
+            acquaintance_0_10: definition(),
+            friendly_10_20: definition(true, "maybe"),
+            goodFriend_20_35: definition(true, "maybe"),
+            closeFriend_35_50: definition(true, "maybe"),
+            bestFriend_50_100: definition(true, "maybe"),
+
+            strangerBad_n100_n5: definition(),
+            strangerNeutral_n5_5: definition(),
+            strangerGood_5_100: definition(),
+
+            abuser_50_100: definition(),
+            stalker_35_50: definition(),
+            obsessive_20_35: definition(),
+            creep_10_20: definition(),
+            neutral_0_10: definition(),
+
+            noRomanticInterest_0_10: definition(),
+            slightRomanticInterest_10_20: definition(false, "maybe"),
+            romanticInterest_20_35: definition(true, "maybe"),
+            strongRomanticInterest_35_50: definition(true, "maybe", "maybe"),
+            deepInLove_50_100: definition(true, "maybe", "maybe"),
+
+            satanHimself_75_100: definition(),
+            pureEvil_50_75: definition(),
+            evil_35_50: definition(),
+            bad_20_35: definition(),
+            mischievous_10_20: definition(),
+            good_n10_0: definition(),
+            virtuous_n20_n10: definition(),
+            aPureSoul_n35_n20: definition(),
+            anAngel_n50_n35: definition(),
+            incapableOfWrong_n100_n50: definition(),
+
+            totallyIncompetent_n100_n50: definition(),
+            deeplyIncompetent_n50_n35: definition(),
+            incompetent_n35_n20: definition(),
+            mediocre_n20_n10: definition(),
+            barelyCompetent_n10_0: definition(),
+            somewhatCompetent_10_20: definition(),
+            competent_20_35: definition(),
+            highlyCompetent_35_50: definition(),
+            masterOfTheCraft_50_100: definition(),
+
+            betrayerMasterOfLies_n100_n50: definition(),
+            extremelyDeceitful_n50_n35: definition(),
+            deceitful_n35_n20: definition(),
+            questionable_n20_n10: definition(),
+            unreliable_n10_0: definition(),
+            trustworthy_10_20: definition(),
+            honest_20_35: definition(),
+            veryHonest_35_50: definition(),
+            incorruptible_50_100: definition(),
+        });
     },
 
     setup,
