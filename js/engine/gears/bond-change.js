@@ -4,7 +4,6 @@
 
 import { debug } from "../debug.js";
 import { DEngine } from "../index.js";
-import { getFamilyBondRelation, getRelationship } from "../util/character-info.js";
 import { yesNoGrammar } from "../util/grammar.js";
 import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
 

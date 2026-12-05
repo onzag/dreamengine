@@ -1,4 +1,4 @@
-import { getBondDeclarationFromBondDescription, getFamilyBondRelation } from './character-info.js';
+import { getBondDeclarationFromBondDescription, getObjectiveFamilyBondRelation } from './character-info.js';
 import { getPowerLevelFromCharacter, getWhatCanSolo, powerTiers } from './character-info.js';
 
 const bandLimits = [10, 20, 50, 70, 90, Infinity];
@@ -65,16 +65,16 @@ function combatAssessment(observer, opponent, self, other) {
  * @param {DEObject} DE
  * @param {DECompleteCharacterReference} observer
  * @param {DECompleteCharacterReference} target
- * @param {DEBond | null} bond
+ * @param {DEBond} bond
  * @param {{isConversing: boolean, isPerceivedNearby: boolean, isDead: boolean}} context
  * @returns {Promise<DEPerspectiveCharacter['relationship']>}
  */
 export async function buildPerspectiveRelationship(DE, observer, target, bond, { isConversing, isPerceivedNearby, isDead }) {
     /** @type {DEPerspectiveCharacter['relationship']} */
     const result = {
-        firstBond: 'acquaintance',
-        secondBond: 'none',
-        stranger: observer.id !== target.id && (bond?.stranger ?? true),
+        bond: 'acquaintance',
+        romance: 'none',
+        stranger: observer.id !== target.id && bond.isStranger,
         title: DE.utils.templates.formatCharacterName(target, observer, { type: 'definite' }),
         basic: '',
         all: '',
@@ -95,20 +95,33 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
     result.combatDynamics += `\n\nIn ${selfName}'s assessment, ${apparentCombat}`;
     result.combatDynamics += apparentCombat === actualCombat ? ' This is accurate.' : `\n\nIn reality, ${actualCombat}`;
 
-    const bondLevel = bond?.bond ?? 0;
-    const secondBondLevel = bond?.bond2 ?? 0;
-    if (observer.bonds) {
-        const graduation = observer.bonds.bondGraduation;
-        const secondaryGraduation = observer.bonds.bond2Graduation;
+    const bondLevel = bond.bond;
+    const strangerBondLevel = bond.stranger;
+    const romanceBondLevel = bond.romance;
+    if (observer.bondSystem) {
+        const graduation = observer.bondSystem.bondGraduation;
+        const romanceGraduation = observer.bondSystem.romanceGraduation;
+        const strangerGraduation = observer.bondSystem.strangerGraduation;
         const firstLevels = /** @type {Array<keyof DECharacterBondGraduation>} */ ([
             'bestFriend', 'closeFriend', 'goodFriend', 'friend', 'acquaintance',
             'unpleasant', 'unfriendly', 'antagonistic', 'hostile', 'foe',
         ]);
-        const secondLevels = /** @type {Array<keyof DECharacterBondSecondaryGraduation>} */ ([
+        const secondLevels = /** @type {Array<keyof DECharacterBondRomanceGraduation>} */ ([
             'veryStrong', 'strong', 'moderate', 'slight',
         ]);
-        result.firstBond = firstLevels.find(level => bondLevel >= graduation[level]) ?? 'foe';
-        result.secondBond = secondLevels.find(level => secondBondLevel >= secondaryGraduation[level]) ?? 'none';
+        const thirdLevels = /** @type {Array<keyof DECharacterBondStrangerGraduation>} */ ([
+            'bad', 'neutral', 'good'
+        ]);
+        
+        const strangerType = thirdLevels.find(level => strangerBondLevel >= strangerGraduation[level]) || "neutral";
+        /**
+         * @type {"strangerBad" | "strangerNeutral" | "strangerGood"}
+         */
+        // @ts-ignore
+        const strangerWholeType = "stranger" + strangerType.charAt(0).toUpperCase() + strangerType.slice(1);
+        const friendType = firstLevels.find(level => bondLevel >= graduation[level]) ?? 'foe';
+        result.bond = bond.isStranger ? strangerWholeType : friendType;
+        result.romance = secondLevels.find(level => romanceBondLevel >= romanceGraduation[level]) ?? 'none';
     }
 
     const effectiveBond = bond ?? {
@@ -126,7 +139,7 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
     if (effectiveBond.believesDead) result.title += ' (Believes Dead)';
     if (!declaration) return result;
 
-    const familyRelation = getFamilyBondRelation(observer, target);
+    const familyRelation = getObjectiveFamilyBondRelation(observer, target);
     const templateInfo = {
         char: observer,
         other: target,

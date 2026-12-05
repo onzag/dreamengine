@@ -17,8 +17,8 @@ export default async function runAllTriggersFor(engine, character) {
         throw new Error("DEngine not initialized");
     } else if (!engine.inferenceAdapter) {
         throw new Error("Inference adapter not initialized");
-    } else if (!character.bonds) {
-        throw new Error(`Character ${character.id} has no bonds defined.`);
+    } else if (!character.bondSystem) {
+        throw new Error(`Character ${character.id} has no bondSystem defined.`);
     }
 
     const deObject = engine.getDEObject();

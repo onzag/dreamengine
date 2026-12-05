@@ -410,7 +410,7 @@ export async function getSurroundingCharacters(deObject, characterId, inPerspect
 
         const isConversing = (deObject.stateFor[characterId].conversationId !== null && deObject.stateFor[characterId].conversationId === deObject.stateFor[charToCheck].conversationId) ||
             conversationInfo?.participants.includes(charToCheck);
-        if (deObject.bonds[characterId].active.find(b => b.towards === charToCheck) || deObject.bonds[characterId].ex.find(b => b.towards === charToCheck)) {
+        if (deObject.bonds[characterId].list.find(b => b.towards === charToCheck)) {
             if (charStateToCheck.dead) {
                 if (isConversing) {
                     result.deadKnownSomewhatConversing.push(charToCheck);
@@ -871,10 +871,10 @@ export function whatCanTheyMakeOfAnItem(deObject, item, inPerspectiveCharacter) 
  * @returns {DEPerceivedGender | null}
  */
 export function getPerceivedGenderOfCharacterFromPerspective(deObject, character, inPerspectiveCharacter) {
-    const bond = deObject.bonds[inPerspectiveCharacter.id].active.find(b => b.towards === character.id) || deObject.bonds[inPerspectiveCharacter.id].ex.find(b => b.towards === character.id);
+    const bond = deObject.bonds[inPerspectiveCharacter.id].list.find(b => b.towards === character.id);
 
-    if (bond && bond.seesAs) {
-        return bond.seesAs;
+    if (bond && bond.seesAsGender) {
+        return bond.seesAsGender;
     }
 
     if (character.id === inPerspectiveCharacter.id) {
@@ -1518,13 +1518,19 @@ export function humanReadablePostureToPosture(humanReadable) {
 async function summarizeRelationships(DE, observer, characters, memories) {
     const visible = characters.filter(character => character.perceptionForm !== "invisible");
     const visibleIds = new Set(visible.map(character => character.characterId));
-    const bonds = observer.bonds;
+    const bondsSystem = observer.bondSystem;
+    
     const relevantMemories = memories.filter(memory => !visibleIds.has(memory.characterId)
-        && memory.relationship && (bonds.bondAlwaysRelevant[memory.relationship.firstBond]
-            || bonds.bond2AlwaysRelevant[memory.relationship.secondBond]));
+        && memory.relationship && bondsSystem.takesNotice(
+            DE.utils.bonds.getBondTowards(observer, memory.characterId),
+            observer,
+            DE.characters[memory.characterId],
+        ));
     const ranked = [...visible, ...relevantMemories]
         .filter(entry => entry.characterId !== observer.id && entry.relationship.basic)
-        .map(entry => ({ entry, strength: Math.abs(entry.bond) + entry.bond2 }))
+        .map(entry => {
+            return { entry, strength: Math.abs(entry.bond) + Math.abs(entry.romance) + Math.abs(entry.creep) };
+        })
         .sort((a, b) => b.strength - a.strength);
     const parsed = await Promise.all(ranked.map(async ({ entry }) => ({
         entry,
@@ -1796,33 +1802,6 @@ export async function getInternalDescriptionOfCharacter(deObject, characterId, p
         deObject, character, perspectiveCharacters, rememberedCharacters,
     );
 
-    // Bond-specific additions to the general description are independent of the summary.
-    if (character.bonds?.declarations.some(declaration => declaration.generalCharacterDescriptionInjection)) {
-        const bonds = deObject.bonds[characterId];
-        const surrounding = await getSurroundingCharacters(deObject, characterId, false);
-        const targets = [...bonds.active, ...bonds.ex].map(bond => ({
-            towards: bond.towards, bond: bond.bond, bond2: bond.bond2, stranger: bond.stranger,
-        }));
-        const known = new Set(targets.map(target => target.towards));
-        for (const towards of [...surrounding.conversing, ...surrounding.remotelyConversing]) {
-            if (!known.has(towards)) targets.push({ towards, bond: 0, bond2: 0, stranger: true });
-            known.add(towards);
-        }
-        for (const target of targets) {
-            const other = deObject.characters[target.towards];
-            const declaration = character.bonds.declarations.find(d => d.strangerBond === target.stranger
-                && d.minBondLevel <= target.bond && (target.bond < d.maxBondLevel || d.maxBondLevel === 100)
-                && d.min2BondLevel <= target.bond2 && (target.bond2 < d.max2BondLevel || d.max2BondLevel === 100));
-            const template = declaration?.generalCharacterDescriptionInjection;
-            if (!other || !template) continue;
-            const injection = typeof template === "string" ? template : (await template({
-                char: character, other, otherFamilyRelation: getFamilyBondRelation(character, other),
-                otherRelationship: await getRelationship(deObject, character, other),
-            })).trim();
-            if (injection) finalResult.general += (finalResult.general.endsWith("\n\n") ? "" : "\n\n") + injection;
-        }
-    }
-
     for (const like of character.likes) {
         const globalInterest = deObject.interests[like];
         if (globalInterest) {
@@ -1841,60 +1820,6 @@ export async function getInternalDescriptionOfCharacter(deObject, characterId, p
     }
 
     return finalResult;
-}
-
-/**
- * @param {DEObject} deObject 
- * @param {DECompleteCharacterReference} character 
- * @param {DEBond} bond 
- */
-export function getBondDeclarationFromBondDescription(deObject, character, bond) {
-    if (!character.bonds || !character.bonds.declarations) {
-        return null;
-    } else if (!deObject) {
-        throw new Error("DEngine not initialized");
-    }
-
-    const towardsCharacter = deObject.characters[bond.towards];
-
-    const isFamily = getFamilyBondRelation(character, towardsCharacter);
-
-    if (isFamily) {
-        const bondDeclarationFamily =
-            character.bonds.declarations.find(bondDecl => bondDecl.strangerBond === bond.stranger && bondDecl.minBondLevel <= bond.bond && bond.bond < (bondDecl.maxBondLevel === 100 ? 200 : bondDecl.maxBondLevel) && bondDecl.min2BondLevel <= bond.bond2 && bond.bond2 < (bondDecl.max2BondLevel === 100 ? 200 : bondDecl.max2BondLevel) && bondDecl.familyBond === true);
-        if (bondDeclarationFamily) {
-            return bondDeclarationFamily;
-        }
-    }
-
-    const bondDeclaration =
-        character.bonds.declarations.find(bondDecl => bondDecl.strangerBond === bond.stranger && bondDecl.minBondLevel <= bond.bond && bond.bond < (bondDecl.maxBondLevel === 100 ? 200 : bondDecl.maxBondLevel) && bondDecl.min2BondLevel <= bond.bond2 && bond.bond2 < (bondDecl.max2BondLevel === 100 ? 200 : bondDecl.max2BondLevel));
-
-    if (!bondDeclaration) {
-        return null;
-    }
-    return bondDeclaration;
-}
-
-/**
- * @param {DEObject} deObject 
- * @param {DECompleteCharacterReference} character 
- * @param {string} bondName 
- * @returns {DEBondDeclaration|null}
- */
-export function getBondDeclarationFromName(deObject, character, bondName) {
-    if (!character.bonds || !character.bonds.declarations) {
-        return null;
-    } else if (!deObject) {
-        throw new Error("DEngine not initialized");
-    }
-
-    const bondDeclaration = character.bonds.declarations.find(bondDecl => bondDecl.name === bondName);
-
-    if (!bondDeclaration) {
-        return null;
-    }
-    return bondDeclaration;
 }
 
 /**
@@ -2233,8 +2158,8 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
  * @param {DECompleteCharacterReference} towards
  * @returns {DEFamilyRelation|null} The family relation of the character towards the other character, or null if there is no family relation.
  */
-export function getFamilyBondRelation(character, towards) {
-    const familyTie = character.familyTies[towards.name];
+export function getObjectiveFamilyBondRelation(character, towards) {
+    const familyTie = character.objectiveFamilyTies[towards.name];
     return familyTie?.relation || null;
 }
 
@@ -2248,33 +2173,22 @@ export async function getRelationship(deObject, character, towards) {
     if (!deObject) {
         throw new Error("DEngine not initialized");
     }
-    if (!character.bonds || !character.bonds.declarations) {
+    if (!character.bondSystem) {
         return null;
     }
-    const activeBond = deObject?.bonds[character.name]?.active.find(bond => bond.towards === towards.name);
+    const activeBond = deObject?.bonds[character.name]?.list.find(bond => bond.towards === towards.name);
     if (!activeBond) {
         return null;
     }
-    const bondDecl = character.bonds.declarations.find((b => b.strangerBond === activeBond.stranger && b.minBondLevel <= activeBond.bond && activeBond.bond < (b.maxBondLevel === 100 ? 200 : b.maxBondLevel) && b.min2BondLevel <= activeBond.bond2 && activeBond.bond2 < (b.max2BondLevel === 100 ? 200 : b.max2BondLevel)));
-    if (!bondDecl) {
+    const nameByBondSystem = character.bondSystem.relationshipName ? character.bondSystem.relationshipName(activeBond, character, towards) : null;
+
+    if (!(activeBond.relationshipNameOverride || nameByBondSystem)) {
         return null;
     }
 
-    if (!(activeBond.relationshipNameOverride || bondDecl.relationshipName)) {
-        return null;
-    }
-
-    const familyRelationship = getFamilyBondRelation(character, towards);
-
-    let relationshipNameResult = "";
+    let relationshipNameResult = nameByBondSystem;
     if (typeof activeBond.relationshipNameOverride === "string") {
         relationshipNameResult = activeBond.relationshipNameOverride;
-    } else if (activeBond.relationshipNameOverride) {
-        relationshipNameResult = await activeBond.relationshipNameOverride({ char: character, other: towards, otherFamilyRelation: familyRelationship, otherRelationship: null });
-    }
-
-    if (!relationshipNameResult && bondDecl.relationshipName) {
-        relationshipNameResult = typeof bondDecl.relationshipName === "string" ? bondDecl.relationshipName : await bondDecl.relationshipName({ char: character, other: towards, otherFamilyRelation: familyRelationship, otherRelationship: null });
     }
 
     return relationshipNameResult;

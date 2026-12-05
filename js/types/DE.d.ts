@@ -610,66 +610,7 @@ declare interface DECharacterStateDefinition {
     /**
      * If not given everyone around the character is a potential causant
      */
-    potentialCausantsCriteria?: {
-        /**
-         * An instruction that gets added to the character description where a potential causant that does not fit
-         * the criteria is set, for example, say the state is HUGGING, but the character has a low bond level, the
-         * negative description could be "{{char}} would feel uncomfortable hugging {{other}}" this would
-         * get injected into the system prompt, and reasoning step to help the character reason their behaviour
-         * 
-         * TODO this hasn't been implemented in getsysprompt
-         */
-        negativeDescription?: DEStringTemplateCharAndOther;
-        /**
-         * An instruction that gets added to the character description where a potential causant that fits
-         * the criteria is set, for example, say the state is HUGGING, and the character has a high bond level, the
-         * positive description could be "{{char}} would feel happy hugging {{other}}" this would
-         * get injected into the system prompt, and reasoning step to help the character reason their behaviour
-         * 
-         * TODO this hasn't been implemented in getsysprompt
-         */
-        positiveDescription?: DEStringTemplateCharAndOther;
-        /**
-         * Minimum bond level required for a potential character causant to be considered
-         */
-        minBondRequired?: number;
-        /**
-         * Maximum bond level allowed for a potential causant to be considered valid to activate this state
-         */
-        maxBondAllowed?: number;
-        /**
-         * Minimum 2-bond level required for a potential causant to be considered valid to activate this state
-         */
-        min2BondRequired?: number;
-        /**
-         * Maximum 2-bond level allowed for a potential causant to be considered valid to activate this state
-         */
-        max2BondAllowed?: number;
-        /**
-         * Whether a potential causant that is a completely total stranger (no bond) is allowed to be a causant of this state
-         */
-        noBondAllowed?: boolean;
-        /**
-         * Whether a potential causant that is not a stranger (has some bond) is denied to be a causant of this state
-         */
-        bondDenied?: boolean;
-        /**
-         * Whether to only allow family members as causants of this state, if no characters are around, no questions are asked about triggering the state if requiresCausant is true
-         */
-        onlyFamily?: boolean;
-        /**
-         * To deny familie who have a relationship of this type
-         */
-        familyExclude?: DEFamilyRelation[];
-        /**
-         * Custom potential causant determiner
-         * 
-         * @param character 
-         * @param potentialCausant 
-         * @returns 
-         */
-        custom?: (character: DEMinimalCharacterReference, potentialCausant: DEMinimalCharacterReference) => boolean;
-    },
+    potentialCausantsCriteria?: (char: DECompleteCharacterReference, potentialCausant: DECompleteCharacterReference) => boolean;
 
     /**
      * The intensity change rate per inference cycle when the state is active
@@ -1187,7 +1128,13 @@ declare interface DECharacterBondGraduation {
     bestFriend: number;
 }
 
-declare interface DECharacterBondSecondaryGraduation {
+declare interface DECharacterBondStrangerGraduation {
+    bad: number;
+    neutral: number;
+    good: number;
+}
+
+declare interface DECharacterBondRomanceGraduation {
     slight: number;
     moderate: number;
     strong: number;
@@ -1327,6 +1274,19 @@ declare interface DECharacterBondSystem {
     takesNotice: (bond: DEBondValue, char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<boolean>;
 
     /**
+     * The name of the relationship by the bond value between two characters, try to make it specific
+     * to the bond value rather than the relationship in general
+     * 
+     * Return null to use the default relationship name, which is based on the bond value and the bond graduation
+     * 
+     * @param bond 
+     * @param char 
+     * @param other 
+     * @returns 
+     */
+    relationshipName?: (bond: DEBondValue, char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<string|null>;
+
+    /**
      * Specifies whether the relationship between one character and the other requires a rewrite or reprocess
      * 
      * This is a complex function but necessary, you might read the bond value to decide that
@@ -1354,7 +1314,7 @@ declare interface DECharacterBondSystem {
      * 35 to 50: strong romantic interest
      * 50 to 100: deeply in love
      */
-    romanceGraduation: DECharacterBondSecondaryGraduation;
+    romanceGraduation: DECharacterBondRomanceGraduation;
 
     /**
      * Typical bond graduation
@@ -1370,6 +1330,14 @@ declare interface DECharacterBondSystem {
      * 50 to 100: best friend bond
      */
     bondGraduation: DECharacterBondGraduation;
+
+    /**
+     * Typical stranger graduation
+     * -100 to -10: bad stranger bond
+     * -5 to 5: neutral stranger bond
+     * 10 to 100: good stranger bond
+     */
+    strangerGraduation: DECharacterBondStrangerGraduation;
 
     /**
      * When a neutral interaction happens, the bond changes by this amount (multiplied by the multipliers given and the fine tune value)
@@ -4164,7 +4132,7 @@ declare interface DECharacterPerception {
     canTellActiveEmotions: boolean;
 }
 
-declare interface DEPerspectiveCharacter {
+declare interface DEPerspectiveCharacter extends DEBondValue {
     /** Memory retention of this sighting, using the same levels as items. */
     memory: DEPerspectiveMemory;
     /**
@@ -4203,34 +4171,6 @@ declare interface DEPerspectiveCharacter {
      * All the names of the character as known by the perspective character at the time, this includes nicknames, aliases, and other names that the character might be known by
      */
     allNames: Array<{ name: string, isNickname: boolean }>;
-    /**
-     * Bond level at the time, for self it is 0
-     */
-    bond: number;
-    /**
-     * Secondary bond level at the time, for self is it 0
-     */
-    romance: number;
-    /**
-     * Maliciousness level at the time, for self it is 0
-     */
-    maliciousness: number;
-    /**
-     * Trust level at the time, for self it is 0
-     */
-    trust: number;
-    /**
-     * Competence level at the time, for self it is 0
-     */
-    competence: number;
-    /**
-     * Creepiness level at the time, for self it is 0
-     */
-    creep: number;
-    /**
-     * Perceived need for care or protection at the time, 0 for self.
-     */
-    caretaker: number;
     /**
      * The perceived gender of the character as known by the perspective character at the time, this includes male, female, ambiguous, and unknown.
      * unknown is often due to bad perception
@@ -4376,8 +4316,8 @@ declare interface DEPerspectiveCharacter {
 }
 
 declare interface DEPerspectiveCharacterRelationship {
-    firstBond: "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend";
-    secondBond: "none" | "slight" | "moderate" | "strong" | "veryStrong";
+    bond: "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend" | "strangerNeutral" | "strangerGood" | "strangerBad";
+    romance: "none" | "slight" | "moderate" | "strong" | "veryStrong";
     stranger: boolean;
     /**
      * Title, normally the name of the other character, or however they know them, as well as the realionship, to use as title type
@@ -4396,9 +4336,7 @@ declare interface DEPerspectiveCharacterRelationship {
     combatDynamics: string;
 };
 
-declare interface DEPerspectiveCharacterMemory {
-    bond: number;
-    bond2: number;
+declare interface DEPerspectiveCharacterMemory extends DEBondValue {
     relationship: DEPerspectiveCharacterRelationship;
     /** Names currently known to the observer. Older snapshots may omit this list. */
     allNames?: DEPerspectiveCharacter['allNames'];

@@ -23,49 +23,9 @@ function determinePotentialCharacterCausants(
     allCharactersInAnalysis,
 ) {
     // just a quick short circuit in case there are no characters matching that criteria
-    let potentialCausants = allCharactersInAnalysis;
-
-    const minBondLevel = typeof stateDefinition.potentialCausantsCriteria?.minBondRequired === "number" ? stateDefinition.potentialCausantsCriteria.minBondRequired : -100;
-    const maxBondLevel = typeof stateDefinition.potentialCausantsCriteria?.maxBondAllowed === "number" ? stateDefinition.potentialCausantsCriteria.maxBondAllowed : 100;
-    const min2BondLevel = stateDefinition.potentialCausantsCriteria?.min2BondRequired || 0;
-    const max2BondLevel = stateDefinition.potentialCausantsCriteria?.max2BondAllowed || 100;
-    const allowsStrangers = !!stateDefinition.potentialCausantsCriteria?.noBondAllowed;
-    const deniesKnownPeople = !!stateDefinition.potentialCausantsCriteria?.bondDenied;
-    const onlyFamily = !!stateDefinition.potentialCausantsCriteria?.onlyFamily;
-    const familyExclude = stateDefinition.potentialCausantsCriteria?.familyExclude || [];
-
-    potentialCausants = allCharactersInAnalysis.filter(otherCharacter => {
-        const bondTowardsCharacter = engine.deObject?.bonds[character.name].active.find(b => b.towards === otherCharacter.name);
-        const assumedBond = bondTowardsCharacter ? bondTowardsCharacter.bond : 0;
-        const assumedBond2 = bondTowardsCharacter ? bondTowardsCharacter.bond2 : 0;
-        const assumedStranger = bondTowardsCharacter ? bondTowardsCharacter.stranger : true;
-
-        const otherCharacterFamilyRelationship = getFamilyBondRelation(character, otherCharacter);
-
-        if (onlyFamily && !otherCharacterFamilyRelationship) {
-            return false;
-        }
-
-        if (otherCharacterFamilyRelationship && familyExclude.length > 0 && familyExclude.includes(otherCharacterFamilyRelationship)) {
-            return false;
-        }
-
-        if (
-            (assumedStranger && deniesKnownPeople) ||
-            (!assumedStranger && !allowsStrangers)
-        ) {
-            return false;
-        }
-        if (assumedBond < minBondLevel || assumedBond > maxBondLevel) {
-            return false;
-        }
-        if (assumedBond2 < min2BondLevel || assumedBond2 > max2BondLevel) {
-            return false;
-        }
-
-        if (stateDefinition.potentialCausantsCriteria?.custom) {
-            const customResult = stateDefinition.potentialCausantsCriteria.custom(character, otherCharacter);
-            return customResult;
+    const potentialCausants = allCharactersInAnalysis.filter(otherCharacter => {
+        if (stateDefinition.potentialCausantsCriteria) {
+            return stateDefinition.potentialCausantsCriteria(character, otherCharacter);
         }
 
         return true;
@@ -91,8 +51,8 @@ export async function runQuestion(engine, character, question, options) {
         throw new Error("DEngine not initialized");
     } else if (!engine.inferenceAdapter) {
         throw new Error("Inference adapter not initialized");
-    } else if (!character.bonds) {
-        throw new Error(`Character ${character.id} has no bonds defined.`);
+    } else if (!character.bondSystem) {
+        throw new Error(`Character ${character.id} has no bondSystem defined.`);
     }
     const deObject = engine.getDEObject();
 

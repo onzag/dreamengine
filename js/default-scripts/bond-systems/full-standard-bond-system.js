@@ -383,6 +383,11 @@ function setup(DE, character, options) {
             closeFriend: 35,
             bestFriend: 50,
         },
+        strangerGraduation: {
+            bad: -100,
+            neutral: -5,
+            good: 5,
+        },
         matrix: {
             bond: (info) => describeRange("bond", info),
             competence: (info) => describeRange("competence", info),
@@ -392,6 +397,23 @@ function setup(DE, character, options) {
             stranger: (info) => describeRange("stranger", info),
             trust: (info) => describeRange("trust", info),
             caretaker: (info) => describeRange("caretaker", info),
+        },
+        relationshipName: (bond) => {
+            /**
+             * @type {Array<keyof typeof RANGES>}
+             */
+            const allDimensions = [bond.isStranger ? "stranger" : "bond", "competence", "creep", "maliciousness", "romance", "trust", "caretaker"];
+            const accumulatedRelationshipNames = [];
+
+            for (const dimension of allDimensions) {
+                const value = bond[dimension];
+                const definition = findDefinition(dimension, value);
+                if (definition?.relationshipName) {
+                    accumulatedRelationshipNames.push(definition.relationshipName);
+                }
+            }
+
+            return accumulatedRelationshipNames.join(", ");
         },
         acceptableBehaviours: {
             "affection": {
