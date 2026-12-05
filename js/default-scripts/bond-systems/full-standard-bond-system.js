@@ -10,12 +10,13 @@
 
 /**
  * @typedef {Object} FSSIntimateActionInfo
- * @property {number} attractionLevel
+ * @property {"slight" | "moderate" | "strong" | false} attractionLevel
  * @property {boolean} isFamily
  * @property {boolean} inPublicAroundFamilyOnly
  * @property {boolean} inPublicAroundFriendsOnly
  * @property {boolean} inPublicAroundStrangersOnly
- * @property {boolean} inPrivate
+ * @property {boolean} inPrivateLocationAloneTogether
+ * @property {boolean} inPublicLocationAloneTogether
  * @property {DECompleteCharacterReference} char
  * @property {DECompleteCharacterReference} other
  */
@@ -225,16 +226,20 @@ function setup(DE, character, options) {
 
     /**
      * @param {keyof typeof RANGES} dimension
+     * @param {number} value
+     */
+    function findDefinition(dimension, value) {
+        const range = RANGES[dimension].find(([, min, max]) => value >= min && value <= max);
+        return range && options[range[0]];
+    }
+
+    /**
+     * @param {keyof typeof RANGES} dimension
      * @param {DEStringTemplateInfoCharAndOtherWithNumericBondValue} info
      */
     function describeRange(dimension, info) {
-        for (const [rangeName, min, max] of RANGES[dimension]) {
-            if (info.value >= min && info.value <= max) {
-                const description = options[rangeName]?.description ?? "";
-                return typeof description === "string" ? description : description(info);
-            }
-        }
-        return "";
+        const description = findDefinition(dimension, info.value)?.description ?? "";
+        return typeof description === "string" ? description : description(info);
     }
 
     forcedCharacterWithBonds.bondSystem = {
@@ -275,20 +280,20 @@ function setup(DE, character, options) {
             trust: (info) => describeRange("trust", info),
         },
         acceptableBehaviours: {
-            // "affection": {
-            //     label: "Affection",
-            //     openTo: (bond, char, other) => {
-            //         return {
-            //             value: "not",
-            //             reason: "",
-            //         }
-            //     },
-            //     proneToInitiating: {
-            //         probability: (bond, char, other) => 0,
-            //         actions: (bond, char, other) => [],
-            //     },
-            //     responsesTo: (bond, char, other) => ([]),
-            // },
+            "affection": {
+                label: "Affection",
+                openTo: (bond, char, other) => {
+                    return {
+                        value: "not",
+                        reason: "",
+                    }
+                },
+                proneToInitiating: {
+                    probability: (bond, char, other) => 0,
+                    actions: (bond, char, other) => [],
+                },
+                responsesTo: (bond, char, other) => ([]),
+            },
         },
         firstImpressions: {
             baseline: {
@@ -323,7 +328,50 @@ function setup(DE, character, options) {
             ],
         },
         takesNotice: (bond, char, other) => {
-            return false;
+            const location = DE.stateFor[char.id]?.location;
+            const locationRef = location ? DE.world.locations[location] : undefined;
+            const inPrivateLocation = !!locationRef?.isPrivate;
+            const aloneTogether = !!locationRef && !!DE.stateFor[other.id] && char.id !== other.id
+                && DE.utils.characterInfo.isAloneWith(char, other);
+            const bonds = DE.bonds[char.id]?.list ?? [];
+            const bystanderGroups = new Set();
+            if (location && !inPrivateLocation) {
+                for (const [id, state] of Object.entries(DE.stateFor)) {
+                    if (id === char.id || id === other.id || state.location !== location || state.deadEnded) {
+                        continue;
+                    }
+                    const bystanderBond = bonds.find(entry => entry.towards === id);
+                    if (bystanderBond?.seesAsFamilyRelation) {
+                        bystanderGroups.add("family");
+                    } else if (!bystanderBond || bystanderBond.isStranger) {
+                        bystanderGroups.add("stranger");
+                    } else if (bystanderBond.bond >= char.bondSystem.bondGraduation.friend) {
+                        bystanderGroups.add("friend");
+                    } else {
+                        bystanderGroups.add("other");
+                    }
+                }
+            }
+
+            /** @type {FSSIntimateActionInfo} */
+            const info = {
+                char,
+                other,
+                attractionLevel: DE.utils.bonds.isAttractedToWithLevel(char, other),
+                isFamily: !!bonds.find(entry => entry.towards === other.id)?.seesAsFamilyRelation,
+                inPrivateLocationAloneTogether: inPrivateLocation && aloneTogether,
+                inPublicLocationAloneTogether: !inPrivateLocation && aloneTogether,
+                inPublicAroundFamilyOnly: bystanderGroups.size === 1 && bystanderGroups.has("family"),
+                inPublicAroundFriendsOnly: bystanderGroups.size === 1 && bystanderGroups.has("friend"),
+                inPublicAroundStrangersOnly: bystanderGroups.size === 1 && bystanderGroups.has("stranger"),
+            };
+
+            /** @type {Array<keyof typeof RANGES>} */
+            const dimensions = [
+                bond.isStranger ? "stranger" : "bond",
+                "competence", "creep", "maliciousness", "romance", "trust",
+            ];
+            return dimensions.some(dimension => findDefinition(dimension, bond[dimension])?.noticesThemInACrowd?.(info));
         },
         rewriteBond: (bond, char, other) => {
             return "";

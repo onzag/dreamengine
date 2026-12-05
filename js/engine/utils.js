@@ -2386,13 +2386,14 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return { level: false, attracted: false, reasoning: `Character ${char1Name} has no bondSystem and therefore cannot feel attraction towards ${char2Name}` };
             }
 
-            const bondValue = DE.utils.bonds.getBondTowards(char1Ref, char2Ref);
-            const theyAreFamily = bondValue.seesAsFamilyRelation;
+            // First impressions can call attraction checks before a bond has been stored.
+            const storedBond = DE.bonds[char1Ref.id]?.list.find(b => b.towards === char2Ref.id);
+            const theyAreFamily = storedBond?.seesAsFamilyRelation;
 
             /** @type {"slight" | "moderate" | "strong" | false} */
             let attractionFromBondValue = false;
 
-            const bond2Value = DE.bonds[char1Ref.id].list.find(b => b.towards === char2Ref.id)?.romance || 0;
+            const bond2Value = storedBond?.romance ?? 0;
             if (bond2Value >= char1Ref.bondSystem.romanceGraduation.slight) {
                 attractionFromBondValue = "slight";
             }
