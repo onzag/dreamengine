@@ -56,6 +56,20 @@ function resolveCharacter(DE, c) {
 }
 
 /**
+ * @param {string | null} reason
+ * @param {number | null} rangeInMinutes
+ * @param {number} now
+ * @returns {(shift: DEBond["accumulatedShifts"][number]) => boolean}
+ */
+function matchesBondShift(reason, rangeInMinutes, now) {
+    const normalized = reason === null ? null : reason.trim().toLowerCase();
+    const cutoff = rangeInMinutes === null ? null : now - rangeInMinutes * 60_000;
+    return shift =>
+        (cutoff === null || (shift.time.time > cutoff && shift.time.time <= now)) &&
+        (normalized === null || (typeof shift.reason === "string" && shift.reason.trim().toLowerCase() === normalized));
+}
+
+/**
  * @param {DEObject} DE
  * @param {string} characterId
  * @param {DEConversation} conversation
@@ -1519,7 +1533,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
                 const isInDelusionalCharacterList = (options.delusionalCharacters?.characters || []).find(c => typeof c === "string" ? c === participantId : c.id === participantId);
                 let isDelusionalAndWillRequireAPerspectiveRewrite = options.delusionalCharacters?.effect === "manual" ? isInDelusionalCharacterList : (
-                    isInDelusionalCharacterList || Math.random() < participantChar.schizophrenia.perceptionRewriteProbability
+                    isInDelusionalCharacterList || Math.random() < (participantChar.schizophrenia?.perceptionRewriteProbability || 0)
                 );
 
                 const alreadyHasACustomPerceivedMessageContent = newMessage.content.some(fragment => !!fragment.perceivedFragments);
@@ -1583,9 +1597,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
                 // Now we must apply perception-altering conditions if they do matter
                 if (isDelusionalAndWillRequireAPerspectiveRewrite) {
-                    let perspectiveRewriteEffects = (typeof participantChar.schizophrenia.perceptionRewrite === "string" ? participantChar.schizophrenia.perceptionRewrite : await participantChar.schizophrenia.perceptionRewrite({
+                    let perspectiveRewriteEffects = participantChar.schizophrenia?.perceptionRewrite && (typeof participantChar.schizophrenia?.perceptionRewrite === "string" ? participantChar.schizophrenia.perceptionRewrite : await participantChar.schizophrenia?.perceptionRewrite({
                         char: participantChar,
-                    })).trim();
+                    })).trim() || "";
 
                     if (!perspectiveRewriteEffects) {
                         console.warn(`Character ${participantChar.id} has a perception rewrite effect that returned an empty string, cannot apply perception rewrite to the message, skipping.`);
@@ -1597,7 +1611,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                             console.warn(`Character ${participantChar.id} has a perception rewrite effect that returned an empty string, cannot apply perception rewrite to the message, skipping.`);
                         } else {
                             perspectiveMessage = await engine.inferenceAdapter.applyPerceptionFilter(DE, participantChar, relevantParticipants, perspectiveMessage, {
-                                affectDialogue: participantChar.schizophrenia.perceptionRewriteAffectsDialogue,
+                                affectDialogue: participantChar.schizophrenia?.perceptionRewriteAffectsDialogue || false,
                                 perceptionEffects: effectsMultiple,
                             });
                         }
@@ -2593,6 +2607,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 believesDead: false,
                 stranger: 0,
                 bond: 0,
+                caretaker: 0,
                 trust: 0,
                 romance: 0,
                 isStranger: true,
@@ -2603,9 +2618,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 maliciousness: 0,
                 seesAsGender: null,
                 towards: towardsRef?.id || "null",
-                undoableShifts: {},
                 createdAt: DE.currentTime,
                 accumulatedShifts: [],
+                accumulatedLearnings: [],
             };
 
             if (!charRef || !towardsRef) return defaultImpossibleBond;
@@ -2619,6 +2634,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             const bond = DE.bonds[charRef.id].list.find(b => b.towards === towardsRef.id);
             if (bond) {
+                bond.caretaker ??= 0;
                 return bond;
             }
 
@@ -2633,6 +2649,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
              */
             return {
                 ...baseline,
+                caretaker: baseline.caretaker ?? 0,
                 believesDead: false,
                 description: "",
                 knowsAs: [],
@@ -2642,6 +2659,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 seesAsFamilyRelation: null,
                 seesAsGender: null,
                 accumulatedShifts: [],
+                accumulatedLearnings: [],
             };
         },
         hasBondBeenShiftedThisCycle(char1, towards) {
@@ -2673,6 +2691,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 DE.bonds[char1Ref.id].list.push(bond);
             }
 
+            const previousIsStranger = bond.isStranger;
             const willBeDeemedStranger = deltas.isStranger ?? bond.isStranger;
             const overallShift = (deltas.bond ?? deltas.stranger ?? 0) + (deltas.trust || 0) + (deltas.stranger || 0);
             const conditionMultiplier = (willBeDeemedStranger ? (overallShift < 0 ? char1Ref.bondSystem.strangerNegativityBias : char1Ref.bondSystem.strangerPositivityBias) :
@@ -2703,15 +2722,75 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 const delta = reshiftedDeltas[actualKey];
                 if (typeof delta === "number") {
                     console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by ${actualKey}=${delta}`);
-                    bond[actualKey] += delta;
+                    if (actualKey === "caretaker") {
+                        const previous = bond.caretaker ?? 0;
+                        bond.caretaker = Math.min(100, Math.max(0, previous + delta));
+                        reshiftedDeltas.caretaker = bond.caretaker - previous;
+                    } else {
+                        bond[actualKey] += delta;
+                    }
                 }
             }
 
+            bond.accumulatedShifts ??= [];
             bond.accumulatedShifts.push({
                 deltas: reshiftedDeltas,
                 reason,
-                time: DE.currentTime,
+                time: { ...DE.currentTime },
+                ...(deltas.isStranger !== undefined && { previousIsStranger }),
             });
+        },
+        recentlyShiftedBondFor(char1, towards, reason, rangeInMinutes) {
+            const from = resolveCharacter(DE, char1);
+            const to = resolveCharacter(DE, towards);
+            if (!from || !to || rangeInMinutes <= 0) return false;
+
+            const bond = DE.bonds[from.id]?.list.find(entry => entry.towards === to.id);
+            return bond?.accumulatedShifts?.some(matchesBondShift(reason, rangeInMinutes, DE.currentTime.time)) ?? false;
+        },
+        revokeAccumulatedShifts(char1, towards, reason, rangeInMinutes) {
+            const from = resolveCharacter(DE, char1);
+            const to = resolveCharacter(DE, towards);
+            if (!from || !to) return;
+            const bond = DE.bonds[from.id]?.list.find(entry => entry.towards === to.id);
+            if (!bond?.accumulatedShifts?.length) return;
+
+            const history = bond.accumulatedShifts;
+            const revoked = history.filter(matchesBondShift(reason, rangeInMinutes, DE.currentTime.time));
+            if (!revoked.length) return;
+            const removed = new Set(revoked);
+            const kept = history.filter(shift => !removed.has(shift));
+            for (const { deltas } of revoked) {
+                for (const key of /** @type {(keyof DEBondValue)[]} */ (Object.keys(deltas))) {
+                    if (key === "isStranger" || key === "caretaker") continue;
+                    const delta = deltas[key];
+                    if (typeof delta === "number") bond[key] -= delta;
+                }
+            }
+
+            // Removing earlier care can change how much a later shift fits within 0..100.
+            if (revoked.some(shift => shift.deltas.caretaker !== undefined)) {
+                let care = history.reduce((value, shift) => value - (shift.deltas.caretaker ?? 0), bond.caretaker ?? 0);
+                for (const { deltas } of kept) {
+                    if (deltas.caretaker === undefined) continue;
+                    const next = Math.min(100, Math.max(0, care + deltas.caretaker));
+                    deltas.caretaker = next - care;
+                    care = next;
+                }
+                bond.caretaker = care;
+            }
+            if (revoked.some(shift => shift.deltas.isStranger !== undefined)) {
+                // Older histories did not record the value before the first assignment.
+                const first = history.find(shift => shift.deltas.isStranger !== undefined);
+                let stranger = first?.previousIsStranger ?? from.bondSystem.firstImpressions.baseline.isStranger;
+                for (const shift of kept) {
+                    if (shift.deltas.isStranger === undefined) continue;
+                    shift.previousIsStranger = stranger;
+                    stranger = shift.deltas.isStranger;
+                }
+                bond.isStranger = stranger;
+            }
+            bond.accumulatedShifts = kept;
         },
         async justStartedTalkingToEachOther(char1, char2) {
             if (!char1 || !char2) return false;
@@ -2996,9 +3075,18 @@ export const deEngineUtilsFn = (DE, engine) => ({
     },
 
     triggersAndAccumulators: {
-        triggerActionNext(action, characterId) {
+        triggerActionNext(character, action) {
+            const characterRef = resolveCharacter(DE, character);
+            if (!characterRef) {
+                if (typeof character === "string") {
+                    console.warn(`Character with id ${character} not found when trying to trigger action next`);
+                } else {
+                    console.warn(`Received null as character reference when trying to trigger action next`);
+                }
+                return;
+            }
             DE.internalState.NEXT_ACTIONS = DE.internalState.NEXT_ACTIONS || [];
-            DE.internalState.NEXT_ACTIONS.push({ action, characterId });
+            DE.internalState.NEXT_ACTIONS.push({ action, characterId: characterRef.id });
         },
         accumulateInCharacter(character, accumulatorName, amount) {
             const characterRef = resolveCharacter(DE, character);
@@ -3024,6 +3112,41 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return 0;
             }
             return characterRef.state[accumulatorName] || 0;
+        },
+        triggerObjective(character, objective) {
+            const characterRef = resolveCharacter(DE, character);
+            if (!characterRef) {
+                if (typeof character === "string") {
+                    console.warn(`Character with id ${character} not found when trying to trigger objective`);
+                } else {
+                    console.warn(`Received null as character reference when trying to trigger objective`);
+                }
+                return;
+            }
+
+            // TODO
+        },
+        triggerObjectiveTowardsOther(character, towards, objective) {
+            const characterRef = resolveCharacter(DE, character);
+            const towardsRef = resolveCharacter(DE, towards);
+            if (!characterRef) {
+                if (typeof character === "string") {
+                    console.warn(`Character with id ${character} not found when trying to trigger objective towards other`);
+                } else {
+                    console.warn(`Received null as character reference when trying to trigger objective towards other`);
+                }
+                return;
+            }
+            if (!towardsRef) {
+                if (typeof towards === "string") {
+                    console.warn(`Character with id ${towards} not found when trying to trigger objective towards other`);
+                } else {
+                    console.warn(`Received null as character reference for 'towards' when trying to trigger objective towards other`);
+                }
+                return;
+            }
+
+            // TODO
         },
     },
 

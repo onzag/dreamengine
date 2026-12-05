@@ -277,7 +277,7 @@ export async function talk(engine, character, options) {
      */
     let lastActionConsumed = null;
 
-    const schizophreniaChance = character.schizophrenia.objectiveEffectProbability || 0;
+    const schizophreniaChance = character.schizophrenia?.objectiveEffectProbability || 0;
     let considerDelusional = Math.random() < schizophreniaChance;
 
     /**
@@ -531,7 +531,7 @@ export async function talk(engine, character, options) {
                     if (considerDelusional) {
                         thinkingDelusionalEffect = "Keep in mind that the character is currently delusional, and their thoughts may not reflect reality.";
 
-                        const specificBehaviour = character.schizophrenia.thinkingEffect;
+                        const specificBehaviour = character.schizophrenia?.thinkingEffect || "";
                         if (specificBehaviour) {
                             thinkingDelusionalEffect += ` Specifically, ${typeof specificBehaviour === "string" ? specificBehaviour : await specificBehaviour({ char: character })}`;
                         }
@@ -555,7 +555,7 @@ export async function talk(engine, character, options) {
                 if (considerDelusional) {
                     activeDelusionalEffect = "Keep in mind that the character is currently delusional, and their actions may not reflect reality.";
 
-                    const specificBehaviour = character.schizophrenia.objectiveEffect;
+                    const specificBehaviour = character.schizophrenia?.objectiveEffect || "";
                     if (specificBehaviour) {
                         activeDelusionalEffect += ` Specifically, ${typeof specificBehaviour === "string" ? specificBehaviour : await specificBehaviour({ char: character })}`;
                     }

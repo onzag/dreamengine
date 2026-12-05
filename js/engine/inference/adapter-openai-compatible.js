@@ -409,7 +409,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *   host?: string; // Comma-separated hosts, tried in order during initialization.
      *   embeddingHost?: string;
      *   nliClassifierHost?: string;
-     *   apiKey?: string;
+     *   apiKey?: string; // One shared key or comma-separated keys in host order.
      *   embeddingApiKey?: string;
      *   nliClassifierApiKey?: string;
      *   temperature?: number;
@@ -449,6 +449,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
          * @type {string | null}
          */
         this.baseUrl = null;
+        this.selectedApiKey = '';
 
         this.connected = false;
 
@@ -765,8 +766,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      */
     async _chatCompletion(payload, modelEntry, stopAt = () => null) {
         const baseUrl = this.baseUrl;
-        const headers = /** @type {Record<string, string>} */ ({ 'Content-Type': 'application/json' });
-        if (this.options.apiKey) headers.Authorization = 'Bearer ' + this.options.apiKey;
+        const headers = { ...this._authorizationHeaders(), 'Content-Type': 'application/json' };
         const controller = new AbortController();
         const response = await fetch(baseUrl + '/v1/chat/completions', {
             method: 'POST',
@@ -957,22 +957,29 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             return;
         }
 
-        const hosts = (this.options.host || '').split(',').map(host => host.trim()).filter(Boolean);
-        if (hosts.length === 0) hosts.push('http://127.0.0.1:8765');
+        const keys = (this.options.apiKey || '').split(',').map(key => key.trim());
+        const hosts = (this.options.host || '').split(',')
+            .map((host, index) => ({
+                host: host.trim().replace(/\/+$/, ''),
+                key: (keys.length === 1 ? keys[0] : keys[index]) ?? '',
+            }))
+            .filter(({ host }) => host);
+        if (hosts.length === 0) hosts.push({ host: 'http://127.0.0.1:8765', key: keys[0] });
         let baseUrl = '';
-        const headers = /** @type {Record<string, string>} */ ({});
-        if (this.options.apiKey) {
-            headers['Authorization'] = `Bearer ${this.options.apiKey}`;
-        }
+        /** @type {Record<string, string>} */
+        let headers = {};
 
         try {
             /** @type {OpenAIModelEntry[]} */
             let models = [];
             for (let i = 0; i < hosts.length; i++) {
-                const candidate = hosts[i].replace(/\/$/, '');
+                const { host, key } = hosts[i];
+                const candidateHeaders = this._authorizationHeaders(key);
                 try {
-                    models = await this._fetchModels(candidate, headers);
-                    baseUrl = candidate;
+                    models = await this._fetchModels(host, candidateHeaders);
+                    baseUrl = host;
+                    this.selectedApiKey = key;
+                    headers = candidateHeaders;
                     break;
                 } catch (error) {
                     if (i === hosts.length - 1) throw error;
@@ -990,7 +997,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 this._modelLanguages(this.options.analysisModel?.trim()
                     ? analysisCandidates : [...analysisCandidates, ...mainCandidates]),
             );
-            const embeddingBaseUrl = (this.options.embeddingHost?.trim() || baseUrl).replace(/\/$/, '');
+            const embeddingBaseUrl = (this.options.embeddingHost?.trim() || baseUrl).replace(/\/+$/, '');
             this.embeddingBaseUrl = embeddingBaseUrl;
             let embeddingModels = models;
             const embeddingHeaders = this._embeddingHeaders();
@@ -2278,9 +2285,15 @@ Two characters or items can have the same name, but have different identifiers.`
     }
 
     /** @returns {Record<string, string>} */
+    _authorizationHeaders(apiKey = this.selectedApiKey) {
+        return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+    }
+
+    /** @returns {Record<string, string>} */
     _embeddingHeaders() {
-        const key = this.options.embeddingApiKey?.trim() || (this.embeddingBaseUrl === this.baseUrl ? this.options.apiKey : undefined);
-        return key ? { Authorization: `Bearer ${key}` } : {};
+        const key = this.options.embeddingApiKey?.trim() ||
+            (this.embeddingBaseUrl === this.baseUrl ? this.selectedApiKey : '');
+        return this._authorizationHeaders(key);
     }
 
     async _ensureEmbeddings() {
@@ -2331,8 +2344,8 @@ Two characters or items can have the same name, but have different identifiers.`
     /** @returns {Record<string, string>} */
     _nliHeaders() {
         const key = this.options.nliClassifierApiKey?.trim() ||
-            (this.nliClassifierBaseUrl === this.baseUrl ? this.options.apiKey : undefined);
-        return key ? { Authorization: `Bearer ${key}` } : {};
+            (this.nliClassifierBaseUrl === this.baseUrl ? this.selectedApiKey : '');
+        return this._authorizationHeaders(key);
     }
 
     async _ensureNLI() {

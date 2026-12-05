@@ -69,10 +69,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
         }
 
         const baseUrl = this.baseUrl;
-        const headers = /** @type {Record<string, string>} */ ({ 'Content-Type': 'application/json' });
-        if (this.options.apiKey) {
-            headers['Authorization'] = `Bearer ${this.options.apiKey}`;
-        }
+        const headers = { ...this._authorizationHeaders(), 'Content-Type': 'application/json' };
 
         // llama.cpp exposes POST /tokenize with body {"content": "text"}
         // and returns {"tokens": [...token_ids]}

@@ -148,10 +148,35 @@ export function createCharacterFromUser(user) {
                 noMemories: "",
             },
         },
-        bonds: {
-            totalStrangersBondDescription: "",
+        bondSystem: {
             system: "UNKNOWN",
-            declarations: [],
+            takesNotice: () => false,
+            acceptableBehaviours: {},
+            firstImpressions: {
+                baseline: {
+                    bond: 0,
+                    caretaker: 0,
+                    competence: 0,
+                    creep: 0,
+                    isStranger: true,
+                    maliciousness: 0,
+                    romance: 0,
+                    stranger: 0,
+                    trust: 0,
+                },
+                modifiers: [],
+            },
+            matrix: {
+                bond: "",
+                caretaker: "",
+                competence: "",
+                creep: "",
+                maliciousness: "",
+                romance: "",
+                stranger: "",
+                trust: "",
+            },
+            rewriteBond: (bond) => "",
             bondChangeFineTune: 1.0,
             bondChangeNegativityBias: 1.0,
             strangerBreakawayBondWeightAbsolute: 10,
@@ -159,9 +184,7 @@ export function createCharacterFromUser(user) {
             strangerNegativityBias: 1.0,
             strangerPositivityBias: 1.0,
             descriptionGeneralInjection: null,
-            bond2DoesNotTrackAttraction: false,
-            bond2DoesNotTrackAttractionForFamily: false,
-            bond2Graduation: {
+            romanceGraduation: {
                 moderate: 0,
                 strong: 0,
                 slight: 0,
@@ -179,25 +202,6 @@ export function createCharacterFromUser(user) {
                 unfriendly: 0,
                 unpleasant: 0,
             },
-            bond2AlwaysRelevant: {
-                moderate: false,
-                none: false,
-                slight: false,
-                strong: false,
-                veryStrong: false,
-            },
-            bondAlwaysRelevant: {
-                acquaintance: false,
-                antagonistic: false,
-                bestFriend: false,
-                closeFriend: false,
-                foe: false,
-                friend: false,
-                goodFriend: false,
-                hostile: false,
-                unfriendly: false,
-                unpleasant: false,
-            },
             neutralInteractionBondChange: 0,
         },
         shortDescription: user.shortDescription,
@@ -207,15 +211,7 @@ export function createCharacterFromUser(user) {
         initiative: 1,
         state: {},
         temp: {},
-        schizophrenia: {
-            perceptionRewriteProbability: 0,
-            perceptionRewrite: "",
-            voices: {},
-            objectiveEffect: "",
-            objectiveEffectProbability: 0,
-            perceptionRewriteAffectsDialogue: false,
-            thinkingEffect: "",
-        },
+        schizophrenia: null,
         stateDefinitions: {},
         sex: user.sex,
         strangerInitiative: 1,
@@ -234,7 +230,7 @@ export function createCharacterFromUser(user) {
         species: user.species,
         attractiveness: user.attractiveness,
         dislikesSpecies: [],
-        familyTies: {},
+        objectiveFamilyTies: {},
         charisma: user.charisma,
         socialSimulation: {
             gossipTendency: 1,
@@ -497,6 +493,7 @@ export class DEngine {
                 narrativeBias: 0.2,
                 lyricism,
                 lyricalEffects: [...lyricalEffects],
+                contagion: 0,
             },
             playMode,
             importantEvents: {},
@@ -778,8 +775,7 @@ export class DEngine {
                 const bonds = this.deObject.bonds[charId];
                 if (!bonds) {
                     this.deObject.bonds[charId] = {
-                        active: [],
-                        ex: [],
+                        list: [],
                     };
                 }
             }
@@ -965,8 +961,7 @@ export class DEngine {
 
         this.deObject.characters[character.id] = character;
         this.deObject.bonds[character.id] = {
-            active: [],
-            ex: [],
+            list: [],
         };
 
         this.deObject.stateFor[character.id] = {

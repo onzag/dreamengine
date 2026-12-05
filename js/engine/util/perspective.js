@@ -740,19 +740,22 @@ async function buildPerspectiveCharacter(
 
             // an observer cannot tell their own schizophrenia level
             if (target.id !== observerId) {
-                if (target.schizophrenia >= 0.75) {
+                const objectiveEffectProbability = target.schizophrenia?.objectiveEffectProbability ?? 0;
+                const perceptionRewrite = target.schizophrenia?.perceptionRewriteProbability ?? 0;
+                const totalSchizophrenia = objectiveEffectProbability + perceptionRewrite;
+                if (totalSchizophrenia >= 1.5) {
                     states.push({
                         type: "INTERNAL",
                         stateName: "Severely Schizophrenic",
                         dominant: true,
                     });
-                } else if (target.schizophrenia >= 0.5) {
+                } else if (totalSchizophrenia >= 0.5) {
                     states.push({
                         type: "INTERNAL",
                         stateName: "Moderately Schizophrenic",
                         dominant: true,
                     });
-                } else if (target.schizophrenia >= 0.25) {
+                } else if (objectiveEffectProbability >= 0.25) {
                     states.push({
                         type: "INTERNAL",
                         stateName: "Mildly Schizophrenic",
@@ -1006,6 +1009,7 @@ async function buildPerspectiveCharacter(
         nameIndefinite: characterNameIndefinite,
         allNames: characterAllNames,
         bond: isSelf ? 0 : (bond ? bond.bond : 0),
+        caretaker: isSelf ? 0 : (bond?.caretaker ?? 0),
         bond2: isSelf ? 0 : (bond ? bond.bond2 : 0),
         stranger: isSelf ? false : (bond ? bond.stranger : true),
         perceivedGender: perception.canTellGender ? (genderStuffs?.genderAppearance || "unknown") : 'unknown',

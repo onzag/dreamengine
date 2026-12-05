@@ -12,7 +12,7 @@ export const INFERENCE_ADAPTERS = {
             // ALWAYS USE HOST when adding more adapters, this is used across the app to determine the host regardless of the adapter
             host: {
                 label: "vLLM/Llama/Fireworks/DreamServer Host",
-                description: "The base URL of the OpenAI-compatible server, e.g. https://myserver.com:8765 or https://api.fireworks.ai/inference (without /v1), note that a vLLM/Llama/Fireworks server will need [Advanced Model Configuration] to be set up because it is not provided natively",
+                description: "The base URLs of the OpenAI-compatible servers, without /v1. Separate multiple hosts with commas to try them in order. vLLM, Llama, and Fireworks servers require [Advanced Model Configuration].",
                 default: "",
                 type: "string",
                 placeholder: "Enter vLLM host",
@@ -34,7 +34,7 @@ export const INFERENCE_ADAPTERS = {
             },
             apiKey: {
                 label: "vLLM/Llama API Key",
-                description: "API key for the vLLM server. Leave blank if the server does not require authentication.",
+                description: "Use one API key for all inference hosts, or enter comma-separated keys in host order. Leave a key position blank for a host that does not require authentication.",
                 default: "",
                 type: "string",
                 placeholder: "Enter vLLM API key",

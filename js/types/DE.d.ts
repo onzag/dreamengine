@@ -769,87 +769,93 @@ declare interface DENarrationInstruction<TemplateType> {
     likelihood?: number;
 };
 
-declare interface DESocialAction {
+/**
+ * An objective a character might have
+ */
+declare interface DECharacterObjective<TemplateType> {
     /**
-     * Action template to inject
+     * Plain description of the objective, for example "<character-1:Jonh> must find a way to escape the dungeon"
      */
-    action: DEStringTemplateCharAndOther;
+    objective: TemplateType;
     /**
-     * Probability to trigger, an action, used as a weighted random against other actions if there are multiple contenders, higher means more likely to trigger
+     * How much pressure the character feels to complete this objective, this is used to determine how much the character will focus on this objective and how much they will ignore other objectives
      */
-    probability: (char: DECompleteCharacterReference, other: DECompleteCharacterReference) => number;
+    pressure: number;
     /**
-     * By default the action is injected outright, and the character will perform it
-     * but with this question, first the consentMechanism action will be injected,
-     * and only if the character consents to it, which is checked later by the check question, the actual action will
-     * be injected
-     */
-    consentMechanism?: {
-        actionsAndChecks: Array<{
-            action: DEStringTemplateCharAndOther;
-            check: DEStringTemplateCharAndOther;
-            checkAmbiguousResponse: DEStringTemplateCharAndOther;
-        }>;
-        /**
-         * A number from 0 to 1 how likely to take a no for an answer
-         */
-        insistence: number;
-        /**
-         * A number from 0 to 1 how likely they are to reject consent
-         * and proceed anyway after receveing a no for an answer
-         */
-        ignoreConsentRejection: number;
-        /**
-         * If the action was performed, ignoring the constnet, provided a consent
-         * mechanism was set, this multiplier will affect both bonds
-         * on the successBondChange criteria, normally you may want a value
-         * of 0.5 around here, if not specified, it will be 1, meaning no change
-         * 
-         * TODO implement
-         */
-        ignoreContentRejectionBondChangeSuccessMultiplier?: number;
-    };
-    /**
-     * States to trigger with this action once it executes
-     * TODO implement
-     */
-    triggerStates?: string[];
-    /**
-     * By default the intimate action is considered completed after
-     * it is injected as an action, so it has no life, but by
-     * adding this question the action will be constantly reinjected
-     * until the question is answered yes
-     */
-    fullfillCriteriaQuestions?: DEStringTemplateCharAndOther[];
-
-    /**
-     * Apply a vocabulary limit while performing the action
+     * Active voice when they are trying to achieve the objective, this is used to determine the narration and dialogue style as well as voice
+     * for the character when they are trying to achieve such objective
      */
     voice?: DEVoiceDescription;
-
-    /**
-     * Bond change that happens when the action is performed successfully
-     * For example a kiss may increase secondary bond level
-     * 
-     * TODO implement
-     */
-    successBondChange: {
-        primary: number;
-        secondary: number;
+    successEffect?: DEActionPromptInjection<TemplateType>;
+    successChain?: DECharacterObjective<TemplateType>[];
+    successCriteria: {
+        /**
+         * A question that must be answered yes for the objective to be considered completed
+         */
+        question: TemplateType;
+        /**
+         * A question that must be answered no for the objective to be considered completed
+         */
+        negativeQuestion?: TemplateType;
+        /**
+         * Recommended tags to match the NLI entailment model, this will speed up calculating success criteria
+         */
+        nliEntailsRunIfStatements?: string[];
+        /**
+         * Recommended tags to match the NLI contradiction model, this will speed up calculating success criteria
+         */
+        nliContradictsRunIfStatements?: string[];
+        /**
+         * Recommended tags to match the Embedding neutral model, this will speed up calculating success criteria
+         */
+        embeddedThemeRunIfTags?: string[];
     };
-
-    /**
-     * Bond change that happens when the action is performed but fails
-     * due to not receiving consent or being rejected and pushed away
-     * 
-     * TODO implement
-     */
-    failureBondChange: {
-        primary: number;
-        secondary: number;
+    failureEffect?: DEActionPromptInjection<TemplateType>;
+    failureChain?: DECharacterObjective<TemplateType>[];
+    failureCriteria?: {
+        /**
+         * A question that must be answered yes for the objective to be considered failed
+         */
+        question: TemplateType;
+        /**
+         * A question that must be answered no for the objective to be considered failed
+         */
+        negativeQuestion?: TemplateType;
+        /**
+         * Recommended tags to match the NLI entailment model, this will speed up calculating failure criteria
+         */
+        nliEntailsRunIfStatements?: string[];
+        /**
+         * Recommended tags to match the NLI contradiction model, this will speed up calculating failure criteria
+         */
+        nliContradictsRunIfStatements?: string[];
+        /**
+         * Recommended tags to match the Embedding neutral model, this will speed up calculating failure criteria
+         */
+        embeddedThemeRunIfTags?: string[];
     };
 }
 
+declare interface DESocialAction {
+    /**
+     * Likelihood to initiate this action
+     */
+    likelihood: "most certainly" | "very likely" | "likely" | "maybe";
+    /**
+     * The reason why the character might perform this action
+     */
+    reason: DEStringTemplateCharAndOther;
+    /**
+     * The action to perform, eg.
+     * {{char}} kisses {{other}}
+     */
+    action: DEStringTemplateCharAndOther;
+}
+
+/**
+ * A social response for an activity will usually be fed to the LLM as
+ * if {{action}} then {{reaction}}
+ */
 declare interface DESocialResponseActivity {
     /**
      * Action the other performs, eg.
@@ -857,8 +863,8 @@ declare interface DESocialResponseActivity {
      */
     action: DEStringTemplateCharAndOther;
     /**
-     * Reaction of the character upon that action
-     * {{char}} feels happy and comfortable being kissed by {{other}} will kiss them back passionately
+     * Reaction of the character to the action, eg.
+     * {{char}} blushes and smiles
      */
     reaction: DEStringTemplateCharAndOther;
 };
@@ -867,7 +873,7 @@ declare interface DEOpenToSocialResponse {
     /**
      * How open they are to the intimate action
      */
-    value: "not" | "slight" | "moderate" | "very";
+    value: "strongly not" | "not" | "slight" | "moderate" | "very";
     /**
      * Reason why they are open or not
      */
@@ -912,11 +918,6 @@ declare interface DEBondAcceptableBehavioursDeclaration {
      * Make sure to keep in mind the circumstances
      */
     proneToInitiating: {
-        probability: (
-            bond: DEBond,
-            char: DECompleteCharacterReference,
-            other: DECompleteCharacterReference,
-        ) => PromiseOrNot<number>,
         actions: (
             bond: DEBond,
             char: DECompleteCharacterReference,
@@ -1109,36 +1110,17 @@ declare interface DEVoiceDescription {
     /**
      * A list of words that the character commonly uses.
      * 
-     * This is a whitelist for the de-slopper system, the de-slopper will try to avoid using same words over and over again. This whitelist will allow
-     * the character to use these words, you can also use a function to dynamically decide if the word will be whitelisted or not
-     * 
-     * This will affect both narration and dialogue
-     * 
-     * If used as a function, you will receive a blacklisted word and you should return true if you want to whitelist it, or false if you want to keep it blacklisted
-     * 
-     * a string value is equivalent to a function that returns true if the word is equal to the string value, and false otherwise
-     * 
-     * For example, if you want to whitelist the words "hello" and "world", you can do:
-     * 
-     * commonlyUsedWordsWhitelist: ["hello", "world"]
-     * 
-     * or
-     * 
-     * commonlyUsedWordsWhitelist: [(word) => word === "hello" || word === "world"]
-     * 
-     * the reason of the function is to allow more complex logic, for example, you can whitelist all words that start with "a" by doing:
-     * 
-     * commonlyUsedWordsWhitelist: [(word) => word.startsWith("a")]
-     * 
      * This will allow the character to reuse words like "apple", "ant", "amazing", etc...
      * 
      * TODO this is not implemented along other things
      */
-    commonlyUsedWordsWhitelist?: Array<string | ((word: string) => boolean)>;
+    commonlyUsedWordsWhitelist?: string[];
     /**
      * Simple blacklist of words that the character should not use, this is a simple array of strings
      * 
      * normally the de-slopper system will try to avoid using repeating words, but doesn't prevent them from appearing once, this blacklist will prevent them from appearing at all
+     * 
+     * TODO this is not implemented along other things
      */
     blacklistedWords?: string[];
     /**
@@ -1244,6 +1226,10 @@ declare interface DEBondValue {
      */
     creep: number;
     /**
+     * How much the character feels the other needs their care or protection, from 0 to 100.
+     */
+    caretaker: number;
+    /**
      * 100 high maliciousness, -100 the contrary very well intentioned, 0 neutral, this is used to determine how the character perceives the other character's intentions and how they react to them
      */
     maliciousness: number;
@@ -1313,6 +1299,7 @@ declare interface DECharacterBondSystem {
         romance: DEStringTemplateCharAndOtherWithNumericBondValue;
         competence: DEStringTemplateCharAndOtherWithNumericBondValue;
         creep: DEStringTemplateCharAndOtherWithNumericBondValue;
+        caretaker: DEStringTemplateCharAndOtherWithNumericBondValue;
     };
 
     /**
@@ -1643,7 +1630,7 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
      * Schizophrenia behaviours, this is an overly simplified representation of schizophrenia that can affect characters
      * and it is used to create perception rewrites, it can also be used to simulate voices and hallucinations
      */
-    schizophrenia: {
+    schizophrenia: null |{
         voices: {
             [voiceName: string]: {
                 description: DEStringTemplateCharOnly;
@@ -2280,37 +2267,6 @@ declare interface DENamePool {
     amb: Array<string>;
 }
 
-declare interface DEUndoableShift {
-    /**
-     * id of the undoable shift
-     */
-    id: string;
-    /**
-     * The amount of the primary bond change that was shifted
-     */
-    amountBond: number;
-    /**
-     * The amount of the secondary bond change that was shifted
-     */
-    amountBond2: number;
-    /**
-     * The question that should receive a yes answer for the shift to be undone
-     * It must be a string because this question is cached
-     * 
-     * You may specify null to just leave the registry of this id and handle it yourself
-     */
-    undoQuestion: string | null;
-    /**
-     * Whether the undo question requires the precenese of the other character, for example:
-     * has {{char}} learned that the betrayal was a lie? // might not require the other character to be present, but if it does, the question will not be asked if the other character is not present
-     */
-    undoQuestionRequiresPrescenceOfOtherCharacter?: boolean;
-    /**
-     * The percentage of the bond change that is recovered when the shift is undone, for example, if the bond change was -10 and the recovery rate is 0.5, when the shift is undone, the bond will recover 5 points, so the new bond change will be -5 instead of -10
-     */
-    recoveryRate: number;
-}
-
 declare interface DECharacterBondIdentity {
     /**
      * The character name that they are known as, for example, if the character is known as "Alice" to the other character, this will be "Alice"
@@ -2362,15 +2318,6 @@ declare interface DEBond extends DEBondValue {
     createdAt: DETimeDescription;
 
     /**
-     * Undoable shifts are used to keep track of strong bond changes that are subject to a condition and can be undone
-     * for example if they were forced to do something against their will and they later learn they were being mentally manipulated by a 3rd party, they may undo the bond change keeping
-     * it back to the original state, or at least partially, depending on the recovery rate
-     */
-    undoableShifts: {
-        [shiftId: string]: DEUndoableShift;
-    };
-
-    /**
      * Generated description of the bond
      */
     description: string;
@@ -2384,11 +2331,26 @@ declare interface DEBond extends DEBondValue {
      */
     relationshipNameOverride?: string | null;
 
+    /**
+     * Shifts are triggered by the TRIGGERS
+     * of the character
+     */
     accumulatedShifts: Array<{
         deltas: Partial<DEBondValue>;
+        /** Value before this entry assigned isStranger, when available. */
+        previousIsStranger?: boolean;
         reason: string;
         time: DETimeDescription;
     }>
+
+    /**
+     * Things that the character learned about the other character
+     * normally this is populated by the LLM
+     */
+    accumulatedLearnings: Array<{
+        claimAboutOther: string;
+        time: DETimeDescription;
+    }>;
 }
 
 /**
@@ -2893,25 +2855,6 @@ declare interface DEStateForCharacter {
      * If the character has deadEnded, the reason why it happened
      */
     deadEndReason: string | null;
-}
-
-declare interface DEItemInteraction {
-    /**
-     * A question template to ask about the interaction, for example "did {{char}} open the chest?" or "did {{char}} eat the apple?"
-     */
-    action: DEStringTemplateCharOnly;
-    /**
-     * An effect template to describe the effect of the interaction, for example "the chest creaks open revealing a hidden treasure inside" or "the apple poisons {{char}}, causing them to feel sick"
-     */
-    effect: DEStringTemplateCharOnly;
-    /**
-     * States that it applied towards the character as a result of the interaction
-     */
-    appliedStates: Array<string>;
-    /**
-     * States that are applied to the surrounding characters
-     */
-    appliedStatesEverySurroundingCharacter: Array<string>;
 }
 
 declare interface DELocationSlot {
@@ -4116,6 +4059,8 @@ declare interface DENarrationStyle {
      * this bias is not a perfect random roll
      * 
      * Keep it low, it actually causes a lot of narration
+     * 
+     * TODO what, make this better... we should be able to force a mute state
      */
     narrativeBias: number;
     /**
@@ -4172,6 +4117,21 @@ declare interface DENarrationStyle {
      * to a value other than "none" in the lyricism property, otherwise they will have no effect
      */
     lyricalEffects?: string[];
+
+    /**
+     * Whether this narrative effect is contagious, this means that if a character is affected by this narrative effect, all
+     * participants in the conversation will be affected by it too, and it will be applied to all their messages until the effect is removed
+     * 
+     * Keep it at 0 to disable contagion, 1 makes it contagious, and then they fight for dominance based on the highest contagion value
+     * note that a narrative effect needs to be executed in a talk function to consider it to the next value, once a character leaves
+     * the conversation, the effect is removed, or when they talk again, or if a value with higher contagion takes over
+     * 
+     * Contagion is recommended to be used in moments of high drama, where the drama of one character, say it having high lyricism because
+     * it is trying to make a epic scene or speech, can affect the other characters so it is kept in the same tone and style
+     * 
+     * TODO implement
+     */
+    contagion: number;
 }
 
 /** What an observer can discern about an item, including access to its children. */
@@ -4267,6 +4227,10 @@ declare interface DEPerspectiveCharacter {
      * Creepiness level at the time, for self it is 0
      */
     creep: number;
+    /**
+     * Perceived need for care or protection at the time, 0 for self.
+     */
+    caretaker: number;
     /**
      * The perceived gender of the character as known by the perspective character at the time, this includes male, female, ambiguous, and unknown.
      * unknown is often due to bad perception
@@ -5568,6 +5532,33 @@ declare interface DEUtils {
         shiftBond(char1: string | DECompleteCharacterReference | null, towards: string | DECompleteCharacterReference | null, deltas: Partial<DEBondValue>, reason: string): void;
 
         /**
+         * Whether a bond was recently shifted within a certain time range for that reason
+         * @param char1 
+         * @param towards 
+         * @param reason 
+         * @param rangeInMinutes 
+         */
+        recentlyShiftedBondFor(
+            char1: string | DECompleteCharacterReference | null,
+            towards: string | DECompleteCharacterReference | null,
+            reason: string,
+            rangeInMinutes: number,
+        ): boolean;
+
+        /**
+         * Undo and remove matching shifts on this directed bond.
+         * A null reason matches every reason. A null range includes the entire history.
+         * Otherwise match the trimmed, case-insensitive reason within the last rangeInMinutes
+         * of game time (excluding the cutoff, including the present).
+         */
+        revokeAccumulatedShifts(
+            char1: string | DECompleteCharacterReference | null,
+            towards: string | DECompleteCharacterReference | null,
+            reason: string | null,
+            rangeInMinutes: number | null,
+        ): void;
+
+        /**
          * Within a conversation specifies if two characters have just started talking to each other, which can be used to trigger first impressions and initial reactions if
          * combined with strangers or whatnot, note that this doesn't mean that they haven't talked before only that within this conversation
          * or a previous existing they haven't talked yet to each other, for example if a new character comes into a conversation
@@ -5626,7 +5617,9 @@ declare interface DEUtils {
          * part of the active conversation that is currently executing when the triggers were called or otherwise
          * it will merely be ignored
          */
-        triggerActionNext(action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>, characterId: string): void;
+        triggerActionNext(character: string | DECompleteCharacterReference, action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>): void;
+        triggerObjective(character: string | DECompleteCharacterReference, objective: DECharacterObjective<DEStringTemplateCharOnly>): void;
+        triggerObjectiveTowardsOther(character: string | DECompleteCharacterReference, towardsCharacter: string | DECompleteCharacterReference, objective: DECharacterObjective<DEStringTemplateCharAndOther>): void;
         accumulateInCharacter(character: string | DECompleteCharacterReference, accumulatorName: string, amount: number): number;
         getAccumulatedValueInCharacter(character: string | DECompleteCharacterReference, accumulatorName: string): number;
     };

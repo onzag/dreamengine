@@ -5,7 +5,7 @@
 /**
  * @typedef {Object} FSSIntimateActionReasoning
  * @property {"strongly yes"|"yes"|"strongly no"|"no"|"maybe"} value
- * @property {string} reason
+ * @property {string|null} reason
  */
 
 /**
@@ -31,6 +31,9 @@
  * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToAffection
  * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToIntimateAffection
  * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToSex
+ * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingAffection
+ * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingIntimateAffection
+ * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingSex
  * @property {(info: FSSIntimateActionInfo) => Record<AffectionKey, FSSIntimateActionReasoning>} affectionResponses
  * @property {(info: FSSIntimateActionInfo) => Record<IntimateAffectionKey, FSSIntimateActionReasoning>} intimateAffectionResponses
  * @property {(info: FSSIntimateActionInfo) => Record<SexKey, FSSIntimateActionReasoning>} sexResponses
@@ -112,6 +115,11 @@
  * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} veryHonest_35_50
  * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} incorruptible_50_100
  * 
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} needsSomeProtection_10_20
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} needsProtection_20_35
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} needsALotOfProtection_35_50
+ * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} needsConstantProtection_50_100
+ *
  * @property {boolean} denyFamilyRomanticInterest
  * @property {"positive" | "neutral" | "negative"} startsWithStrangersAt
  * @property {"none" | "light" | "moderate" | "strong"} attractionBias
@@ -208,12 +216,56 @@ const RANGES = /** @type {const} */ ({
         ["questionable_n20_n10", -20, -10],
         ["unreliable_n10_0", -10, 0],
     ],
+    caretaker: [
+        ["neutral_0_10", 0, 10],
+        ["needsSomeProtection_10_20", 10, 20],
+        ["needsProtection_20_35", 20, 35],
+        ["needsALotOfProtection_35_50", 35, 50],
+        ["needsConstantProtection_50_100", 50, 100],
+    ],
 });
+
+const AFFECTION_WEIGHTS = {
+    "strongly no": -2,
+    no: -1,
+    maybe: 0,
+    yes: 1,
+    "strongly yes": 2,
+};
+
+const AFFECTION_REACTIONS = {
+    "strongly not": "Strongly opposed to the action",
+    not: "Not open to the action",
+    slight: "Slightly open to the action",
+    moderate: "Moderately open to the action",
+    very: "Very open to the action",
+};
+
+/**
+ * @param {FSSIntimateActionReasoning[]} responses
+ * @returns {DEOpenToSocialResponse}
+ */
+function summarizeAffection(responses) {
+    const reasons = [];
+    let score = 0;
+    for (const response of responses) {
+        score += AFFECTION_WEIGHTS[response.value];
+        if (response.reason) reasons.push(response.reason);
+    }
+
+    // A zero score with at least one response reflects tentative openness.
+    const value = score < -1.25 ? "strongly not"
+        : responses.length === 0 || score < 0 ? "not"
+        : score === 0 ? "slight"
+        : score === 1 ? "moderate"
+        : "very";
+    return { value, reason: reasons.join(", ") };
+}
 
 /**
  * @template {FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>} Options
  * @param {DEObject} DE
- * @param {Omit<DECompleteCharacterReference, "id" | "scriptGivenId" | "bonds">} character
+ * @param {Omit<DECompleteCharacterReference, "id" | "scriptGivenId" | "bondSystem">} character
  * @param {Options & FSS4DOptions<
  *     FSSOptionActionKeys<Options, "affectionResponses">,
  *     FSSOptionActionKeys<Options, "intimateAffectionResponses">,
@@ -233,6 +285,20 @@ function setup(DE, character, options) {
         return range && options[range[0]];
     }
 
+    /** @param {DEBondValue} bond */
+    function* activeDefinitions(bond) {
+        /** @type {Array<keyof typeof RANGES>} */
+        const dimensions = [
+            bond.isStranger ? "stranger" : "bond",
+            "competence", "creep", "maliciousness", "romance", "trust", "caretaker",
+        ];
+        for (const dimension of dimensions) {
+            const value = dimension === "caretaker" ? bond.caretaker ?? 0 : bond[dimension];
+            const definition = findDefinition(dimension, value);
+            if (definition) yield definition;
+        }
+    }
+
     /**
      * @param {keyof typeof RANGES} dimension
      * @param {DEStringTemplateInfoCharAndOtherWithNumericBondValue} info
@@ -240,6 +306,53 @@ function setup(DE, character, options) {
     function describeRange(dimension, info) {
         const description = findDefinition(dimension, info.value)?.description ?? "";
         return typeof description === "string" ? description : description(info);
+    }
+
+    /**
+     * @param {DECompleteCharacterReference} char
+     * @param {DECompleteCharacterReference} other
+     * @returns {FSSIntimateActionInfo}
+     */
+    function getIntimateActionInfo(char, other) {
+        const location = DE.stateFor[char.id]?.location;
+        const locationRef = location ? DE.world.locations[location] : undefined;
+        const inPrivateLocation = !!locationRef?.isPrivate;
+        const aloneTogether = !!locationRef && !!DE.stateFor[other.id] && char.id !== other.id
+            && DE.utils.characterInfo.isAloneWith(char, other);
+        const bonds = DE.bonds[char.id]?.list ?? [];
+        const bystanderGroups = new Set();
+        if (location && !inPrivateLocation) {
+            for (const [id, state] of Object.entries(DE.stateFor)) {
+                if (id === char.id || id === other.id || state.location !== location || state.deadEnded) {
+                    continue;
+                }
+                const bystanderBond = bonds.find(entry => entry.towards === id);
+                if (bystanderBond?.seesAsFamilyRelation) {
+                    bystanderGroups.add("family");
+                } else if (!bystanderBond || bystanderBond.isStranger) {
+                    bystanderGroups.add("stranger");
+                } else if (bystanderBond.bond >= char.bondSystem.bondGraduation.friend) {
+                    bystanderGroups.add("friend");
+                } else {
+                    bystanderGroups.add("other");
+                }
+            }
+        }
+
+        /** @type {FSSIntimateActionInfo} */
+        const info = {
+            char,
+            other,
+            attractionLevel: DE.utils.bonds.isAttractedToWithLevel(char, other),
+            isFamily: !!bonds.find(entry => entry.towards === other.id)?.seesAsFamilyRelation,
+            inPrivateLocationAloneTogether: inPrivateLocation && aloneTogether,
+            inPublicLocationAloneTogether: !inPrivateLocation && aloneTogether,
+            inPublicAroundFamilyOnly: bystanderGroups.size === 1 && bystanderGroups.has("family"),
+            inPublicAroundFriendsOnly: bystanderGroups.size === 1 && bystanderGroups.has("friend"),
+            inPublicAroundStrangersOnly: bystanderGroups.size === 1 && bystanderGroups.has("stranger"),
+        };
+
+        return info;
     }
 
     forcedCharacterWithBonds.bondSystem = {
@@ -278,31 +391,68 @@ function setup(DE, character, options) {
             romance: (info) => describeRange("romance", info),
             stranger: (info) => describeRange("stranger", info),
             trust: (info) => describeRange("trust", info),
+            caretaker: (info) => describeRange("caretaker", info),
         },
         acceptableBehaviours: {
             "affection": {
                 label: "Affection",
                 openTo: (bond, char, other) => {
-                    return {
-                        value: "not",
-                        reason: "",
+                    const info = getIntimateActionInfo(char, other);
+                    const responses = [];
+                    for (const definition of activeDefinitions(bond)) {
+                        const response = definition.openToAffection(info);
+                        if (response) responses.push(response);
                     }
+                    return summarizeAffection(responses);
                 },
                 proneToInitiating: {
-                    probability: (bond, char, other) => 0,
-                    actions: (bond, char, other) => [],
+                    actions: (bond, char, other) => {
+                        const info = getIntimateActionInfo(char, other);
+                        const actions = [];
+                        for (const definition of activeDefinitions(bond)) {
+                            actions.push(...(definition.proneToInitiatingAffection?.(info) ?? []));
+                        }
+                        return actions;
+                    },
                 },
-                responsesTo: (bond, char, other) => ([]),
+                responsesTo: (bond, char, other) => {
+                    const info = getIntimateActionInfo(char, other);
+                    /** @type {Map<PropertyKey, FSSIntimateActionReasoning[]>} */
+                    const responsesByAction = new Map();
+                    for (const definition of activeDefinitions(bond)) {
+                        const responses = definition.affectionResponses?.(info);
+                        if (!responses) continue;
+
+                        for (const action of Reflect.ownKeys(responses)) {
+                            const priorResponses = responsesByAction.get(action);
+                            if (priorResponses) {
+                                priorResponses.push(responses[action]);
+                            } else {
+                                responsesByAction.set(action, [responses[action]]);
+                            }
+                        }
+                    }
+
+                    return Array.from(responsesByAction, ([action, responses]) => {
+                        const { value, reason } = summarizeAffection(responses);
+                        const stance = AFFECTION_REACTIONS[value];
+                        return {
+                            action: String(action),
+                            reaction: reason ? `${stance}. ${reason}` : stance,
+                        };
+                    });
+                },
             },
         },
         firstImpressions: {
             baseline: {
                 bond: 0,
+                caretaker: 0,
                 competence: 0,
                 creep: 0,
                 maliciousness: 0,
                 romance: 0,
-                stranger: options.startsWithStrangersAt === "positive" ? 10 : options.startsWithStrangersAt === "negative" ? -10 : 0,
+                stranger: options.startsWithStrangersAt === "positive" ? 5 : options.startsWithStrangersAt === "negative" ? -5 : 0,
                 trust: 0,
                 isStranger: true,
             },
@@ -314,6 +464,7 @@ function setup(DE, character, options) {
                         const multiplier = attractionBias === "none" ? 0 : attractionBias === "light" ? 0.5 : attractionBias === "moderate" ? 1 : 2;
                         if (!attraction) return bond;
                         if (attraction === "moderate" || attraction === "slight") {
+                            bond.stranger += 2.5 * multiplier;
                             bond.trust += 5 * multiplier;
                             bond.competence += 5 * multiplier;
                             bond.romance += 2.5 * multiplier;
@@ -321,6 +472,7 @@ function setup(DE, character, options) {
                             bond.trust += 10 * multiplier;
                             bond.competence += 10 * multiplier;
                             bond.romance += 5 * multiplier;
+                            bond.stranger += 5 * multiplier;
                         }
                         return bond;
                     }
@@ -328,50 +480,11 @@ function setup(DE, character, options) {
             ],
         },
         takesNotice: (bond, char, other) => {
-            const location = DE.stateFor[char.id]?.location;
-            const locationRef = location ? DE.world.locations[location] : undefined;
-            const inPrivateLocation = !!locationRef?.isPrivate;
-            const aloneTogether = !!locationRef && !!DE.stateFor[other.id] && char.id !== other.id
-                && DE.utils.characterInfo.isAloneWith(char, other);
-            const bonds = DE.bonds[char.id]?.list ?? [];
-            const bystanderGroups = new Set();
-            if (location && !inPrivateLocation) {
-                for (const [id, state] of Object.entries(DE.stateFor)) {
-                    if (id === char.id || id === other.id || state.location !== location || state.deadEnded) {
-                        continue;
-                    }
-                    const bystanderBond = bonds.find(entry => entry.towards === id);
-                    if (bystanderBond?.seesAsFamilyRelation) {
-                        bystanderGroups.add("family");
-                    } else if (!bystanderBond || bystanderBond.isStranger) {
-                        bystanderGroups.add("stranger");
-                    } else if (bystanderBond.bond >= char.bondSystem.bondGraduation.friend) {
-                        bystanderGroups.add("friend");
-                    } else {
-                        bystanderGroups.add("other");
-                    }
-                }
+            const info = getIntimateActionInfo(char, other);
+            for (const definition of activeDefinitions(bond)) {
+                if (definition.noticesThemInACrowd?.(info)) return true;
             }
-
-            /** @type {FSSIntimateActionInfo} */
-            const info = {
-                char,
-                other,
-                attractionLevel: DE.utils.bonds.isAttractedToWithLevel(char, other),
-                isFamily: !!bonds.find(entry => entry.towards === other.id)?.seesAsFamilyRelation,
-                inPrivateLocationAloneTogether: inPrivateLocation && aloneTogether,
-                inPublicLocationAloneTogether: !inPrivateLocation && aloneTogether,
-                inPublicAroundFamilyOnly: bystanderGroups.size === 1 && bystanderGroups.has("family"),
-                inPublicAroundFriendsOnly: bystanderGroups.size === 1 && bystanderGroups.has("friend"),
-                inPublicAroundStrangersOnly: bystanderGroups.size === 1 && bystanderGroups.has("stranger"),
-            };
-
-            /** @type {Array<keyof typeof RANGES>} */
-            const dimensions = [
-                bond.isStranger ? "stranger" : "bond",
-                "competence", "creep", "maliciousness", "romance", "trust",
-            ];
-            return dimensions.some(dimension => findDefinition(dimension, bond[dimension])?.noticesThemInACrowd?.(info));
+            return false;
         },
         rewriteBond: (bond, char, other) => {
             return "";
@@ -383,7 +496,7 @@ function setup(DE, character, options) {
 
 engine.exports = {
     type: "misc",
-    description: "A complex 9 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike.",
+    description: "A complex 10 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike.",
     exposeProperties: {},
     language: "*",
 
@@ -404,6 +517,9 @@ engine.exports = {
             openToAffection: () => ({ value: affection, reason: "" }),
             openToIntimateAffection: () => ({ value: intimateAffection, reason: "" }),
             openToSex: () => ({ value: "no", reason: "" }),
+            proneToInitiatingAffection: () => [],
+            proneToInitiatingIntimateAffection: () => [],
+            proneToInitiatingSex: () => [],
             affectionResponses: () => ({}),
             intimateAffectionResponses: () => ({}),
             sexResponses: () => ({}),
@@ -474,6 +590,11 @@ engine.exports = {
             honest_20_35: definition(),
             veryHonest_35_50: definition(),
             incorruptible_50_100: definition(),
+
+            needsSomeProtection_10_20: definition(),
+            needsProtection_20_35: definition(),
+            needsALotOfProtection_35_50: definition(),
+            needsConstantProtection_50_100: definition(),
         });
     },
 
