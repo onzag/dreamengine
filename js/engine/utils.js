@@ -2161,8 +2161,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         continue;
                     }
                     if (DE.stateFor[memberId].location === char1Location) {
-                        const friendsThreshold = char1Ref.bondSystem.bondGraduation.friend;
-                        if (bondTowards.bond >= friendsThreshold) {
+                        const friendsThreshold = char1Ref.bondSystem.bondGraduation(bondTowards.bondValue);
+                        if (["friend", "goodFriend", "closeFriend", "bestFriend"].includes(friendsThreshold)) {
                             return true;
                         }
                     }
@@ -2407,17 +2407,13 @@ export const deEngineUtilsFn = (DE, engine) => ({
             /** @type {"slight" | "moderate" | "strong" | false} */
             let attractionFromBondValue = false;
 
-            const bond2Value = storedBond?.romance ?? 0;
-            if (bond2Value >= char1Ref.bondSystem.romanceGraduation.slight) {
+            const romanceBondGraduationValue = !storedBond ? "noRomanticInterest" : char1Ref.bondSystem.romanceGraduation(storedBond.bondValue);
+
+            if (romanceBondGraduationValue === "slightRomanticInterest") {
                 attractionFromBondValue = "slight";
-            }
-            if (bond2Value >= char1Ref.bondSystem.romanceGraduation.moderate) {
+            } else if (romanceBondGraduationValue === "romanticInterest") {
                 attractionFromBondValue = "moderate";
-            }
-            if (bond2Value >= char1Ref.bondSystem.romanceGraduation.strong) {
-                attractionFromBondValue = "strong";
-            }
-            if (bond2Value >= char1Ref.bondSystem.romanceGraduation.veryStrong) {
+            } else if (romanceBondGraduationValue === "strongRomanticInterest" || romanceBondGraduationValue === "deeplyInLove") {
                 attractionFromBondValue = "strong";
             }
 
@@ -2592,8 +2588,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const charRef = resolveCharacter(DE, char);
             const towardsRef = resolveCharacter(DE, towardsChar);
             if (!charRef || !towardsRef) return true;
-            const bond = DE.bonds[charRef.id].list.find(b => b.towards === towardsRef.id);
-            return !bond || bond.isStranger;
+            const bond = DE.utils.bonds.getBondTowards(charRef, towardsRef);
+            const charRefBondSystem = charRef.bondSystem;
+            const isStranger = charRefBondSystem.isStranger(bond.bondValue);
+            return isStranger;
         },
         getBondTowards(char, towardsChar) {
             const charRef = resolveCharacter(DE, char);
@@ -2605,22 +2603,14 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const defaultImpossibleBond = {
                 seesAsFamilyRelation: null,
                 believesDead: false,
-                stranger: 0,
-                bond: 0,
-                caretaker: 0,
-                trust: 0,
-                romance: 0,
-                isStranger: true,
-                competence: 0,
-                creep: 0,
                 description: "No bond system available",
                 knowsAs: [],
-                maliciousness: 0,
                 seesAsGender: null,
                 towards: towardsRef?.id || "null",
                 createdAt: DE.currentTime,
                 accumulatedShifts: [],
                 accumulatedLearnings: [],
+                bondValue: {},
             };
 
             if (!charRef || !towardsRef) return defaultImpossibleBond;
@@ -2633,8 +2623,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
 
             const bond = DE.bonds[charRef.id].list.find(b => b.towards === towardsRef.id);
+
             if (bond) {
-                bond.caretaker ??= 0;
                 return bond;
             }
 
@@ -2647,20 +2637,20 @@ export const deEngineUtilsFn = (DE, engine) => ({
             /**
              * @type {DEBond}
              */
-            return {
-                ...baseline,
-                caretaker: baseline.caretaker ?? 0,
+            const bondToReturn = {
+                bondValue: baseline,
                 believesDead: false,
                 description: "",
                 knowsAs: [],
                 towards: towardsRef.id,
-                undoableShifts: {},
                 createdAt: DE.currentTime,
                 seesAsFamilyRelation: null,
                 seesAsGender: null,
                 accumulatedShifts: [],
                 accumulatedLearnings: [],
             };
+
+            return bondToReturn;
         },
         hasBondBeenShiftedThisCycle(char1, towards) {
             const char1Ref = resolveCharacter(DE, char1);
@@ -2685,49 +2675,33 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return;
             }
 
+            const matrixKeys = Object.keys(char1Ref.bondSystem.matrix);
+            for (const key of Object.keys(deltas)) {
+                if (!matrixKeys.includes(key)) {
+                    console.warn(`Bond shift delta for ${key} is not a valid key in the bond system matrix`);
+                    delete deltas[key];
+                }
+            }
+
             let bond = DE.bonds[char1Ref.id].list.find(b => b.towards === towardsRef.id);
             if (!bond) {
                 bond = DE.utils.bonds.getBondTowards(char1Ref, towardsRef);
                 DE.bonds[char1Ref.id].list.push(bond);
             }
 
-            const previousIsStranger = bond.isStranger;
-            const willBeDeemedStranger = deltas.isStranger ?? bond.isStranger;
-            const overallShift = (deltas.bond ?? deltas.stranger ?? 0) + (deltas.trust || 0) + (deltas.stranger || 0);
-            const conditionMultiplier = (willBeDeemedStranger ? (overallShift < 0 ? char1Ref.bondSystem.strangerNegativityBias : char1Ref.bondSystem.strangerPositivityBias) :
-                (overallShift < 0 ? char1Ref.bondSystem.bondChangeNegativityBias : char1Ref.bondSystem.bondChangeFineTune));
-
             const reshiftedDeltas = {
                 ...deltas,
             }
 
             for (const key of Object.keys(reshiftedDeltas)) {
-                const actualKey = /** @type {keyof typeof reshiftedDeltas} */ (key);
-                if (actualKey === "isStranger") continue;
-
-                const delta = reshiftedDeltas[actualKey];
+                const delta = reshiftedDeltas[key];
                 if (typeof delta === "number") {
-                    reshiftedDeltas[actualKey] = delta * conditionMultiplier;
-                }
-            }
-
-            for (const key of Object.keys(reshiftedDeltas)) {
-                const actualKey = /** @type {keyof typeof reshiftedDeltas} */ (key);
-                if (actualKey === "isStranger") {
-                    console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by isStranger=${reshiftedDeltas.isStranger}`);
-                    bond.isStranger = !!reshiftedDeltas.isStranger;
-                    continue;
-                }
-
-                const delta = reshiftedDeltas[actualKey];
-                if (typeof delta === "number") {
-                    console.log(`Shifting bond from ${char1Ref.name} towards ${towardsRef.name} by ${actualKey}=${delta}`);
-                    if (actualKey === "caretaker") {
-                        const previous = bond.caretaker ?? 0;
-                        bond.caretaker = Math.min(100, Math.max(0, previous + delta));
-                        reshiftedDeltas.caretaker = bond.caretaker - previous;
-                    } else {
-                        bond[actualKey] += delta;
+                    if (char1Ref.bondSystem.matrix[key].tracks === "positive") {
+                        const multiplierToUse = delta > 0 ? char1Ref.bondSystem.positivityBiasMultiplier : char1Ref.bondSystem.negativityBiasMultiplier;
+                        reshiftedDeltas[key] = delta * multiplierToUse;
+                    } else if (char1Ref.bondSystem.matrix[key].tracks === "negative") {
+                        const multiplierToUse = delta > 0 ? char1Ref.bondSystem.negativityBiasMultiplier : char1Ref.bondSystem.positivityBiasMultiplier;
+                        reshiftedDeltas[key] = delta * multiplierToUse;
                     }
                 }
             }
@@ -2737,7 +2711,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 deltas: reshiftedDeltas,
                 reason,
                 time: { ...DE.currentTime },
-                ...(deltas.isStranger !== undefined && { previousIsStranger }),
             });
         },
         recentlyShiftedBondFor(char1, towards, reason, rangeInMinutes) {
@@ -2756,41 +2729,24 @@ export const deEngineUtilsFn = (DE, engine) => ({
             if (!bond?.accumulatedShifts?.length) return;
 
             const history = bond.accumulatedShifts;
-            const revoked = history.filter(matchesBondShift(reason, rangeInMinutes, DE.currentTime.time));
-            if (!revoked.length) return;
-            const removed = new Set(revoked);
-            const kept = history.filter(shift => !removed.has(shift));
-            for (const { deltas } of revoked) {
-                for (const key of /** @type {(keyof DEBondValue)[]} */ (Object.keys(deltas))) {
-                    if (key === "isStranger" || key === "caretaker") continue;
-                    const delta = deltas[key];
-                    if (typeof delta === "number") bond[key] -= delta;
+            const matches = matchesBondShift(reason, rangeInMinutes, DE.currentTime.time);
+            const bondValue = bond.bondValue;
+            const kept = [];
+            for (const shift of history) {
+                if (!matches(shift)) {
+                    kept.push(shift);
+                    continue;
                 }
-            }
 
-            // Removing earlier care can change how much a later shift fits within 0..100.
-            if (revoked.some(shift => shift.deltas.caretaker !== undefined)) {
-                let care = history.reduce((value, shift) => value - (shift.deltas.caretaker ?? 0), bond.caretaker ?? 0);
-                for (const { deltas } of kept) {
-                    if (deltas.caretaker === undefined) continue;
-                    const next = Math.min(100, Math.max(0, care + deltas.caretaker));
-                    deltas.caretaker = next - care;
-                    care = next;
+                for (const [key, delta] of Object.entries(shift.deltas)) {
+                    if (typeof delta === "number" && typeof bondValue[key] === "number") {
+                        bondValue[key] -= delta;
+                    }
                 }
-                bond.caretaker = care;
             }
-            if (revoked.some(shift => shift.deltas.isStranger !== undefined)) {
-                // Older histories did not record the value before the first assignment.
-                const first = history.find(shift => shift.deltas.isStranger !== undefined);
-                let stranger = first?.previousIsStranger ?? from.bondSystem.firstImpressions.baseline.isStranger;
-                for (const shift of kept) {
-                    if (shift.deltas.isStranger === undefined) continue;
-                    shift.previousIsStranger = stranger;
-                    stranger = shift.deltas.isStranger;
-                }
-                bond.isStranger = stranger;
+            if (kept.length !== history.length) {
+                bond.accumulatedShifts = kept;
             }
-            bond.accumulatedShifts = kept;
         },
         async justStartedTalkingToEachOther(char1, char2) {
             if (!char1 || !char2) return false;

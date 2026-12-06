@@ -46,13 +46,8 @@
  * @template {PropertyKey} SexKey
  * @typedef {Object} FSS4DOptions
  * 
- * @property {number} [bondChangeFineTune] Multiplier for bond changes, default 1
- * @property {number} [bondChangeNegativityBias] Multiplier for negative bond changes, default 1.5
- * @property {number} [strangerBreakawayBondWeightAbsolute] Absolute bond weight threshold for strangers to break away, default 10
- * @property {number} [strangerBreakawayTimeMinutes] Time in minutes after which a stranger can break away, default 30
- * @property {number} [strangerNegativityBias] Multiplier for bond changes with strangers when the change is negative, default 1.5
- * @property {number} [strangerPositivityBias] Multiplier for bond changes with strangers when the change is positive, default 1.0
- * @property {number} [neutralInteractionBondChange] number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there, default 0.5
+ * @property {number} [negativityBiasMultiplier] Multiplier for negative bond changes, default 1.5
+ * @property {number} [positivityBiasMultiplier] Multiplier for bond changes with strangers when the change is positive, default 1.0
  * 
  * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} foe_n100_n50
  * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} hostile_n50_n35
@@ -225,6 +220,20 @@ const RANGES = /** @type {const} */ ({
     ],
 });
 
+
+/**
+ * @typedef {Object} FSSBondValue
+ * @property {number} bond - The bond value, a number from -100 to 100, where negative values represent negative bonds and positive values represent positive bonds
+ * @property {number} caretaker - How much the character feels the other needs their care or protection, from 0 to 100.
+ * @property {number} competence - A number from -100 to 100 that represents how competent the character perceives the other character to be, higher means more competent, this is used to determine how the character perceives the other character's competence and how they react to them
+ * @property {number} creep - this replaces creepy bonds
+ * @property {number} maliciousness - How malicious they see this character to be as
+ * @property {number} romance - The romantic interest bond value, indicating how romantically interested the character is in the other character
+ * @property {number} stranger - The stranger bond value and how positively or negatively they feel about such stranger
+ * @property {number} trust - How much they are likely to trust the other character, 0 neutral, 100 high trust, -100 high distrust, this is used to determine how the character perceives the other character's trustworthiness and how they react to them
+ * @property {boolean} isStranger - Whether the other character is a stranger to the character, this is used to determine how the character perceives the other character and how they react to them
+ */
+
 const AFFECTION_WEIGHTS = {
     "strongly no": -2,
     no: -1,
@@ -329,9 +338,9 @@ function setup(DE, character, options) {
                 const bystanderBond = bonds.find(entry => entry.towards === id);
                 if (bystanderBond?.seesAsFamilyRelation) {
                     bystanderGroups.add("family");
-                } else if (!bystanderBond || bystanderBond.isStranger) {
+                } else if (!bystanderBond || bystanderBond.bondValue.isStranger) {
                     bystanderGroups.add("stranger");
-                } else if (bystanderBond.bond >= char.bondSystem.bondGraduation.friend) {
+                } else if (["friend", "bestFriend", "goodFriend", "closeFriend"].includes(char.bondSystem.bondGraduation(bystanderBond.bondValue))) {
                     bystanderGroups.add("friend");
                 } else {
                     bystanderGroups.add("other");
@@ -357,46 +366,69 @@ function setup(DE, character, options) {
 
     forcedCharacterWithBonds.bondSystem = {
         system: "STANDARD_FULL",
-        bondChangeFineTune: options.bondChangeFineTune ?? 1, // Multiplier for bond changes
-        bondChangeNegativityBias: options.bondChangeNegativityBias ?? 1.5,
-        strangerBreakawayBondWeightAbsolute: options.strangerBreakawayBondWeightAbsolute ?? 10,
-        strangerBreakawayTimeMinutes: options.strangerBreakawayTimeMinutes ?? 30,
-        strangerNegativityBias: options.strangerNegativityBias ?? 1.5,
-        strangerPositivityBias: options.strangerPositivityBias ?? 1.0,
-        descriptionGeneralInjection: null,
-        neutralInteractionBondChange: options.neutralInteractionBondChange ?? 0.5, // number to add on a bond on a neutral interaction, does not apply to anything above bond graduation of unfriendly or friend, it maxes there
-        romanceGraduation: {
-            slight: 10,
-            moderate: 20,
-            strong: 35,
-            veryStrong: 50,
+        negativityBiasMultiplier: options.negativityBiasMultiplier ?? 1, // Multiplier for bond changes
+        positivityBiasMultiplier: options.positivityBiasMultiplier ?? 1, // Multiplier for bond changes with strangers when the change is positive
+        romanceGraduation: (bond) => {
+            if (bond.romance < 10) return "noRomanticInterest";
+            if (bond.romance < 20) return "slightRomanticInterest";
+            if (bond.romance < 35) return "romanticInterest";
+            if (bond.romance < 50) return "strongRomanticInterest";
+            return "deeplyInLove";
         },
-        bondGraduation: {
-            foe: -100,
-            hostile: -50,
-            antagonistic: -35,
-            unfriendly: -20,
-            unpleasant: -10,
-            acquaintance: 0,
-            friend: 10,
-            goodFriend: 20,
-            closeFriend: 35,
-            bestFriend: 50,
+        bondGraduation: (bond) => {
+            if (bond.bond < -50) return "foe";
+            if (bond.bond < -35) return "hostile";
+            if (bond.bond < -20) return "antagonistic";
+            if (bond.bond < -10) return "unfriendly";
+            if (bond.bond < 0) return "unpleasant";
+            if (bond.bond < 10) return "acquaintance";
+            if (bond.bond < 20) return "friend";
+            if (bond.bond < 35) return "goodFriend";
+            if (bond.bond < 50) return "closeFriend";
+            return "bestFriend";
         },
-        strangerGraduation: {
-            bad: -100,
-            neutral: -5,
-            good: 5,
+        strangerGraduation: (bond) => {
+            if (bond.stranger < -5) return "strangerBad";
+            if (bond.stranger < 5) return "strangerNeutral";
+            return "strangerGood";
         },
         matrix: {
-            bond: (info) => describeRange("bond", info),
-            competence: (info) => describeRange("competence", info),
-            creep: (info) => describeRange("creep", info),
-            maliciousness: (info) => describeRange("maliciousness", info),
-            romance: (info) => describeRange("romance", info),
-            stranger: (info) => describeRange("stranger", info),
-            trust: (info) => describeRange("trust", info),
-            caretaker: (info) => describeRange("caretaker", info),
+            bond: {
+                template: (info) => describeRange("bond", info),
+                tracks: "positive",
+            },
+            competence: {
+                template: (info) => describeRange("competence", info),
+                tracks: "neutral",
+            },
+            creep: {
+                template: (info) => describeRange("creep", info),
+                tracks: "negative",
+            },
+            maliciousness: {
+                template: (info) => describeRange("maliciousness", info),
+                tracks: "neutral",
+            },
+            romance: {
+                template: (info) => describeRange("romance", info),
+                tracks: "positive",
+            },
+            stranger: {
+                template: (info) => describeRange("stranger", info),
+                tracks: "positive",
+            },
+            is_stranger: {
+                template: null,
+                tracks: "neutral",
+            },
+            trust: {
+                template: (info) => describeRange("trust", info),
+                tracks: "positive",
+            },
+            caretaker: {
+                template: (info) => describeRange("caretaker", info),
+                tracks: "neutral",
+            },
         },
         relationshipName: (bond) => {
             /**
@@ -476,7 +508,7 @@ function setup(DE, character, options) {
                 romance: 0,
                 stranger: options.startsWithStrangersAt === "positive" ? 5 : options.startsWithStrangersAt === "negative" ? -5 : 0,
                 trust: 0,
-                isStranger: true,
+                isStranger: 1,
             },
             modifiers: [
                 {

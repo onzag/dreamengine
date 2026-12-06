@@ -1115,81 +1115,13 @@ declare interface DEVoiceDescription {
     modes: DEVoiceMode[];
 }
 
-declare interface DECharacterBondGraduation {
-    foe: number;
-    hostile: number;
-    antagonistic: number;
-    unfriendly: number;
-    unpleasant: number;
-    acquaintance: number;
-    friend: number;
-    goodFriend: number;
-    closeFriend: number;
-    bestFriend: number;
-}
-
-declare interface DECharacterBondStrangerGraduation {
-    bad: number;
-    neutral: number;
-    good: number;
-}
-
-declare interface DECharacterBondRomanceGraduation {
-    slight: number;
-    moderate: number;
-    strong: number;
-    veryStrong: number;
-}
+declare type DECharacterBondGraduation = (bond: DEBondValue) => "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend";
+declare type DECharacterBondStrangerGraduation = (bond: DEBondValue) => "strangerBad" | "strangerNeutral" | "strangerGood";
+declare type DECharacterBondIsStranger = (bond: DEBondValue) => boolean;
+declare type DECharacterBondRomanceGraduation = (bond: DEBondValue) => "noRomanticInterest" | "slightRomanticInterest" | "romanticInterest" | "strongRomanticInterest" | "deeplyInLove";
 
 declare interface DEBondValue {
-    /**
-     * How malicious they see this character to be as
-     */
-    maliciousness: number;
-    /**
-     * The stranger bond value and how positively or negatively they feel about such stranger
-     * 
-     * Might be a dead value if isStranger is not true
-     */
-    stranger: number;
-    /**
-     * Whether the other character is a stranger to the character, this is used to determine how the character perceives the other character and how they react to them
-     */
-    isStranger: boolean;
-    /**
-     * The bond value, a number from -100 to 100, where negative values represent negative bonds and positive values represent positive bonds
-     */
-    bond: number;
-    /**
-     * The secondary bond, a number from 0 to 100, usually representing romance or sexual interest, where 0 means no interest and 100 means maximum interest
-     */
-    romance: number;
-    /**
-     * bond2 has now become romance and now everyone has the creepy bond instead of relying on a creepy bond system
-     * the creep is a number from 0 to 100, where 0 means no creepiness and 100 means maximum creepiness, this is used to determine how the character perceives the other character's creepiness and how they react to them
-     * this is related to romance
-     * 
-     * this replaces creepy bonds
-     */
-    creep: number;
-    /**
-     * How much the character feels the other needs their care or protection, from 0 to 100.
-     */
-    caretaker: number;
-    /**
-     * 100 high maliciousness, -100 the contrary very well intentioned, 0 neutral, this is used to determine how the character perceives the other character's intentions and how they react to them
-     */
-    maliciousness: number;
-    /**
-     * How much they are likely to trust the other character, 0 neutral, 100 high trust, -100 high distrust, this is used to determine how the character perceives the other character's trustworthiness and how they react to them
-     * This is not related to the bond value, they can be enemies and still trust, or be friends and not have high trust
-     */
-    trust: number;
-    /**
-     * A number from -100 to 100 that represents how competent the character perceives the other character to be, higher means more competent, this is used to determine how the character perceives the other character's competence and how they react to them
-     * This is not related to the bond value, they can be enemies and still perceive the other character as competent, or be friends and not perceive them as competent
-     */
-    competence: number;
+    [track: string]: number;
 };
 
 declare interface DEBondEffect {
@@ -1239,14 +1171,10 @@ declare interface DECharacterBondSystem {
      * The rest is combined
      */
     matrix: {
-        maliciousness: DEStringTemplateCharAndOtherWithNumericBondValue;
-        stranger: DEStringTemplateCharAndOtherWithNumericBondValue;
-        trust: DEStringTemplateCharAndOtherWithNumericBondValue;
-        bond: DEStringTemplateCharAndOtherWithNumericBondValue;
-        romance: DEStringTemplateCharAndOtherWithNumericBondValue;
-        competence: DEStringTemplateCharAndOtherWithNumericBondValue;
-        creep: DEStringTemplateCharAndOtherWithNumericBondValue;
-        caretaker: DEStringTemplateCharAndOtherWithNumericBondValue;
+        [track: string]: {
+            template: DEStringTemplateCharAndOtherWithNumericBondValue | null;
+            tracks: "positive" | "negative" | "neutral";
+        };
     };
 
     /**
@@ -1281,7 +1209,7 @@ declare interface DECharacterBondSystem {
      * 
      * @param bond 
      * @param char 
-     * @param other 
+     * @param other DECharacterBondGraduation
      * @returns 
      */
     relationshipName?: (bond: DEBondValue, char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<string|null>;
@@ -1340,108 +1268,26 @@ declare interface DECharacterBondSystem {
     strangerGraduation: DECharacterBondStrangerGraduation;
 
     /**
-     * When a neutral interaction happens, the bond changes by this amount (multiplied by the multipliers given and the fine tune value)
+     * Specifies whether it is a stranger bond or not according to the bond value
      */
-    neutralInteractionBondChange: number;
+    isStranger: DECharacterBondIsStranger;
 
     /**
-     * The absolute weight that a bond has before breaking away from a stranger bond to a regular bond
-     * once the character has interacted enough with a stranger and the bond weight surpasses this value
-     * the bond type changes from stranger bond to regular bond
-     * 
-     * This is an absolute value, so both positive and negative bonds can break away from stranger bonds
-     * once they surpass this weight
+     * A negativity bias to apply to interactions, a number
      */
-    strangerBreakawayBondWeightAbsolute: number;
+    negativityBiasMultiplier: number;
 
     /**
-     * The amount of time in minutes required with a stranger to break away from a stranger bond to a regular bond
-     * once the character has spent enough time with a stranger and the time spent surpasses this value
-     * the bond type changes from stranger bond to regular bond
+     * A positivity bias to apply to interactions, a number
      */
-    strangerBreakawayTimeMinutes: number;
-
-    /**
-     * Once a stranger bond is broken away from, the bond weight is multiplied by this value
-     * to determine the starting bond weight of the new regular bond
-     * 
-     * For example, if the stranger bond was -10, and the multiplier is 1.5, the new regular bond
-     * will start at -15
-     * 
-     * It is recommended to have a value higher than 1 to emulate negative bias towards strangers that had a 
-     * negative first impression
-     */
-    strangerNegativityBias: number;
-
-    /**
-     * Once a stranger bond is broken away from, the bond weight is multiplied by this value
-     * to determine the starting bond weight of the new regular bond
-     * 
-     * For example, if the stranger bond was 10, and the multiplier is 0.5, the new regular bond
-     * will start at 5
-     * 
-     * It is recommended to have a value lower than 1 to emulate the difficulty of building strong relationships
-     * from first impressions alone
-     */
-    strangerPositivityBias: number;
+    positivityBiasMultiplier: number;
 
     /**
      * A fine tune value that is multiplied to bond changes to make bonds evolve slightly faster or slower
      * for example, a value of 1.2 makes bonds evolve 20% faster, while a value of 0.8 makes bonds evolve 20% slower
      * this is useful to adjust the overall pacing of bond evolution in the story
-     * 
-     * The default value is 1.0 which means no fine tuning is applied
      */
-    bondChangeFineTune: number;
-
-    /**
-     * A fine tune value that is multiplied to negative bond changes to make negative reactions have a stronger impact
-     * on bond evolution, for example, a value of 1.5 makes negative bond changes 50% stronger, while a value of 1.0 means no change
-     * this is useful to simulate negativity bias in human relationships where negative interactions tend to have a stronger impact
-     * than positive ones.
-     * 
-     * While these should be cooked in the bond declarations via their weight, this global multiplier allows to adjust the overall negativity bias
-     * in the story without having to modify each bond declaration individually
-     * 
-     * The default value is 1.0 which means no negativity bias is applied
-     */
-    bondChangeNegativityBias: number;
-
-    /**
-     * Used for general description that affect any bond towards anyone, and they do not get specified at a
-     * per character level
-     * 
-     * For example:
-     * 
-     * "{{char}} will not allow anyone to get too close to {{format_object_pronoun char}} and keeps people at arm's length."
-     * 
-     * or
-     * 
-     * "{{char}} is very cautious and takes time to build trust with others."
-     */
-    descriptionGeneralInjection: DEStringTemplateCharOnly | null;
-
-    /**
-     * A string template that describes generally how the character feels about the surrounding strangers
-     * this is used to inject into relationships, usually the title will be something like
-     * 
-     * <character-a:Stranger> (Other Surrounding Strangers)
-     * 
-     * or
-     * 
-     * <character-a,character-b,character-c:Everyone Else> (Other Surrounding Strangers)
-     * 
-     * And your description should be like
-     * 
-     * "{{char}} feels indifferent towards the surrounding strangers."
-     * 
-     * these strangers are non-interacting, basically just part of a crowd that the character doesn't know about and has had zero
-     * relationship or contact with ever.
-     * 
-     * You can even count the strangers by using DE.utils.characterInfo.getSurroundingCharacters and check for the total stranger count,
-     * you might want to use in perspective for an accurate list of what they actually see
-     */
-    // totalStrangersBondDescription: DEStringTemplateCharAndOthers;
+    fineTune: number;
 };
 
 // confronted 
@@ -2258,7 +2104,11 @@ declare interface DEPerceivedGender {
     pronouns: "object" | "male" | "female" | "ambiguous";
 }
 
-declare interface DEBond extends DEBondValue {
+declare interface DEBond {
+    /**
+     * The bond value of the character
+     */
+    bondValue: DEBondValue;
     /**
      * The character id that this bond is towards
      */
@@ -2305,8 +2155,6 @@ declare interface DEBond extends DEBondValue {
      */
     accumulatedShifts: Array<{
         deltas: Partial<DEBondValue>;
-        /** Value before this entry assigned isStranger, when available. */
-        previousIsStranger?: boolean;
         reason: string;
         time: DETimeDescription;
     }>
