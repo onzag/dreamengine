@@ -2,7 +2,6 @@ import { findItemInPerspective, isPerspectiveMemoryRetained, findCharacterInPers
 import {
     getListOfCarriedCharactersByCharacter,
     getExternalDescriptionOfCharacter,
-    getFamilyBondRelation,
     getExternalDescriptionOfCharacterPostureOnly,
     getPerceivedGenderOfCharacterFromPerspective,
     getInternalDescriptionOfCharacter,
@@ -26,13 +25,16 @@ import { buildPerspectiveRelationship } from './perspective-relationship.js';
 function countIdentifierMentions(message, id) {
     if (!message) return 0;
     /**
-     * @param {DEConversationMessage["content"][number] | DEConversationMessageNarrationFragment | DEConversationMessageDialogueFragment} fragment
+     * @param {DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought} fragment
      * @returns {number}
      */
     function count(fragment) {
-        if (typeof fragment === "string" || fragment.type === "sound") return 0;
-        if (fragment.type === "identifier") return fragment.identifiers.includes(id) ? 1 : 0;
-        return fragment.fragments.reduce((total, child) => total + count(child), 0);
+        let count = 0;
+        for (const child of fragment.displayFragments ?? fragment.perceivedFragments ?? fragment.objectiveFragments ?? []) {
+            if (typeof child === "string") continue;
+            if (child.type === "identifier" && child.identifiers.includes(id)) count++;
+        }
+        return count;
     }
     return message.content.reduce((total, fragment) => total + count(fragment), 0);
 }
@@ -257,14 +259,11 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
         .map(character => character.characterId));
     const bonds = DE.bonds[ownId];
     for (const memory of activePerspective.rememberedCharacters) {
-        const bond = bonds?.active.find(entry => entry.towards === memory.characterId)
-            ?? bonds?.ex.find(entry => entry.towards === memory.characterId) ?? null;
+        const bond = DE.utils.bonds.getBondTowards(ownId, memory.characterId);
         memory.allNames = getPerspectiveNames(bond);
         if (memory.relationship && !previouslySeen.has(memory.characterId)) continue;
         const target = DE.characters[memory.characterId];
         if (!target) continue;
-        memory.bond = bond?.bond ?? 0;
-        memory.bond2 = bond?.bond2 ?? 0;
         memory.relationship = await buildPerspectiveRelationship(DE, ownChar, target, bond, {
             isConversing: false, isPerceivedNearby: false, isDead: false,
         });
@@ -670,9 +669,7 @@ async function buildPerspectiveCharacter(
 
     const isSelf = targetId === observerId;
 
-    const activeBond = DE.bonds[observerId]?.active.find(b => b.towards === targetId) || null;
-    const exBond = activeBond ? null : (DE.bonds[observerId]?.ex.find(b => b.towards === targetId) || null);
-    const bond = activeBond || exBond;
+    const bond = DE.utils.bonds.getBondTowards(observerId, targetId);
 
     const perception = DE.utils.characterInfo.whatCanTheyMakeOfAnotherCharacter(targetId, observerId);
     const genderStuffs = getPerceivedGenderOfCharacterFromPerspective(DE, target, observer);
@@ -684,7 +681,7 @@ async function buildPerspectiveCharacter(
 
     const characterAllNames = isSelf ? [{ name: target.name, isNickname: false }] : getPerspectiveNames(bond);
 
-    const familyRelation = isSelf ? null : getFamilyBondRelation(observer, target);
+    const familyRelation = isSelf ? null : bond.seesAsFamilyRelation;
 
     const characterExternalDescription = await getExternalDescriptionOfCharacter(DE, targetId, observerId, false, false);
     const characterPlaceAndPostureDescription = getExternalDescriptionOfCharacterPostureOnly(DE, targetId, observerId);
@@ -952,29 +949,12 @@ async function buildPerspectiveCharacter(
         }
     }
 
-    // factors that affect memory scoring
-
-    // conversation gives 2 point
-    let max = 0;
-    const isCharacterInConversationWithObserver = (targetState.conversationId && observerState.conversationId && targetState.conversationId === observerState.conversationId) ? 2 : 0;
-    max += 2;
-    // bond level (positive or negative) gives 1 point depending on how powerful it is
-    const bondLevelAbsolute = (Math.abs(bond ? bond.bond : 0) / 100) * 2;
-    max += 2;
-    // non stranger factor adds another point
-    const strangerFactor = bond ? (bond.stranger ? 0 : 1) : 0;
-    max += 1;
-    // being in the same exact slot gives a point too
-    const sameSlot = (targetState.location === observerState.location && targetState.locationSlot === observerState.locationSlot) ? 1 : 0;
-    max += 1;
-    // them being attractive gives a point
-    const isAttractive = (DE.utils.bonds.isAttractedToWithLevelAsNumber(observer, target) / 3);
-    max += 1;
-
-    // memorability score from 0 to 2, the range allows itself to be exceeded by double the max
-    // these half points added by the message count do not count towards the max, they are just a bonus for being mentioned in the conversation
-    const memorability = (isCharacterInConversationWithObserver + bondLevelAbsolute + strangerFactor +
-        sameSlot + isAttractive + (countIdentifierMentions(relatedConversationMessage, targetId) * 0.5)) / max;
+    const memorability = observer.bondSystem.establishMemorability(bond, {
+        char: observer,
+        mentionedNTimesInLastMessage: countIdentifierMentions(relatedConversationMessage, targetId),
+        other: target,
+        partOfTheSameConversation: (targetState.conversationId && observerState.conversationId && targetState.conversationId === observerState.conversationId),
+    });
 
     const lastPerspectiveOfObserver = previousPerspective === undefined
         ? await DE.database.getLastPerspectiveOfCharacter(observerId)
@@ -984,12 +964,13 @@ async function buildPerspectiveCharacter(
 
     // they are being mentioned or part of the same conversation
     const isActivelyObserved = relatedConversationMessage?.content.some((c) => {
-        return c.fragments.some((f) => {
+        const fragments = c.displayFragments || c.perceivedFragments || c.objectiveFragments || [];
+        return fragments.some((f) => {
             return typeof f !== "string" && f.type === "identifier" && f.identifiers.some((id) => id === targetId);
         });
     }) || (targetState.conversationId === observerState.conversationId && targetState.conversationId !== null);
 
-    const memory = calculatePerspectiveMemory(memorability, observer.attention ?? 0, previousPerspective,
+    const memory = calculatePerspectiveMemory(memorability[0] + memorability[1], observer.attention ?? 0, previousPerspective,
         previousCharacter?.memory ?? null, elapsed, DE.currentTime.time, !isActivelyObserved);
     const sightingHistory = calculateCharacterSightingHistory(lastPerspectiveOfObserver, targetId, DE.currentTime);
 
@@ -1008,10 +989,6 @@ async function buildPerspectiveCharacter(
         nameDefinite: characterNameDefinite,
         nameIndefinite: characterNameIndefinite,
         allNames: characterAllNames,
-        bond: isSelf ? 0 : (bond ? bond.bond : 0),
-        caretaker: isSelf ? 0 : (bond?.caretaker ?? 0),
-        bond2: isSelf ? 0 : (bond ? bond.bond2 : 0),
-        stranger: isSelf ? false : (bond ? bond.stranger : true),
         perceivedGender: perception.canTellGender ? (genderStuffs?.genderAppearance || "unknown") : 'unknown',
         perceivedSex: perception.canTellGender ? (genderStuffs?.sex || "unknown") : 'unknown',
         pronouns: perception.canTellGender ? (genderStuffs?.pronouns || "unknown") : 'unknown',
@@ -1238,7 +1215,8 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
         // Only time since a direct observation counts as continued exposure.
         const elapsed = lastPerspectiveOfObserver ? DE.currentTime.time - lastPerspectiveOfObserver.timeOfPerspective.time : 10 * 60 * 1000; // default to 10 minutes if no previous perspective
         const isActivelyObserved = relatedConversationMessage?.content.some((c) => {
-            return c.fragments.some((f) => {
+            const fragments = c.displayFragments || c.perceivedFragments || c.objectiveFragments || [];
+            return fragments.some((f) => {
                 return typeof f !== "string" && f.type === "identifier" && f.identifiers.some((id) => id === item.id);
             });
         }) || false;

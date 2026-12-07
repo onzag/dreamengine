@@ -70,6 +70,14 @@ function matchesBondShift(reason, rangeInMinutes, now) {
 }
 
 /**
+ * @param {number} value
+ * @param {DECharacterBondSystem["matrix"][string] | undefined} track
+ */
+function clampBondValue(value, track) {
+    return Math.min(track?.max ?? Infinity, Math.max(track?.min ?? -Infinity, value));
+}
+
+/**
  * @param {DEObject} DE
  * @param {string} characterId
  * @param {DEConversation} conversation
@@ -265,13 +273,35 @@ function formatPlaceName(entity, options) {
 /**
  * @param {DEObject} DE
  * @param {Array<DECompleteCharacterReference | string>} charsOrig  character id strings or references
+ * @param {boolean} plain
+ * @param {boolean} capitalize
  * @param {string} they
  * @param {string} he
  * @param {string} she
  * @param {string} theySingular
  * @returns {string}
  */
-function getPronounHelperLocal(DE, charsOrig, they, he, she, theySingular) {
+function getPronounHelperLocal(DE, charsOrig, plain, capitalize, they, he, she, theySingular) {
+    // strings are character ids
+    const chars = charsOrig.map(c => resolveCharacter(DE, c));
+
+    const value = getPronounHelperLocalSimple(DE, charsOrig, they, he, she, theySingular);
+    const formattedValue = capitalize ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+    if (plain) return formattedValue;
+
+    return "<" + chars.map(c => c ? c.id : "unknown").join(",") + ":" + formattedValue + ">";
+}
+
+/**
+ * @param {DEObject} DE
+ * @param {Array<DECompleteCharacterReference | string>} charsOrig  character id strings or references
+ * @param {string} they
+ * @param {string} he
+ * @param {string} she
+ * @param {string} theySingular
+ * @returns {string}
+ */
+function getPronounHelperLocalSimple(DE, charsOrig, they, he, she, theySingular) {
     // strings are character ids
     const chars = charsOrig.map(c => resolveCharacter(DE, c));
 
@@ -2383,7 +2413,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const char1Ref = resolveCharacter(DE, char1);
             const char2Ref = resolveCharacter(DE, potentialAttractiveChar2);
             if (!char1Ref || !char2Ref) {
-                return { level: false, attracted: false, reasoning: `Cannot check attraction from ${char1} towards ${potentialAttractiveChar2} because one of the characters was not found` };
+                return { level: "none", attracted: false, reasoning: `Cannot check attraction from ${char1} towards ${potentialAttractiveChar2} because one of the characters was not found` };
             }
 
             const char1Name = DE.utils.templates.formatCharacterName(char1Ref, char1Ref);
@@ -2392,20 +2422,20 @@ export const deEngineUtilsFn = (DE, engine) => ({
             });
 
             if (char1Ref.attractions.length === 0) {
-                return { level: false, attracted: false, reasoning: `Character ${char1Name} is asexual and therefore not attracted to ${char2Name}` };
+                return { level: "none", attracted: false, reasoning: `Character ${char1Name} is asexual and therefore not attracted to ${char2Name}` };
             }
 
             if (!char1Ref.bondSystem) {
                 console.warn(`Character ${char1Name} does not have bondSystem property, cannot check attraction towards ${char2Name}`);
-                return { level: false, attracted: false, reasoning: `Character ${char1Name} has no bondSystem and therefore cannot feel attraction towards ${char2Name}` };
+                return { level: "none", attracted: false, reasoning: `Character ${char1Name} has no bondSystem and therefore cannot feel attraction towards ${char2Name}` };
             }
 
             // First impressions can call attraction checks before a bond has been stored.
             const storedBond = DE.bonds[char1Ref.id]?.list.find(b => b.towards === char2Ref.id);
             const theyAreFamily = storedBond?.seesAsFamilyRelation;
 
-            /** @type {"slight" | "moderate" | "strong" | false} */
-            let attractionFromBondValue = false;
+            /** @type {"slight" | "moderate" | "strong" | "none"} */
+            let attractionFromBondValue = "none";
 
             const romanceBondGraduationValue = !storedBond ? "noRomanticInterest" : char1Ref.bondSystem.romanceGraduation(storedBond.bondValue);
 
@@ -2426,7 +2456,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     if (attractionFromBondValue) {
                         return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to their own ${theyAreFamily}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                     }
-                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to their own ${theyAreFamily}` };
+                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to their own ${theyAreFamily}` };
                 }
             }
 
@@ -2441,7 +2471,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}` };
+                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}` };
             }
 
             char1Attractions = char1Attractions.filter(a => !a.species || a.species.includes(char2Ref.species));
@@ -2450,7 +2480,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Ref.species} species, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Ref.species} species` };
+                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Ref.species} species` };
             }
 
             const oldChar1AttractionsBeforeAgeCheck = char1Attractions;
@@ -2463,9 +2493,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${ageReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (isTooOld) {
-                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too old for them` };
+                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too old for them` };
                 } else {
-                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too young for them` };
+                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too young for them` };
                 }
             }
 
@@ -2489,7 +2519,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Name}'s gender appearing to be ${char2Gender}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} gender being ${char2Gender}` };
+                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} gender being ${char2Gender}` };
             }
 
             char1Attractions = char1Attractions.filter(a => !a.sex || a.sex.includes(char2Ref.sex));
@@ -2498,7 +2528,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Name}'s biological sex being ${char2Ref.sex}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} biological sex being ${char2Ref.sex}` };
+                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} biological sex being ${char2Ref.sex}` };
             }
 
             char1Attractions = char1Attractions.filter(a => !a.race || a.race === char2Ref.race);
@@ -2509,9 +2539,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${raceReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (char1Ref.race) {
-                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} race being ${char2Ref.race}` };
+                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} race being ${char2Ref.race}` };
                 } else {
-                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} has no racial identity` };
+                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} has no racial identity` };
                 }
             }
 
@@ -2526,10 +2556,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${groupReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (groupsThatMatter.length === 1) {
-                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to the group of ${groupsThatMatter[0]}` };
+                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to the group of ${groupsThatMatter[0]}` };
                 }
                 // @ts-ignore
-                return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to any of the following required groups: ${formatOrHelper(groupsThatMatter)}` };
+                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to any of the following required groups: ${formatOrHelper(groupsThatMatter)}` };
             }
 
             const minPickiness = Math.min(...char1Attractions.map(a => a.pickiness || 0));
@@ -2539,7 +2569,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char2Name} not being attractive enough, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because they are not attractive enough for them` };
+                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because they are not attractive enough for them` };
             }
 
             if (minPickiness > 0.65) {
@@ -2548,7 +2578,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     if (attractionFromBondValue) {
                         return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char2Name} lacking charisma, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                     }
-                    return { level: false, attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} lacks charisma` };
+                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} lacks charisma` };
                 }
             }
 
@@ -2573,6 +2603,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 "slight": "slightly",
                 "moderate": "moderately",
                 "strong": "strongly",
+                "none": "not at all",
             }
 
             return { level, attracted: true, reasoning: `${char1Name} is ${levelWithLy[level]} romantically/sexually attracted to ${char2Name}` };
@@ -2603,7 +2634,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const defaultImpossibleBond = {
                 seesAsFamilyRelation: null,
                 believesDead: false,
-                description: "No bond system available",
                 knowsAs: [],
                 seesAsGender: null,
                 towards: towardsRef?.id || "null",
@@ -2640,7 +2670,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const bondToReturn = {
                 bondValue: baseline,
                 believesDead: false,
-                description: "",
                 knowsAs: [],
                 towards: towardsRef.id,
                 createdAt: DE.currentTime,
@@ -2663,7 +2692,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const alreadyShiftedSecondary = char1Ref.temp["alreadyShiftedBondSecondary_" + towardsRef.id] || 0;
             return alreadyShiftedPrimary !== 0 || alreadyShiftedSecondary !== 0;
         },
-        shiftBond(char1, towards, deltas, reason) {
+        shiftBond(char1, towards, deltas, reason, skipReshift = false) {
             const char1Ref = resolveCharacter(DE, char1);
             const towardsRef = resolveCharacter(DE, towards);
             if (!char1Ref || !towardsRef) {
@@ -2675,7 +2704,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return;
             }
 
-            const matrixKeys = Object.keys(char1Ref.bondSystem.matrix);
+            const matrix = char1Ref.bondSystem.matrix;
+            const matrixKeys = Object.keys(matrix);
             for (const key of Object.keys(deltas)) {
                 if (!matrixKeys.includes(key)) {
                     console.warn(`Bond shift delta for ${key} is not a valid key in the bond system matrix`);
@@ -2689,24 +2719,37 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 DE.bonds[char1Ref.id].list.push(bond);
             }
 
+            /**
+             * @type {typeof deltas}
+             */
             const reshiftedDeltas = {
                 ...deltas,
-            }
+            };
 
-            for (const key of Object.keys(reshiftedDeltas)) {
-                const delta = reshiftedDeltas[key];
-                if (typeof delta === "number") {
-                    if (char1Ref.bondSystem.matrix[key].tracks === "positive") {
-                        const multiplierToUse = delta > 0 ? char1Ref.bondSystem.positivityBiasMultiplier : char1Ref.bondSystem.negativityBiasMultiplier;
-                        reshiftedDeltas[key] = delta * multiplierToUse;
-                    } else if (char1Ref.bondSystem.matrix[key].tracks === "negative") {
-                        const multiplierToUse = delta > 0 ? char1Ref.bondSystem.negativityBiasMultiplier : char1Ref.bondSystem.positivityBiasMultiplier;
-                        reshiftedDeltas[key] = delta * multiplierToUse;
+            if (!skipReshift) {
+                for (const key of Object.keys(reshiftedDeltas)) {
+                    const track = matrix[key];
+                    if (typeof reshiftedDeltas[key] === "number") {
+                        if (track.tracks === "positive") {
+                            const multiplierToUse = reshiftedDeltas[key] > 0 ? char1Ref.bondSystem.positivityBiasMultiplier : char1Ref.bondSystem.negativityBiasMultiplier;
+                            reshiftedDeltas[key] = reshiftedDeltas[key] * multiplierToUse;
+                        } else if (track.tracks === "negative") {
+                            const multiplierToUse = reshiftedDeltas[key] > 0 ? char1Ref.bondSystem.negativityBiasMultiplier : char1Ref.bondSystem.positivityBiasMultiplier;
+                            reshiftedDeltas[key] = reshiftedDeltas[key] * multiplierToUse;
+                        }
+
+                        if (track.tunable) {
+                            reshiftedDeltas[key] *= char1Ref.bondSystem.fineTune;
+                        }
                     }
                 }
             }
-
-            bond.accumulatedShifts ??= [];
+            
+            for (const key of Object.keys(reshiftedDeltas)) {
+                if (typeof reshiftedDeltas[key] === "number") {
+                    bond.bondValue[key] = clampBondValue((bond.bondValue?.[key] ?? 0) + reshiftedDeltas[key], matrix?.[key]);
+                }
+            }
             bond.accumulatedShifts.push({
                 deltas: reshiftedDeltas,
                 reason,
@@ -2730,8 +2773,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             const history = bond.accumulatedShifts;
             const matches = matchesBondShift(reason, rangeInMinutes, DE.currentTime.time);
-            const bondValue = bond.bondValue;
+            const bondValue = { ...bond.bondValue };
+            const matrix = from.bondSystem?.matrix;
             const kept = [];
+            const revokedDeltas = new Map();
             for (const shift of history) {
                 if (!matches(shift)) {
                     kept.push(shift);
@@ -2740,11 +2785,15 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
                 for (const [key, delta] of Object.entries(shift.deltas)) {
                     if (typeof delta === "number" && typeof bondValue[key] === "number") {
-                        bondValue[key] -= delta;
+                        revokedDeltas.set(key, (revokedDeltas.get(key) ?? 0) + delta);
                     }
                 }
             }
             if (kept.length !== history.length) {
+                for (const [key, delta] of revokedDeltas) {
+                    bondValue[key] = clampBondValue(bondValue[key] - delta, matrix?.[key]);
+                }
+                bond.bondValue = bondValue;
                 bond.accumulatedShifts = kept;
             }
         },
@@ -3166,26 +3215,26 @@ export const deEngineUtilsFn = (DE, engine) => ({
             return formatOrHelper(list);
         },
         formatVerbToBe(chars) {
-            return getPronounHelperLocal(DE, chars, "are", "is", "is", "is");
+            return getPronounHelperLocal(DE, chars, true, false, "are", "is", "is", "is");
         },
         formatPluralOrSingular(chars, plural, singular) {
             if (chars.length === 1) return singular;
             return plural;
         },
-        formatObjectPronoun(chars) {
-            return getPronounHelperLocal(DE, chars, "them", "him", "her", "them");
+        formatObjectPronoun(chars, options) {
+            return getPronounHelperLocal(DE, chars, !!options?.justObjectPronoun, !!options?.capitalize, "them", "him", "her", "them");
         },
-        formatPossessive(chars) {
-            return getPronounHelperLocal(DE, chars, "their", "his", "her", "their");
+        formatPossessive(chars, options) {
+            return getPronounHelperLocal(DE, chars, !!options?.justPossessive, !!options?.capitalize, "their", "his", "her", "their");
         },
-        formatReflexive(chars) {
-            return getPronounHelperLocal(DE, chars, "themselves", "himself", "herself", "themself");
+        formatReflexive(chars, options) {
+            return getPronounHelperLocal(DE, chars, !!options?.justReflexive, !!options?.capitalize, "themselves", "himself", "herself", "themself");
         },
-        formatPronoun(chars) {
-            return getPronounHelperLocal(DE, chars, "they", "he", "she", "they");
+        formatPronoun(chars, options) {
+            return getPronounHelperLocal(DE, chars, !!options?.justPronoun, !!options?.capitalize, "they", "he", "she", "they");
         },
-        formatOwnershipPronoun(chars) {
-            return getPronounHelperLocal(DE, chars, "theirs", "his", "hers", "theirs");
+        formatOwnershipPronoun(chars, options) {
+            return getPronounHelperLocal(DE, chars, !!options?.justPronoun, !!options?.capitalize, "theirs", "his", "hers", "theirs");
         },
         formatCharacterName(char, inPerspectiveOf, options) {
             const ourChar = resolveCharacter(DE, char);

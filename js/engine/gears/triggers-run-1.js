@@ -6,7 +6,7 @@
  * @typedef {DEChainedQuestion<Extract<Question, TContext extends undefined ? {askPer?: undefined} : {askPer: TContext}>>} ContextQuestion
  */
 /** @typedef {{type: "character", id: string, name: string} | DEStateCauseCausantObject | null} QuestionTarget */
-import { getFamilyBondRelation, getRelationship } from "../util/character-info.js";
+import { getRelationship } from "../util/character-info.js";
 import { isYes, numberGrammar, yesNoGrammar } from "../util/grammar.js";
 import { getStoryFragment } from "../util/messages.js";
 
@@ -100,7 +100,8 @@ export async function runQuestion(engine, character, question, options) {
             const familyMembers = conversingCharactersRelevant.filter(c => {
                 const otherCharacter = deObject.characters[c];
                 if (!otherCharacter) return false;
-                const relation = getFamilyBondRelation(character, otherCharacter);
+                const bondWithOther = deObject.utils.bonds.getBondTowards(character, otherCharacter);
+                const relation = bondWithOther.seesAsFamilyRelation;
                 return relation !== null;
             });
             if (familyMembers.length === 0) {
@@ -184,7 +185,9 @@ export async function runQuestion(engine, character, question, options) {
             console.warn(`Question target character ${other.id} not found in DE object, skipping`);
             continue;
         }
-        const otherFamilyRelationship = otherCharacter ? getFamilyBondRelation(character, otherCharacter) : null;
+
+        const bondWithOther = otherCharacter ? deObject.utils.bonds.getBondTowards(character, otherCharacter) : null;
+        const otherFamilyRelationship = bondWithOther ? bondWithOther.seesAsFamilyRelation : null;
 
         /** @param {DEChainedQuestion<DECharacterYesNoQuestion | DECharacterTextQuestion | DECharacterNumericQuestion>} trigger */
         const chain = (trigger) => runQuestion(engine, character, trigger, {

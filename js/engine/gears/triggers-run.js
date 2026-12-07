@@ -3,7 +3,6 @@ import { debug } from '../debug.js';
 import { convertMessagesToSimpleList, getStoryFragment } from '../util/messages.js';
 import { runQuestion } from './triggers-run-1.js';
 import { runStateTriggers } from './triggers-run-2.js';
-import { runBondTriggers } from './triggers-run-3.js';
 
 export { runQuestion };
 
@@ -115,8 +114,7 @@ export default async function runAllTriggersFor(engine, character) {
     };
 
     await runStateTriggers(context);
-    await runBondTriggers(context);
-
+    
     if (initializedPerception) {
         await perceptionQuestioningAgent.next(null);
         await perceptionQuestioningAgent.return();

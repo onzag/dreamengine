@@ -355,8 +355,6 @@ export function convertCharacterToMemory(character, perspective) {
         ...characterLifetimeHistory(character, perspective.timeOfPerspective),
         memory: character.memory,
         characterId: character.characterId,
-        bond: character.bond,
-        bond2: character.bond2,
         relationship: character.relationship,
         allNames: character.allNames,
         characterNameComplex: character.nameComplex,

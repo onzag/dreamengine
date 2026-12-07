@@ -1,4 +1,4 @@
-import { getBondDeclarationFromBondDescription, getObjectiveFamilyBondRelation } from './character-info.js';
+import { getObjectiveFamilyBondRelation } from './character-info.js';
 import { getPowerLevelFromCharacter, getWhatCanSolo, powerTiers } from './character-info.js';
 
 const bandLimits = [10, 20, 50, 70, 90, Infinity];
@@ -72,11 +72,11 @@ function combatAssessment(observer, opponent, self, other) {
 export async function buildPerspectiveRelationship(DE, observer, target, bond, { isConversing, isPerceivedNearby, isDead }) {
     /** @type {DEPerspectiveCharacter['relationship']} */
     const result = {
-        bond: 'acquaintance',
-        romance: 'none',
-        stranger: observer.id !== target.id && bond.isStranger,
+        bond: "strangerNeutral",
+        romance: "noRomanticInterest",
+        stranger: true,
         title: DE.utils.templates.formatCharacterName(target, observer, { type: 'definite' }),
-        basic: '',
+        overview: '',
         all: '',
         combatDynamics: '',
     };
@@ -95,49 +95,10 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
     result.combatDynamics += `\n\nIn ${selfName}'s assessment, ${apparentCombat}`;
     result.combatDynamics += apparentCombat === actualCombat ? ' This is accurate.' : `\n\nIn reality, ${actualCombat}`;
 
-    const bondLevel = bond.bond;
-    const strangerBondLevel = bond.stranger;
-    const romanceBondLevel = bond.romance;
-    if (observer.bondSystem) {
-        const graduation = observer.bondSystem.bondGraduation;
-        const romanceGraduation = observer.bondSystem.romanceGraduation;
-        const strangerGraduation = observer.bondSystem.strangerGraduation;
-        const firstLevels = /** @type {Array<keyof DECharacterBondGraduation>} */ ([
-            'bestFriend', 'closeFriend', 'goodFriend', 'friend', 'acquaintance',
-            'unpleasant', 'unfriendly', 'antagonistic', 'hostile', 'foe',
-        ]);
-        const secondLevels = /** @type {Array<keyof DECharacterBondRomanceGraduation>} */ ([
-            'veryStrong', 'strong', 'moderate', 'slight',
-        ]);
-        const thirdLevels = /** @type {Array<keyof DECharacterBondStrangerGraduation>} */ ([
-            'bad', 'neutral', 'good'
-        ]);
-        
-        const strangerType = thirdLevels.find(level => strangerBondLevel >= strangerGraduation[level]) || "neutral";
-        /**
-         * @type {"strangerBad" | "strangerNeutral" | "strangerGood"}
-         */
-        // @ts-ignore
-        const strangerWholeType = "stranger" + strangerType.charAt(0).toUpperCase() + strangerType.slice(1);
-        const friendType = firstLevels.find(level => bondLevel >= graduation[level]) ?? 'foe';
-        result.bond = bond.isStranger ? strangerWholeType : friendType;
-        result.romance = secondLevels.find(level => romanceBondLevel >= romanceGraduation[level]) ?? 'none';
-    }
-
-    const effectiveBond = bond ?? {
-        towards: target.id,
-        bond: 0,
-        bond2: 0,
-        stranger: true,
-        knowsAs: [],
-        believesDead: false,
-        seesAs: null,
-        createdAt: DE.currentTime,
-        undoableShifts: {},
-    };
-    const declaration = getBondDeclarationFromBondDescription(DE, observer, effectiveBond);
-    if (effectiveBond.believesDead) result.title += ' (Believes Dead)';
-    if (!declaration) return result;
+    const bondSystem = observer.bondSystem;
+    result.stranger = bondSystem.isStranger(bond.bondValue);
+    result.bond = bondSystem.bondGraduation(bond.bondValue);
+    result.romance = bondSystem.romanceGraduation(bond.bondValue);
 
     const familyRelation = getObjectiveFamilyBondRelation(observer, target);
     const templateInfo = {
@@ -146,81 +107,15 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
         otherFamilyRelation: familyRelation,
         otherRelationship: /** @type {string | null} */ (null),
     };
-    const relationshipName = effectiveBond.relationshipNameOverride || declaration.relationshipName;
-    let relationship = typeof relationshipName === 'function' ? await relationshipName(templateInfo) : relationshipName;
-    if (!relationship && effectiveBond.relationshipNameOverride && declaration.relationshipName) {
-        relationship = typeof declaration.relationshipName === 'function'
-            ? await declaration.relationshipName(templateInfo) : declaration.relationshipName;
-    }
-    templateInfo.otherRelationship = relationship || null;
+    const relationshipName = bond.relationshipNameOverride || (bondSystem.relationshipName ? await bondSystem.relationshipName(bond.bondValue, observer, target) : null);
+    templateInfo.otherRelationship = relationshipName || null;
     result.title = DE.utils.templates.formatCharacterName(target, observer, { type: 'definite' })
-        + (relationship ? ` (${relationship})` : '')
-        + (effectiveBond.believesDead ? ' (Believes Dead)' : '');
+        + (relationshipName ? ` (${relationshipName})` : '')
+        + (bond.believesDead ? ' (Believes Dead)' : '');
 
-    let template = isConversing ? declaration.description : null;
-    const isSurroundingAndDead = isPerceivedNearby && isDead;
-    const isAround = isPerceivedNearby && !isDead;
-    const believesDead = (effectiveBond.believesDead || isSurroundingAndDead) && !isAround;
-    if (!isConversing) {
-        if (believesDead) {
-            template = (isSurroundingAndDead
-                ? declaration.descriptionSurroundingDead || declaration.descriptionNonSurroundingDead
-                : declaration.descriptionNonSurroundingDead) || null;
-        } else {
-            template = (isAround ? declaration.descriptionSurroundingNonConversing : declaration.descriptionNotSurrounding) || null;
-        }
-    }
-    const base = (typeof template === 'function' ? await template(templateInfo) : template || '').trim();
-    const basic = [base];
+    const bondTexts = await bondSystem.writeBond(bond, observer, target);
 
-    const otherRefCapitalized = DE.utils.templates.formatCharacterName(target, observer, { type: 'definite', capitalize: true });
-    /**
-     * @type {Array<string>}
-     */
-    const extra = [];
-    if (effectiveBond.knowsAs.length === 0) {
-        extra.push(effectiveBond.stranger
-            ? `${otherRefCapitalized} is a stranger to ${selfName}, ${selfName} does not know their name.`
-            : `${otherRefCapitalized} is an acquaintance to ${selfName}, but ${selfName} does not know their name!`);
-    } else if (effectiveBond.stranger) {
-        extra.push(`${otherRefCapitalized} is a stranger to ${selfName}, but ${selfName} knows their name and some details about them.`);
-    } else {
-        extra.push(`${otherRefCapitalized} is known to ${selfName}, ${selfName} knows their name and many details about them.`);
-    }
-    if (effectiveBond.believesDead) extra.push(`${selfName} believes ${otherRef} to be dead.`);
-    if (effectiveBond.knowsAs.length >= 2) {
-        const primaryName = effectiveBond.knowsAs.find(name => name.primary) || effectiveBond.knowsAs[0];
-        const otherNames = effectiveBond.knowsAs.filter(name => name !== primaryName);
-        extra.push(`${selfName} primarily refers to ${otherRef} as ${primaryName.name}${primaryName.nickname ? ' (nickname)' : ''}, but also as: `
-            + otherNames.map(name => `${name.name}${name.nickname ? ' (nickname)' : ''}`).join(', '));
-    }
-    if (familyRelation) extra.push(`${otherRefCapitalized} is ${selfName}'s ${familyRelation}.`);
-    
-    if (!believesDead) {
-        const attraction = DE.utils.bonds.isAttractedToWithReasoning(observer, target.id);
-        if (attraction.reasoning) {
-            extra.push(`${attraction.reasoning}.`);
-        }
-
-        const affection = await declaration.intimacy.openToAffection(observer, target);
-        const sex = await declaration.intimacy.openToSex(observer, target);
-        const intimateAffection = await declaration.intimacy.openToIntimateAffection(observer, target);
-        const valueToWord = { not: 'not', slight: 'slightly', moderate: 'moderately', very: 'very' };
-        extra.push((affection.value !== 'not'
-            ? `${selfName} is ${valueToWord[affection.value]} receptive to affection from ${otherRef}`
-            : `${selfName} is not open to receiving affection from ${otherRef}`)
-            + (affection.reason ? `, reason: ${affection.reason}` : ''));
-        extra.push((intimateAffection.value !== 'not'
-            ? `${selfName} is ${valueToWord[intimateAffection.value]} receptive to intimate romantic affection (${sex.value !== 'not' ? `including sexual acts (${valueToWord[sex.value]})` : 'excluding sexual acts'}) from ${otherRef}`
-            : `${selfName} is not receptive to intimate romantic affection from ${otherRef}`)
-            + (intimateAffection.reason ? `, reason: ${intimateAffection.reason}` : ''));
-        extra.push((sex.value !== 'not'
-            ? `${selfName} is ${valueToWord[sex.value]} receptive to sexual acts from ${otherRef}`
-            : `${selfName} is not receptive to sexual acts from ${otherRef}`)
-            + (sex.reason ? `, reason: ${sex.reason}` : ''));
-    }
-
-    result.all = extra.join('\n\n');
-    result.basic = basic.join('\n\n');
+    result.all = bondTexts.all;
+    result.overview =  bondTexts.overview;
     return result;
 }

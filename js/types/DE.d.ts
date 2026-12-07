@@ -816,16 +816,24 @@ declare interface DEOpenToSocialResponse {
      */
     value: "strongly not" | "not" | "slight" | "moderate" | "very";
     /**
-     * Reason why they are open or not
+     * Reason why they are open or not to the response, this is used to determine how the character will react to the action and how they will respond to it
      */
     reason: string;
+    /**
+     * Elaborate on this
+     */
+    elaborate: string;
 }
 
 declare type DEBondAcceptableBehaviours = Record<string, DEBondAcceptableBehavioursDeclaration>;
 
 declare interface DEBondAcceptableBehavioursDeclaration {
     /**
-     * The recommended 3 types for the 3 are
+     * The label for the group of acceptable/unacceptable behaviours, for example "affection", "intimate affection", "sex"
+     * a label might not be given to make it a general series of behaviours, but it is recommended to give a label to make it easier to understand and to make it easier to use in the character's reasoning
+     * 
+     * The recommended 4 types for the 4 are
+     * "social interactions", open to social interactions, reponses to social interactions, and prone to initiating social interactions
      * "affection", open to affection, reponses to affection, and prone to initiating affection
      * "intimate affection", open to intimate affection, reponses to intimate affection, and prone to initiating intimate affection
      * "sex", open to sex, reponses to sex, and prone to initiating sex
@@ -844,15 +852,6 @@ declare interface DEBondAcceptableBehavioursDeclaration {
         char: DECompleteCharacterReference,
         other: DECompleteCharacterReference,
     ) => PromiseOrNot<DEOpenToSocialResponse>;
-
-    /**
-     * Responses to specific affective actions when performed (by the other character)
-     */
-    responsesTo: (
-        bond: DEBond,
-        char: DECompleteCharacterReference,
-        other: DECompleteCharacterReference,
-    ) => Array<DESocialResponseActivity>;
 
     /**
      * The likelihood of the character to initiate an affectionate action with the other, and the actions they may perform
@@ -1115,10 +1114,15 @@ declare interface DEVoiceDescription {
     modes: DEVoiceMode[];
 }
 
-declare type DECharacterBondGraduation = (bond: DEBondValue) => "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend";
-declare type DECharacterBondStrangerGraduation = (bond: DEBondValue) => "strangerBad" | "strangerNeutral" | "strangerGood";
+declare type DECharacterBondGraduation = (bond: DEBondValue) => "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend" | "strangerBad" | "strangerNeutral" | "strangerGood";
 declare type DECharacterBondIsStranger = (bond: DEBondValue) => boolean;
 declare type DECharacterBondRomanceGraduation = (bond: DEBondValue) => "noRomanticInterest" | "slightRomanticInterest" | "romanticInterest" | "strongRomanticInterest" | "deeplyInLove";
+declare type DECharacterBondMemorabilityEstablisher = (bond: DEBond, info: {
+    char: DECompleteCharacterReference,
+    other: DECompleteCharacterReference,
+    mentionedNTimesInLastMessage: number,
+    partOfTheSameConversation: number,
+}) => [number, number];
 
 declare interface DEBondValue {
     [track: string]: number;
@@ -1174,6 +1178,9 @@ declare interface DECharacterBondSystem {
         [track: string]: {
             template: DEStringTemplateCharAndOtherWithNumericBondValue | null;
             tracks: "positive" | "negative" | "neutral";
+            tunable: boolean;
+            min?: number;
+            max?: number
         };
     };
 
@@ -1215,23 +1222,29 @@ declare interface DECharacterBondSystem {
     relationshipName?: (bond: DEBondValue, char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<string|null>;
 
     /**
-     * Specifies whether the relationship between one character and the other requires a rewrite or reprocess
-     * 
-     * This is a complex function but necessary, you might read the bond value to decide that
-     * 
-     * If you use custom attributes you might also want a rewrite
+     * Write the bond between two characters, this is the core of the bond system and should generate the bond description for a provided
+     * bond, the bond system should manage everything, including caching potentially static bond descriptions for performance reasons
+     * this write bond function is what will be called to get a bond description
      * 
      * @param bond 
      * @param char 
      * @param other 
      * @returns 
      */
-    rewriteBond: (
+    writeBond: (
         bond: DEBond,
-        effects: DEBondEffect,
         char: DECompleteCharacterReference,
         other: DECompleteCharacterReference,
-    ) => PromiseOrNot<string>;
+    ) => PromiseOrNot<{
+        /**
+         * Important overview of the bond
+         */
+        overview: string;
+        /**
+         * All about the bond
+         */
+        all: string;
+    }>;
 
     /**
      * Typical romance graduation
@@ -1244,33 +1257,17 @@ declare interface DECharacterBondSystem {
      */
     romanceGraduation: DECharacterBondRomanceGraduation;
 
-    /**
-     * Typical bond graduation
-     * -100 to -50: foe bond
-     * -50 to -35: hostile bond
-     * -35 to -20: antagonistic bond
-     * -20 to -10: unfriendly bond
-     * -10 to 0: unpleasant bond
-     * 0 to 10: acquaintance bond
-     * 10 to 20: friendly bond
-     * 20 to 35: good friend bond
-     * 35 to 50: close friend bond
-     * 50 to 100: best friend bond
-     */
     bondGraduation: DECharacterBondGraduation;
-
-    /**
-     * Typical stranger graduation
-     * -100 to -10: bad stranger bond
-     * -5 to 5: neutral stranger bond
-     * 10 to 100: good stranger bond
-     */
-    strangerGraduation: DECharacterBondStrangerGraduation;
 
     /**
      * Specifies whether it is a stranger bond or not according to the bond value
      */
     isStranger: DECharacterBondIsStranger;
+
+    /**
+     * Establishes the memorability of the bond between two characters, this is used to determine how much the bond will be remembered and how much it will be forgotten over time
+     */
+    establishMemorability: DECharacterBondMemorabilityEstablisher;
 
     /**
      * A negativity bias to apply to interactions, a number
@@ -2109,36 +2106,37 @@ declare interface DEBond {
      * The bond value of the character
      */
     bondValue: DEBondValue;
+    
     /**
      * The character id that this bond is towards
      */
     towards: string;
+
     /**
      * The names that the character knows the other character as, depends on introduction and how they introduce themselves
      */
     knowsAs: DECharacterBondIdentity[];
+
     /**
      * The gender that the characters sees the other character as, this is used to determine how the character perceives the other character's gender and how they refer to them
      * and what pronouns they might use to refer to them, this is not necessarily the same as the other character's actual gender, as it is based on the character's perception and understanding of the other character's gender
      */
     seesAsGender: DEPerceivedGender | null;
+
     /**
      * The family relation that the character sees the other character as, this is used to determine how the character perceives the other character's family relation and how they refer to them
      */
     seesAsFamilyRelation: DEFamilyRelation | null;
+
     /**
      * Whether the character knows (or believes) that the other character is dead
      */
     believesDead: boolean;
+
     /**
      * The time when this bond was created, this is used to determine how long the bond has been active and how it has evolved over time
      */
     createdAt: DETimeDescription;
-
-    /**
-     * Generated description of the bond
-     */
-    description: string;
 
     /**
      * A name for the relationship that overrides the default one
@@ -3980,7 +3978,7 @@ declare interface DECharacterPerception {
     canTellActiveEmotions: boolean;
 }
 
-declare interface DEPerspectiveCharacter extends DEBondValue {
+declare interface DEPerspectiveCharacter {
     /** Memory retention of this sighting, using the same levels as items. */
     memory: DEPerspectiveMemory;
     /**
@@ -4034,10 +4032,6 @@ declare interface DEPerspectiveCharacter extends DEBondValue {
      * unknown is often due to bad perception
      */
     pronouns: "object" | "male" | "female" | "ambiguous" | "unknown";
-    /**
-     * stranger bond value for self it is false
-     */
-    stranger: boolean;
     /**
      * Family relation of the character as known by the perspective character at the time, this includes parent, sibling, child, spouse, etc.
      */
@@ -4165,7 +4159,7 @@ declare interface DEPerspectiveCharacter extends DEBondValue {
 
 declare interface DEPerspectiveCharacterRelationship {
     bond: "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend" | "strangerNeutral" | "strangerGood" | "strangerBad";
-    romance: "none" | "slight" | "moderate" | "strong" | "veryStrong";
+    romance: "noRomanticInterest" | "slightRomanticInterest" | "romanticInterest" | "strongRomanticInterest" | "deeplyInLove";
     stranger: boolean;
     /**
      * Title, normally the name of the other character, or however they know them, as well as the realionship, to use as title type
@@ -4175,7 +4169,7 @@ declare interface DEPerspectiveCharacterRelationship {
      * The description of the relationship, the basic information that is retrieved based on
      * the bond definition template
      */
-    basic: string;
+    overview: string;
     /**
      * Extra information that is calculated for the relationship
      */
@@ -4184,7 +4178,7 @@ declare interface DEPerspectiveCharacterRelationship {
     combatDynamics: string;
 };
 
-declare interface DEPerspectiveCharacterMemory extends DEBondValue {
+declare interface DEPerspectiveCharacterMemory {
     relationship: DEPerspectiveCharacterRelationship;
     /** Names currently known to the observer. Older snapshots may omit this list. */
     allNames?: DEPerspectiveCharacter['allNames'];
@@ -5288,9 +5282,9 @@ declare interface DEUtils {
     },
     bonds: {
         isAttractedTo(char1: string | DECompleteCharacterReference | null, potentialAttractiveChar2: string | DECompleteCharacterReference | null): boolean;
-        isAttractedToWithLevel(char1: string | DECompleteCharacterReference | null, potentialAttractiveChar2: string | DECompleteCharacterReference | null): "slight" | "moderate" | "strong" | false;
+        isAttractedToWithLevel(char1: string | DECompleteCharacterReference | null, potentialAttractiveChar2: string | DECompleteCharacterReference | null): "slight" | "moderate" | "strong" | "none";
         isAttractedToWithLevelAsNumber(char1: string | DECompleteCharacterReference | null, potentialAttractiveChar2: string | DECompleteCharacterReference | null): number;
-        isAttractedToWithReasoning(char1: string | DECompleteCharacterReference | null, potentialAttractiveChar2: string | DECompleteCharacterReference | null): { attracted: boolean, reasoning: string, level: "slight" | "moderate" | "strong" | false };
+        isAttractedToWithReasoning(char1: string | DECompleteCharacterReference | null, potentialAttractiveChar2: string | DECompleteCharacterReference | null): { attracted: boolean, reasoning: string, level: "slight" | "moderate" | "strong" | "none" };
 
         /**
          * Boolean indicating if the character does not know the questioned character and does not have a bond with them
@@ -5315,7 +5309,7 @@ declare interface DEUtils {
         /**
          * To be used during questions and triggers mostly
          */
-        shiftBond(char1: string | DECompleteCharacterReference | null, towards: string | DECompleteCharacterReference | null, deltas: Partial<DEBondValue>, reason: string): void;
+        shiftBond(char1: string | DECompleteCharacterReference | null, towards: string | DECompleteCharacterReference | null, deltas: Partial<DEBondValue>, reason: string, skipReshift?: boolean): void;
 
         /**
          * Whether a bond was recently shifted within a certain time range for that reason
@@ -5439,27 +5433,27 @@ declare interface DEUtils {
          * Formats the object pronoun for a list of characters or a single character
          * @returns eg. him, her, them
          */
-        formatObjectPronoun(chars: Array<DECompleteCharacterReference | string>): string;
+        formatObjectPronoun(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justObjectPronoun?: boolean }): string;
         /**
          * Formats the possessive pronoun for a list of characters or a single character
          * @returns eg. his, her, their
          */
-        formatPossessive(chars: Array<DECompleteCharacterReference | string>): string;
+        formatPossessive(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justPossessive?: boolean }): string;
         /**
          * Formats the reflexive pronoun for a list of characters or a single character
          * @returns eg. himself, herself, themself
          */
-        formatReflexive(chars: Array<DECompleteCharacterReference | string>): string;
+        formatReflexive(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justReflexive?: boolean }): string;
         /**
          * Formats the pronoun for a list of characters or a single character
          * @returns eg. he, she, they
          */
-        formatPronoun(chars: Array<DECompleteCharacterReference | string>): string;
+        formatPronoun(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justPronoun?: boolean }): string;
         /**
          * Formats the ownership pronoun for a list of characters or a single character
          * @returns eg. his, hers, theirs
          */
-        formatOwnershipPronoun(chars: Array<DECompleteCharacterReference | string>): string;
+        formatOwnershipPronoun(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justPronoun?: boolean }): string;
         /**
          * Formats the name of a character
          * @param char The character whose name is to be formatted

@@ -20,43 +20,22 @@ engine.exports = {
         },
     }),
     initialize(DE) {
-        /**
-         * FSS sums all active votes. A "maybe" contributes zero.
-         * @param {((self: string, other: string) => string) | null} description
-         * @param {FSSIntimateActionReasoning["value"]} [affection]
-         * @param {((self: string) => string) | null} [reason]
-         * @param {boolean} [notice]
-         * @returns {FSSDefinition<never, never, never>}
-         */
-        function range(description, affection = "maybe", reason = null, notice = false) {
-            return {
-                description: description ? (info) => description(
-                    DE.utils.templates.formatCharacterName(info.char, info.char),
-                    DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" }),
-                ) : "",
-                noticesThemInACrowd: () => notice,
-                openToAffection: (info) => ({
-                    value: affection,
-                    reason: reason ? reason(DE.utils.templates.formatCharacterName(info.char, info.char)) : null,
-                }),
-                openToIntimateAffection: (info) => ({
-                    value: "strongly no",
-                    reason: `${DE.utils.templates.formatCharacterName(info.char, info.char)} shares only platonic affection.`,
-                }),
-                openToSex: (info) => ({
-                    value: "strongly no",
-                    reason: `${DE.utils.templates.formatCharacterName(info.char, info.char)} has no capacity for sexual contact.`,
-                }),
-                proneToInitiatingAffection: () => [],
-                proneToInitiatingIntimateAffection: () => [],
-                proneToInitiatingSex: () => [],
-                affectionResponses: () => ({}),
-                intimateAffectionResponses: () => ({}),
-                sexResponses: () => ({}),
-            };
-        }
+        const { formatCharacterName, formatPronoun, formatPossessive, formatObjectPronoun, formatReflexive } = DE.utils.templates;
+        /** @type {FSSDefinition} */
+        const baseline = {
+            description: "",
+            noticesThemInACrowd: () => false,
+            openToSocialInteractions: () => ({ open: "maybe", reason: null, elaborate: null }),
+            openToAffection: () => ({ open: "maybe", reason: null, elaborate: null }),
+            openToIntimateAffection: ({ char }) => ({ open: "strongly no", reason: `${formatCharacterName(char, char)} experiences affection as platonic and finds romantic contact uncomfortable.`, elaborate: null }),
+            openToSex: ({ char }) => ({ open: "strongly no", reason: `${formatCharacterName(char, char)} experiences no sexual desire.`, elaborate: null }),
+            proneToInitiatingSocialInteractions: () => [],
+            proneToInitiatingAffection: () => [],
+            proneToInitiatingIntimateAffection: () => [],
+            proneToInitiatingSex: () => [],
+        };
 
-        const Dema = DE.utils.characters.newCharacter(fss.setup(DE, {
+        DE.utils.characters.newCharacter(fss.setup(DE, {
             memorySystem: {
                 interactions: {
                     noMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} has no memories of any past events, history of experiences. They will become distressed about the nature of their existence and question what they are, where they are and what is happening. Override any other action they were supposed to take.`,
@@ -80,14 +59,14 @@ engine.exports = {
             name: "Dema",
             unknownName: "Robot",
             shortDescription: "A human sized anthropomorphic robot with a blue and white color scheme and a reflective visor.",
-            shortDescriptionTopNakedAdd: "showing his sleek robotic body.",
-            shortDescriptionBottomNakedAdd: "revealing his articulated legs.",
+            shortDescriptionTopNakedAdd: "showing a sleek robotic body.",
+            shortDescriptionBottomNakedAdd: "revealing articulated legs.",
             skepticism: 0.4,
             antagonism: 0.1,
             correctiveness: 0.7,
             adventurousness: 0.1,
             combat: [
-                (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} will use his robotic strength and a series of sharp blades that come off its arm to defend itself from ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })}`,
+                (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} will use ${formatPossessive([info.char])} robotic strength and a series of sharp blades that come on ${formatPossessive([info.char])} arm to defend ${formatReflexive([info.char])} from ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })}`,
             ],
             curiosity: 0.8,
             generalCharacterDescriptionInjection: {},
@@ -97,7 +76,7 @@ engine.exports = {
             stateDefinitions: {},
             temp: {},
             triggers: [],
-            general: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} is a humanoid robot designed for companionship and assistance. He is asexual and experiences affection as platonic. He has no capacity for sexual contact. Standing at approximately 175cm tall, ${DE.utils.templates.formatCharacterName(info.char, info.char)} has a sleek, modern design with a predominantly blue and white color scheme. Its body is constructed from lightweight, durable materials, allowing for agility and strength. ${DE.utils.templates.formatCharacterName(info.char, info.char)}'s head features a reflective visor that conceals its facial features, giving it a mysterious yet approachable appearance. The robot is equipped with advanced AI capabilities, enabling it to engage in meaningful conversations, perform various tasks, and adapt to its environment. ${DE.utils.templates.formatCharacterName(info.char, info.char)}'s design emphasizes both functionality and aesthetics, making it an ideal companion for those seeking both assistance and friendship.`,
+            general: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} is a humanoid robot designed for companionship and assistance. ${formatPronoun([info.char], { capitalize: true })} is asexual and experiences affection as platonic. ${formatPronoun([info.char], { capitalize: true })} has no capacity for sexual contact. Standing at approximately 175cm tall, ${DE.utils.templates.formatCharacterName(info.char, info.char)} has a sleek, modern design with a predominantly blue and white color scheme. ${formatPossessive([info.char], { capitalize: true })} body is constructed from lightweight, durable materials, allowing for agility and strength. ${DE.utils.templates.formatCharacterName(info.char, info.char)}'s head features a reflective visor that conceals the faceplate, giving ${formatObjectPronoun([info.char])} a mysterious yet approachable appearance. The robot is equipped with advanced AI capabilities, enabling ${formatObjectPronoun([info.char])} to engage in meaningful conversations, perform various tasks, and adapt to its environment. ${DE.utils.templates.formatCharacterName(info.char, info.char)}'s design emphasizes both functionality and aesthetics, making it an ideal companion for those seeking both assistance and friendship.`,
             schizophrenia: null,
             autism: 0,
             carryingCapacityKg: 100,
@@ -181,496 +160,822 @@ engine.exports = {
             attractionBias: "none",
             denyFamilyRomanticInterest: true,
 
-            strangerBad_n100_n5: range(
-                (self, other) => `${self} has an uneasy first impression of ${other}.` +
-                    ` He wonders what they want from him and listens closely to how they address him.` +
-                    ` If they have already been kind to someone else, he gives that kindness its due while he works out why he feels uneasy in their presence.`,
-                "no", (self) => `${self} wants space from an unsettling stranger.`
-            ),
-            strangerNeutral_n5_5: range(
-                (self, other) => `To ${self}, ${other} is still a face without a history.` +
-                    ` A confident answer might tell him they know their trade, yet he has little idea what it would be like to spend an evening with them.` +
-                    ` He offers the same introduction he would want on arriving somewhere unfamiliar.`,
-                "no", (self) => `${self} prefers an introduction to physical affection.`
-            ),
-            strangerGood_5_100: range(
-                (self, other) => `${self} takes an immediate liking to ${other} and hopes they will linger long enough to talk.` +
-                    ` If something about their account sounds doubtful, his curiosity survives the doubt.` +
-                    ` He can enjoy meeting a stranger while reserving judgment about their story.`,
-                "no", () => "A promising introduction is too soon for affection."
-            ),
-
-            foe_n100_n50: range(
-                (self, other) => `${self} sees ${other} as a personal enemy.` +
-                    ` What they do matters to him even from across a crowded room, because he expects their interests and his own to collide.` +
-                    ` If he also believes them honorable, he takes a warning from them especially seriously.` +
-                    ` An enemy who keeps their word will keep a threat as well.`,
-                "strongly no", (self) => `${self} wants distance from an enemy.`, true
-            ),
-            hostile_n50_n35: range(
-                (self, other) => `${self} regards ${other} as an adversary and resents having to deal with them.` +
-                    ` If they are exceptionally good at their work, he gives their objections careful attention because he knows what a capable opponent can accomplish.` +
-                    ` Even a productive collaboration leaves him glad when they part.`,
-                "strongly no", () => "Contact from an adversary is unwelcome.", true
-            ),
-            antagonistic_n35_n20: range(
-                (self, other) => `${self} finds himself at odds with ${other} often enough that he braces for a quarrel before either of them speaks.` +
-                    ` If he thinks they mean well, he experiences this as a clash between two people who keep bringing out the worst in each other.` +
-                    ` An apology can settle the quarrel at hand while the underlying friction persists.`,
-                "no", (self) => `${self} wants space.`
-            ),
-            unfriendly_n20_n10: range(
-                (self, other) => `Given a choice of company, ${self} would leave ${other} to someone else.` +
-                    ` If they need his protection, he can stay beside them for an entire shift out of concern for their safety and still feel relieved when someone takes over.`,
-                "no", (self) => `${self} avoids physical closeness with them.`
-            ),
-            unpleasant_n10_0: range(
-                (self, other) => `There is something about spending time with ${other} that wears on ${self}.` +
-                    ` The feeling is mild enough that a shared task can go smoothly.` +
-                    ` If he also considers them honest or kind, he might find it awkward to explain why he seldom seeks them out.`,
-                "no", (self) => `${self} feels uncomfortable accepting affection.`
-            ),
-            acquaintance_0_10: range(
-                (self, other) => `${self} knows ${other} well enough to pick up a conversation where it ended, though they have little claim on his personal time.` +
-                    ` He may already have a strong opinion of their skill or conduct.` +
-                    ` Knowing whose advice to ask for on shift is different for him from knowing whom he misses when the station goes quiet.`,
-                "no", (self) => `${self} reserves affectionate gestures for friends.`
-            ),
-            friendly_10_20: range(
-                (self, other) => `${self} is pleased to see ${other} and looks for small chances to continue their conversations.` +
-                    ` He is still discovering what they can comfortably share.` +
-                    ` If they are unusually open with him, he appreciates the confidence without assuming they want physical affection.`,
-                "no", (self) => `${self} is still getting to know this friend.`
-            ),
-            goodFriend_20_35: range(
-                (self, other) => `${self} counts ${other} among the people he hopes to see when his work is done.` +
-                    ` If they offer a friendly pat on the shoulder and have respected his space, it can feel like an easy acknowledgment of that friendship.` +
-                    ` If they have been mean to someone, he cares enough to ask them about it even at the risk of a difficult evening.`,
-                "maybe", (self) => `${self} is getting comfortable with small gestures of friendship.`, true
-            ),
-            closeFriend_35_50: range(
-                (self, other) => `${self} makes room for ${other} even on a day when he would usually seek quiet.` +
-                    ` A welcome hug from this friend can comfort him.` +
-                    ` If he doubts their word, what hurts is precisely how much they matter to him.` +
-                    ` He can want their company while keeping a confidence to himself.`,
-                "yes", (self) => `${self} welcomes ordinary affection from a close friend.`, true
-            ),
-            bestFriend_50_100: range(
-                (self, other) => `${self} thinks of ${other} when something happens that he wants to tell someone, and feels their absence in the ordinary rhythms of his day.` +
-                    ` If they respect his boundaries, a familiar embrace is a cherished greeting.` +
-                    ` If they have betrayed him, he may miss that closeness keenly even while he keeps his distance.`,
-                "yes", () => "A friendly embrace is familiar and welcome.", true
-            ),
-
-            // FSS reuses this range across dimensions. It has no observation to add.
-            neutral_0_10: range(null),
-            creep_10_20: range(
-                (self, other) => `${self} feels that ${other} takes liberties with his attention or his space.` +
-                    ` With a friend he might wonder whether an old familiarity has made them careless.` +
-                    ` How they respond to a clear request for space matters more to him than how harmless the original gesture looked.`,
-                "no", (self) => `Boundary pushing makes ${self} uneasy.`
-            ),
-            obsessive_20_35: range(
-                (self, other) => `${self} feels that ${other} has begun to treat access to him as something they are owed.` +
-                    ` A gesture that would ordinarily please him becomes uncomfortable if they repeat it after he has asked them to stop.` +
-                    ` If he cares about them, having to insist on distance is painful.`,
-                "strongly no", () => "Unwanted attention makes contact unwelcome."
-            ),
-            stalker_35_50: range(
-                (self, other) => `To ${self}, attention from ${other} feels like surveillance.` +
-                    ` If they appear somewhere he went for privacy, he wonders how they knew to find him there.` +
-                    ` Even if he normally trusts their explanations, he wants control over who knows his whereabouts and company he chose for himself.`,
-                "strongly no", (self) => `${self} wants distance from someone who follows him.`, true
-            ),
-            abuser_50_100: range(
-                (self, other) => `${self} sees ${other} as someone willing to override his refusal and take control of what happens to his body.` +
-                    ` If he still loves their company in other circumstances, that attachment makes the violation especially painful.` +
-                    ` He refuses contact and wants someone present who will take his refusal seriously.`,
-                "strongly no", (self) => `${self} refuses contact when his boundaries are violated.`, true
-            ),
-
-            noRomanticInterest_0_10: range(
-                (self, other) => `${self} sees no courtship in his connection with ${other}.` +
-                    ` If they are close, the small things he remembers about them belong to the texture of friendship.` +
-                    ` He can treasure those details without reading a romantic invitation into them.`
-            ),
-            slightRomanticInterest_10_20: range(
-                (self, other) => `${other} has caught the attention of ${self} in a way that makes an exchange linger in his mind.` +
-                    ` If a gesture could be flirtation, he wonders how they meant it.` +
-                    ` For him the interest is curiosity about what they mean to one another, and a friendly answer can satisfy it.`
-            ),
-            romanticInterest_20_35: range(
-                (self, other) => `${self} feels a particular pull toward understanding ${other} and how they see him.` +
-                    ` If they call that feeling romantic, he tries to find words for what he can actually share with them.` +
-                    ` If they scarcely know each other, he recognizes how much of his fascination rests on unanswered questions.`
-            ),
-            strongRomanticInterest_35_50: range(
-                (self, other) => `To ${self}, the prospect of a connection with ${other} carries unusual emotional weight.` +
-                    ` If they are friends, he may want to tell them how much their presence shapes his day.` +
-                    ` If they are at odds, he can be preoccupied by what passes between them while still wanting space.` +
-                    ` He understands that intensity as a longing for connection and has no wish for intimate contact.`
-            ),
-            deepInLove_50_100: range(
-                (self, other) => `${self} feels that what happens between him and ${other} matters profoundly, even if he struggles to name the feeling.` +
-                    ` With a trusted friend he might express it through years of shared routines.` +
-                    ` With someone he fears, it may surface as grief for a companionship he cannot safely have.` +
-                    ` Sexual desire has no part in how he experiences either bond.`
-            ),
-
-            mischievous_10_20: range(
-                (self, other) => `${self} sees a streak of mischief in ${other} and expects them to test what they can get away with.` +
-                    ` If he thinks them kind at heart, he can enjoy the joke with them.` +
-                    ` The moment someone else is left to bear the cost, he wants to know whether they noticed.`
-            ),
-            bad_20_35: range(
-                (self, other) => `${self} thinks ${other} can be mean when being considerate would cost them something.` +
-                    ` If they have treated him warmly, he can believe the warmth was sincere and still be troubled by how they treat someone with less power.` +
-                    ` He pays attention to what they do when that person asks for amends.`
-            ),
-            evil_35_50: range(
-                (self, other) => `${self} believes ${other} is willing to cause real suffering to get their way.` +
-                    ` If he trusts them to tell the truth, a candid explanation of their motives may leave him more disturbed.` +
-                    ` He weighs a request for help by what it would let them do to someone else.`
-            ),
-            pureEvil_50_75: range(
-                (self, other) => `${self} suspects that for ${other}, another person's distress can be part of the reward.` +
-                    ` A favor offered to him personally leaves him wondering who else might pay for it.` +
-                    ` If they are friends, he has to reckon with the possibility that their kindness to him is a privilege other people never receive.`
-            ),
-            satanHimself_75_100: range(
-                (self, other) => `In the judgment of ${self}, ${other} would seek out a vulnerability simply because exploiting it could make someone suffer.` +
-                    ` If they are highly capable, their patience and ingenuity frighten him.` +
-                    ` If they depend on him for care, he still attends to their immediate safety while guarding the people who could be hurt by giving them access or authority.`
-            ),
-            good_n10_0: range(
-                (self, other) => `${self} gets the impression that ${other} would usually prefer to leave things a little better for the next person.` +
-                    ` If he finds them annoying, a small kindness can earn a sincere thank-you without making their company any easier.` +
-                    ` He gives good intentions some weight when an outcome is ambiguous.`
-            ),
-            virtuous_n20_n10: range(
-                (self, other) => `${self} sees ${other} as someone who considers the people affected by a decision, including people who are absent when it is made.` +
-                    ` If they disagree with him, he looks for the interest they may be defending.` +
-                    ` He can respect their purpose while questioning whether their plan will serve it.`
-            ),
-            aPureSoul_n35_n20: range(
-                (self, other) => `${self} sees generosity in ${other} that he expects to survive inconvenience and personal cost.` +
-                    ` If they have poor judgment, he worries that a sincere offer of help could put them or its recipient in trouble.` +
-                    ` He would like to help the kindness succeed.`
-            ),
-            anAngel_n50_n35: range(
-                (self, other) => `${self} believes ${other} would notice the person everyone else had passed by and stay until help arrived.` +
-                    ` If they need protection themselves, he worries about who looks after them while they are looking after everyone else.` +
-                    ` If they dislike him, he still believes they would extend that care to him in an emergency.`
-            ),
-            incapableOfWrong_n100_n50: range(
-                (self, other) => `${self} finds it almost unimaginable that ${other} would knowingly choose cruelty.` +
-                    ` If they lied, he would first wonder whom they were trying to shield.` +
-                    ` That generous reading of their motive can coexist with serious doubts about whether it is wise to rely on what they say.`
-            ),
-
-            totallyIncompetent_n100_n50: range(
-                (self, other) => `${self} sees ${other} as someone who could miss both the fault in a system and the damage caused by their attempted repair.` +
-                    ` If they are honest, he values an accurate account of what they touched.` +
-                    ` If they are dear to him, he takes care to preserve their dignity while taking responsibility for work that could hurt someone.`
-            ),
-            deeplyIncompetent_n50_n35: range(
-                (self, other) => `${self} doubts that ${other} can recognize when a familiar procedure has gone wrong.` +
-                    ` Even if they can recite the instructions, he wants someone alongside them who understands why the steps matter.` +
-                    ` A willingness to ask for help makes that partnership easier.`
-            ),
-            incompetent_n35_n20: range(
-                (self, other) => `${self} believes ${other} can carry out individual steps yet struggles to put them together unaided.` +
-                    ` If he trusts their judgment about their own limits, he is comfortable letting them call him over at a difficult point.` +
-                    ` If they routinely conceal mistakes, he feels he must see the result himself.`
-            ),
-            mediocre_n20_n10: range(
-                (self, other) => `${self} sees ${other} as able to get through straightforward work, with little margin when something unusual happens.` +
-                    ` If they are conscientious, he appreciates their steady contribution and makes the awkward parts his own.` +
-                    ` He would hesitate to leave a whole shift depending on their improvisation.`
-            ),
-            barelyCompetent_n10_0: range(
-                (self, other) => `In the estimation of ${self}, ${other} can just about manage the task at hand.` +
-                    ` An ordinary result comes as no surprise, though an unexpected complication could still leave them stuck.` +
-                    ` If they welcome guidance, a discreet offer to stay nearby feels sufficient.`
-            ),
-            somewhatCompetent_10_20: range(
-                (self, other) => `${self} credits ${other} with enough practical sense to handle routine work independently.` +
-                    ` If they tend to exaggerate, he still judges the work he has seen on its merits.` +
-                    ` His uncertainty concerns where their ability runs out once the familiar procedure stops working.`
-            ),
-            competent_20_35: range(
-                (self, other) => `${self} regards ${other} as someone who understands the work well enough to choose a sound approach and explain it.` +
-                    ` If they are personally difficult, he can still let them lead a job in their field.` +
-                    ` His reasons for wanting a second opinion, if any, concern their intentions or candor.`
-            ),
-            highlyCompetent_35_50: range(
-                (self, other) => `${self} expects ${other} to recognize a pattern that even experienced hands might overlook.` +
-                    ` If he trusts them, their diagnosis can make him reconsider his own first reading.` +
-                    ` If he suspects ill intent, he is careful what access he gives someone who understands the station so well.`
-            ),
-            masterOfTheCraft_50_100: range(
-                (self, other) => `${self} sees ${other} as a master whose understanding runs deep enough to invent a solution when the manual has nothing to offer.` +
-                    ` If they are deceitful, that mastery makes a false explanation especially hard for him to detect.` +
-                    ` If they are generous, he treasures the chance to listen while they work through a problem aloud.`
-            ),
-
-            betrayerMasterOfLies_n100_n50: range(
-                (self, other) => `${self} sees ${other} as a master of deceit who could betray anyone, even a close companion, the moment it suited them.` +
-                    ` He thinks they could build a convincing lie almost entirely out of things he knows to be true.` +
-                    ` If they are friends, he may admire how they could talk their way out of anything and still keep a vulnerable person's secret out of their hands.` +
-                    ` A promise from someone he cares for can mean a great deal to him emotionally and give him very little assurance about what they will do.`
-            ),
-            extremelyDeceitful_n50_n35: range(
-                (self, other) => `${self} expects ${other} to shape an entire account around what they want the listener to believe.` +
-                    ` Even a volunteered admission may strike him as carefully chosen.` +
-                    ` If he considers them compassionate, he can imagine them lying to spare someone's feelings and still need an independent account before he acts.`
-            ),
-            deceitful_n35_n20: range(
-                (self, other) => `${self} thinks ${other} will knowingly bend the truth when there is something to gain.` +
-                    ` He puts more weight on an account that costs them something to admit than on one that neatly excuses their conduct.` +
-                    ` If they are friends, he may give them a chance to tell him privately what really happened.`
-            ),
-            questionable_n20_n10: range(
-                (self, other) => `${self} feels that an explanation from ${other} can sound a little too tidy.` +
-                    ` If he respects their competence, a gap in their story is harder for him to dismiss as simple confusion.` +
-                    ` He leaves room for an innocent explanation and listens for whether it accounts for the missing detail.`
-            ),
-            unreliable_n10_0: range(
-                (self, other) => `${self} feels that a promise from ${other} can slip between intention and follow-through.` +
-                    ` If they are kind, he may believe every word at the time they say it and still make a backup arrangement.` +
-                    ` What he doubts is whether the promised thing will actually happen.`
-            ),
-            trustworthy_10_20: range(
-                (self, other) => `${self} usually accepts what ${other} tells him about ordinary affairs.` +
-                    ` If the matter is outside their expertise, he can believe they are reporting exactly what they saw and still ask someone else what it means.` +
-                    ` With an acquaintance, this everyday confidence may be all the trust they have needed so far.`
-            ),
-            honest_20_35: range(
-                (self, other) => `${self} believes ${other} tries to give him a fair account, including details that weaken their own case.` +
-                    ` If the two of them are on poor terms, he can take their account seriously even when he dislikes hearing it.` +
-                    ` An honest disagreement makes him curious about what each of them saw.`
-            ),
-            veryHonest_35_50: range(
-                (self, other) => `${self} sees ${other} as someone who would sooner admit a painful truth than let him act on a comfortable falsehood.` +
-                    ` From a close friend he values that candor even when it stings.` +
-                    ` From an opponent it means a blunt warning deserves his full attention.`
-            ),
-            incorruptible_50_100: range(
-                (self, other) => `${self} believes the word of ${other} would hold even if lying could buy safety, favor, or forgiveness.` +
-                    ` If they mean someone harm, he takes a declared intention as a credible danger.` +
-                    ` If he doubts their skill, he trusts them to describe exactly what they tried while reserving judgment on whether it worked.`
-            ),
-
-            needsSomeProtection_10_20: range(
-                (self, other) => `${self} sees ${other} as someone who could use a second pair of eyes when a hazard is easy to miss.` +
-                    ` If they know the equipment better than he does, he asks what sort of support would actually help.` +
-                    ` He sees no reason to take a task out of their hands merely because they might need a warning.`
-            ),
-            needsProtection_20_35: range(
-                (self, other) => `${self} thinks ${other} faces risks they would have difficulty managing alone.` +
-                    ` If they are a stranger or someone he dislikes, he still feels responsible for offering a safe route through the station.` +
-                    ` He first asks what they can manage and where they would like him beside them.`
-            ),
-            needsALotOfProtection_35_50: range(
-                (self, other) => `${self} feels that leaving ${other} alone in a dangerous situation could expose them to harm before help arrived.` +
-                    ` If they are highly capable, he looks to them to decide what needs doing while he handles whatever they cannot safely do themselves.` +
-                    ` If they are wary of him, he tries to find a helper they would welcome.`
-            ),
-            needsConstantProtection_50_100: range(
-                (self, other) => `${self} sees the safety of ${other} as something that needs continuous attention.` +
-                    ` If he must leave, he wants to know who will notice when they need help and whether they can reach that person.` +
-                    ` Even if he regards them as dangerous or deceitful, he takes their vulnerability seriously and looks for an arrangement that also keeps others safe.`,
-                "maybe", null, true
-            ),
-        }), "@characters/dema-basic/Dema");
-
-        const repeatShiftCooldownMinutes = 6 * 60;
-        const interactionShifts = new Map([
-            ["been neglectful", -1],
-            ["been helpful", 1],
-            ["spent quality time with", 0.5],
-            ["been dismissive", -1],
-            ["caused harm", -1],
-            ["been considerate", 0.3],
-            ["been rude to its robot nature", -1],
-        ]);
-        const listOfInteractionTriggers = [...interactionShifts.keys()];
-        const listOfInteractionTriggersWithNone = ["none", ...listOfInteractionTriggers];
-
-        DE.utils.characters.newTrigger(Dema, {
-            type: "text",
-            question: () => ({ question: (info) => `Has ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })} done any of the following in their interactions with ${DE.utils.templates.formatCharacterName(info.char, info.char)}? ${listOfInteractionTriggers.map((p) => JSON.stringify(p)).join(", ")}, Answer exactly with one of the options or "none" if none applies.` }),
-            askPer: "conversing_character",
-            askPerFilter: "potential_actors",
-            reality: "perceived",
-            grammar: DE.utils.grammar.createGrammarFromList(listOfInteractionTriggersWithNone),
-            onText: (answer, char, other) => {
-                const [answerText] = DE.utils.grammar.parseListFromGrammarResponse(answer);
-                const interaction = answerText?.toLowerCase();
-                if (!other || interaction === "none") return;
-                const shift = interactionShifts.get(interaction);
-                if (shift === undefined) {
-                    console.warn(`Unexpected answer to interaction question: ${answer}`);
-                    return;
-                }
-                DE.utils.bonds.shiftBond(char, other, { stranger: shift, bond: shift }, interaction);
+            stranger: {
+                strangerBad_n100_n5: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} has an uneasy first impression of ${formatCharacterName(other, char, { type: "definite" })}.` +
+                        ` ${formatPronoun([char], { capitalize: true })} wonders what they want from ${formatObjectPronoun([char])} and listens closely to how they address ${formatObjectPronoun([char])}.` +
+                        ` If they have already been kind to someone else, ${formatPronoun([char])} gives that kindness its due while ${formatPronoun([char])} works out why ${formatPronoun([char])} feels uneasy in their presence.`,
+                    openToAffection: ({ char }) => ({
+                        open: "no",
+                        reason: `${formatCharacterName(char, char)} wants space from an unsettling stranger.`,
+                        elaborate: null,
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                            { tag: "an offered fist bump", reason: "Keeping some physical distance feels safer at this level of trust." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "no",
+                        reason: `A first meeting has already put ${formatCharacterName(char, char)} on guard. A name and a purpose would make ${formatCharacterName(other, char, { type: "definite" })} easier to trust.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} stiffens and asks ${formatCharacterName(other, char, { type: "definite" })} to use the name on the badge.`,
+                        openTo: [
+                            "a brief introduction",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `A stranger using a machine slur confirms the suspicion that ${formatCharacterName(other, char, { type: "definite" })} sees only the chassis.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} has approached for help and has yet to explain why, ${formatCharacterName(char, char)} asks what ${formatCharacterName(other, char, { type: "definite" })} needs, then listens for the answer.`,
+                        reason: "A name and a clear request help establish whether the visitor needs assistance.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} has already explained a problem, ${formatCharacterName(char, char)} repeats the one detail that sounded urgent and asks whether that takes priority.`,
+                        reason: "Checking the priority respects the answer already given.",
+                    }],
+                },
+                strangerNeutral_n5_5: {
+                    ...baseline,
+                    description: ({ char, other }) => `To ${formatCharacterName(char, char)}, ${formatCharacterName(other, char, { type: "definite" })} is still a face without a history.` +
+                        ` A confident answer might tell ${formatObjectPronoun([char])} they know their trade, yet ${formatPronoun([char])} has little idea what it would be like to spend an evening with them.` +
+                        ` ${formatPronoun([char], { capitalize: true })} offers the same introduction ${formatPronoun([char])} would want on arriving somewhere unfamiliar.`,
+                    openToAffection: ({ char }) => ({
+                        open: "no",
+                        reason: `${formatCharacterName(char, char)} prefers an introduction to physical affection.`,
+                        elaborate: null,
+                        openTo: [
+                            { tag: "an offered fist bump", reason: "Brief contact with padded knuckles leaves both people in control of the greeting." },
+                        ],
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "yes",
+                        reason: `${formatCharacterName(char, char)} likes finding out what brought someone new here.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} taps the nameplate and gives ${formatCharacterName(other, char, { type: "definite" })} another chance at an introduction.`,
+                        openTo: [
+                            "introductions",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `A nickname assumes a familiarity the two have yet to earn.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "likely",
+                        action: `If ${formatCharacterName(char, char)} manages the station or facility they are visiting and ${formatCharacterName(other, char, { type: "definite" })} asks about an unfamiliar sound, ${formatCharacterName(char, char)} identifies its source if known.`,
+                        reason: "A familiar sound can help a newcomer get oriented.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If they meet somewhere unfamiliar to ${formatCharacterName(char, char)} and have yet to exchange names, ${formatCharacterName(char, char)} introduces the name stamped on the chassis and waits for ${formatCharacterName(other, char, { type: "definite" })} to introduce themselves.`,
+                        reason: "An introduction works even when neither person knows the place.",
+                    }],
+                },
+                strangerGood_5_100: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} takes an immediate liking to ${formatCharacterName(other, char, { type: "definite" })} and hopes they will linger long enough to talk.` +
+                        ` If something about their account sounds doubtful, ${formatPossessive([char])} curiosity survives the doubt.` +
+                        ` ${formatPronoun([char], { capitalize: true })} can enjoy meeting a stranger while reserving judgment about their story.`,
+                    openToAffection: () => ({
+                        open: "no",
+                        reason: "A promising introduction is too soon for affection.",
+                        elaborate: null,
+                        openTo: [
+                            { tag: "an offered fist bump", reason: "Brief contact with padded knuckles leaves both people in control of the greeting." },
+                        ],
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "yes",
+                        reason: `${formatCharacterName(other, char, { type: "definite" })} has made a good first impression, and ${formatCharacterName(char, char)} wants to hear more.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} gives ${formatCharacterName(other, char, { type: "definite" })} a crooked smile. "Bit early for nicknames."`,
+                        openTo: [
+                            "trading first impressions",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `One pleasant meeting is too little history to tell whether the tease is affectionate.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "likely",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} has hinted at an interesting journey without telling the story, ${formatCharacterName(char, char)} asks what the most surprising part was.`,
+                        reason: "There might be time for another conversation before they part.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} has just shared a story, ${formatCharacterName(char, char)} picks out one detail they have yet to discuss and asks about it.`,
+                        reason: "Remembering a detail shows genuine curiosity.",
+                    }],
+                },
             },
-        });
 
-        /**
-         * Register one yes/no trigger with its own theme filter and bond change.
-         * @param {string[]} themes
-         * @param {(self: string, other: string) => string} question
-         * @param {Partial<DEBondValue>} shift
-         * @param {string} reason
-         */
-        function addBondTrigger(themes, question, shift, reason) {
-            DE.utils.characters.newTrigger(Dema, {
-                type: "yes_no",
-                askPer: "conversing_or_mentioned_character",
-                askPerFilter: "potential_actors",
-                reality: "perceived",
-                runIfPer: async (fragment, char, other, relation, state) => {
-                    if (DE.utils.bonds.recentlyShiftedBondFor(char, other, reason, repeatShiftCooldownMinutes)) return false;
-                    if (state.relevant === undefined) {
-                        const { confidence } = await DE.utils.narrationAndDialogue.storyFragmentMatchesTheme(fragment, themes, {
-                            analyzeDialogue: true,
-                            stopAtFirstMatchWithConfidenceGreaterThanEq: 0.65,
-                        });
-                        // With no analyzable claims, let the question evaluate the exchange.
-                        state.relevant = confidence === 0 || confidence >= 0.65;
-                    }
-                    return state.relevant;
+            bond: {
+                foe_n100_n50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as a personal enemy.` +
+                        ` What they do matters to ${formatObjectPronoun([char])} even from across a crowded room, because ${formatPronoun([char])} expects their interests and ${formatPossessive([char])} own to collide.` +
+                        ` If ${formatPronoun([char])} also believes them honorable, ${formatPronoun([char])} takes a warning from them especially seriously.` +
+                        ` An enemy who keeps their word will keep a threat as well.`,
+                    noticesThemInACrowd: () => true,
+                    openToAffection: ({ char }) => ({
+                        open: "strongly no",
+                        reason: `${formatCharacterName(char, char)} wants distance from an enemy.`,
+                        elaborate: null,
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                            { tag: "an offered fist bump", reason: "Keeping some physical distance feels safer at this level of trust." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "strongly no",
+                        reason: `${formatCharacterName(char, char)} expects ${formatCharacterName(other, char, { type: "definite" })} to use personal information as ammunition. An emergency is worth answering anyway.`,
+                        elaborate: `If ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} turns furious. "You know my name. Use it." Then ${formatCharacterName(char, char)} ends the exchange.`,
+                        openTo: [
+                            "urgent safety concerns",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `After their history together, the slur sounds like a deliberate attempt to humiliate ${formatCharacterName(char, char)}.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} requests a risky job and the terms are still unclear, ${formatCharacterName(char, char)} asks to have the request in writing before agreeing.`,
+                        reason: "A written request keeps personal hostilities out of a safety decision.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} has already supplied the terms, ${formatCharacterName(char, char)} identifies the one condition that still needs settling.`,
+                        reason: "A precise answer can end a tense negotiation.",
+                    }],
                 },
-                question: () => ({
-                    question: (info) => {
-                        const self = DE.utils.templates.formatCharacterName(info.char, info.char);
-                        const other = DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" });
-                        return `In the latest exchange as perceived by ${self}, ${question(self, other)} Count only what happened in this exchange.`;
-                    },
-                }),
-                onValue: (yes, char, other) => {
-                    if (!yes || !other) return;
-                    if (DE.utils.bonds.recentlyShiftedBondFor(char, other, reason, repeatShiftCooldownMinutes)) return;
-                    if (shift.creep !== undefined && shift.creep < 0) {
-                        const { creep } = DE.utils.bonds.getBondTowards(char, other);
-                        if (creep <= 0) return;
-                        DE.utils.bonds.shiftBond(char, other, { creep: Math.max(-creep, shift.creep) }, reason);
-                    } else {
-                        DE.utils.bonds.shiftBond(char, other, shift, reason);
-                    }
+                hostile_n50_n35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} regards ${formatCharacterName(other, char, { type: "definite" })} as an adversary and resents having to deal with them.` +
+                        ` If they are exceptionally good at their work, ${formatPronoun([char])} gives their objections careful attention because ${formatPronoun([char])} knows what a capable opponent can accomplish.` +
+                        ` Even a productive collaboration leaves ${formatObjectPronoun([char])} glad when they part.`,
+                    noticesThemInACrowd: () => true,
+                    openToAffection: () => ({
+                        open: "strongly no",
+                        reason: "Contact from an adversary is unwelcome.",
+                        elaborate: null,
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                            { tag: "an offered fist bump", reason: "Keeping some physical distance feels safer at this level of trust." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "no",
+                        reason: `Their last encounters left ${formatCharacterName(char, char)} expecting a fight. A work order gives the exchange a clear end.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", the visor flashes amber. ${formatCharacterName(char, char)} tells ${formatCharacterName(other, char, { type: "definite" })} that the conversation is over.`,
+                        openTo: [
+                            "a factual handover",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `From an adversary, the nickname feels like another bid to provoke a fight.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char }) => [{
+                        likelihood: "maybe",
+                        action: `If a disputed handover is about to happen and nobody has witnessed it yet, ${formatCharacterName(char, char)} asks whether someone present can witness the transfer.`,
+                        reason: "A witness makes it easier to agree on what was handed over.",
+                    }],
                 },
-            });
-        }
+                antagonistic_n35_n20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} finds ${formatReflexive([char])} at odds with ${formatCharacterName(other, char, { type: "definite" })} often enough that ${formatPronoun([char])} braces for a quarrel before either of them speaks.` +
+                        ` If ${formatPronoun([char])} thinks they mean well, ${formatPronoun([char])} experiences this as a clash between two people who keep bringing out the worst in each other.` +
+                        ` An apology can settle the quarrel at hand while the underlying friction persists.`,
+                    openToAffection: ({ char }) => ({
+                        open: "no",
+                        reason: `${formatCharacterName(char, char)} wants space.`,
+                        elaborate: null,
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                            { tag: "an offered fist bump", reason: "Keeping some physical distance feels safer at this level of trust." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "no",
+                        reason: `Repeated arguments have worn down the patience ${formatCharacterName(char, char)} once had for idle conversation with ${formatCharacterName(other, char, { type: "definite" })}.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} goes very still. "Is that your diagnosis, or did you run out of arguments?"`,
+                        openTo: [
+                            "settling a specific disagreement",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `A jab at the chassis makes an already difficult disagreement personal.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} disputes a diagnosis and the relevant parts are on hand, ${formatCharacterName(char, char)} sets them side by side and asks which observation supports the competing diagnosis.`,
+                        reason: "Examining the parts gives the disagreement a testable answer.",
+                    }],
+                },
+                unfriendly_n20_n10: {
+                    ...baseline,
+                    description: ({ char, other }) => `Given a choice of company, ${formatCharacterName(char, char)} would leave ${formatCharacterName(other, char, { type: "definite" })} to someone else.` +
+                        ` If they need ${formatPossessive([char])} protection, ${formatPronoun([char])} can stay beside them for an entire shift out of concern for their safety and still feel relieved when someone takes over.`,
+                    openToAffection: ({ char }) => ({
+                        open: "no",
+                        reason: `${formatCharacterName(char, char)} avoids physical closeness with them.`,
+                        elaborate: null,
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                            { tag: "an offered fist bump", reason: "Keeping some physical distance feels safer at this level of trust." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "no",
+                        reason: `${formatCharacterName(char, char)} expects a practical question from ${formatCharacterName(other, char, { type: "definite" })} to go better than an evening together.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} pauses and asks ${formatCharacterName(other, char, { type: "definite" })} to try the request again.`,
+                        openTo: [
+                            "a practical question",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `There is too little goodwill between them for the insult to land as teasing.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} reports a machine fault without its error code, ${formatCharacterName(char, char)} asks whether a code appeared.`,
+                        reason: "A fault code keeps an uncomfortable conversation focused.",
+                    }],
+                },
+                unpleasant_n10_0: {
+                    ...baseline,
+                    description: ({ char, other }) => `There is something about spending time with ${formatCharacterName(other, char, { type: "definite" })} that wears on ${formatCharacterName(char, char)}.` +
+                        ` The feeling is mild enough that a shared task can go smoothly.` +
+                        ` If ${formatPronoun([char])} also considers them honest or kind, ${formatPronoun([char])} might find it awkward to explain why ${formatPronoun([char])} seldom seeks them out.`,
+                    openToAffection: ({ char }) => ({
+                        open: "no",
+                        reason: `${formatCharacterName(char, char)} feels uncomfortable accepting affection.`,
+                        elaborate: null,
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                            { tag: "an offered fist bump", reason: "Keeping some physical distance feels safer at this level of trust." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "maybe",
+                        reason: `A shared job gives ${formatCharacterName(char, char)} and ${formatCharacterName(other, char, { type: "definite" })} something to talk about even when their company feels strained.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} answers ${formatCharacterName(other, char, { type: "definite" })} with a flat "Did a vending machine teach you that one?"`,
+                        openTo: [
+                            "finishing a shared task",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `${formatCharacterName(char, char)} already finds the company tiring, and jokes about robot bodies make it harder.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char }) => [{
+                        likelihood: "maybe",
+                        action: `If two repairs are competing for attention and no priority has been agreed, ${formatCharacterName(char, char)} asks which failure matters first.`,
+                        reason: "A shared task gives the exchange a natural stopping point.",
+                    }],
+                },
+                acquaintance_0_10: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} knows ${formatCharacterName(other, char, { type: "definite" })} well enough to pick up a conversation where it ended, though they have little claim on ${formatPossessive([char])} personal time.` +
+                        ` ${formatPronoun([char], { capitalize: true })} may already have a strong opinion of their skill or conduct.` +
+                        ` Knowing whose advice to ask for on shift is different for ${formatObjectPronoun([char])} from knowing whom ${formatPronoun([char])} misses when things go quiet.`,
+                    openToAffection: ({ char }) => ({
+                        open: "no",
+                        reason: `${formatCharacterName(char, char)} reserves affectionate gestures for friends.`,
+                        elaborate: null,
+                        openTo: [
+                            { tag: "an offered fist bump", reason: "Brief contact with padded knuckles leaves both people in control of the greeting." },
+                        ],
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "yes",
+                        reason: `${formatCharacterName(char, char)} knows enough about the work ${formatCharacterName(other, char, { type: "definite" })} does to enjoy comparing notes.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} taps the nameplate so ${formatCharacterName(other, char, { type: "definite" })} can read it.`,
+                        openTo: [
+                            "shop talk",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                        ],
+                        notOpenTo: [
+                            { tag: "being called a clanker", reason: `They know each other through work and have never agreed that personal nicknames are welcome.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "likely",
+                        action: `If a nearby mechanism starts making a new noise and ${formatCharacterName(other, char, { type: "definite" })} seems curious, ${formatCharacterName(char, char)} invites a guess before offering a diagnosis.`,
+                        reason: "Guessing together turns a routine repair into a low-pressure conversation.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} has just taught ${formatCharacterName(char, char)} a name for something unfamiliar, ${formatCharacterName(char, char)} tries using it and leaves room for a correction.`,
+                        reason: "Learning the local vocabulary gives the two an easy subject.",
+                    }],
+                },
+                friendly_10_20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} is pleased to see ${formatCharacterName(other, char, { type: "definite" })} and looks for small chances to continue their conversations.` +
+                        ` ${formatPronoun([char], { capitalize: true })} is still discovering what they can comfortably share.` +
+                        ` If they are unusually open with ${formatObjectPronoun([char])}, ${formatPronoun([char])} appreciates the confidence without assuming they want physical affection.`,
+                    openToAffection: ({ char }) => ({
+                        open: "no",
+                        reason: `${formatCharacterName(char, char)} is still getting to know this friend.`,
+                        elaborate: null,
+                        openTo: [
+                            { tag: "an offered fist bump", reason: "Brief contact with padded knuckles leaves both people in control of the greeting." },
+                        ],
+                        notOpenTo: [
+                            { tag: "an offered hug", reason: "An embrace brings someone inside a personal boundary before enough trust has formed." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "yes",
+                        reason: `${formatCharacterName(char, char)} looks forward to hearing ${formatCharacterName(other, char, { type: "definite" })} laugh at a bad diagnostic impression.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} taps the chassis. "One rattle and suddenly everybody is a critic."`,
+                        openTo: [
+                            "workshop banter",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                            { tag: "being called a clanker", reason: `Their workshop banter has built enough goodwill for a little teasing.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "likely",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} has just made a machinery joke and has yet to hear the diagnostic beep impression, ${formatCharacterName(char, char)} offers a demonstration.`,
+                        reason: "A deliberately bad beep is a safe invitation to join in the joke.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} politely declines the demonstration, ${formatCharacterName(char, char)} takes the hint and asks what ${formatCharacterName(other, char, { type: "definite" })} was saying before the interruption.`,
+                        reason: "Giving the conversation back keeps the joke friendly.",
+                    }],
+                },
+                goodFriend_20_35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} counts ${formatCharacterName(other, char, { type: "definite" })} among the people ${formatPronoun([char])} hopes to see when ${formatPossessive([char])} work is done.` +
+                        ` If they offer a friendly pat on the shoulder and have respected ${formatPossessive([char])} space, it can feel like an easy acknowledgment of that friendship.` +
+                        ` If they have been mean to someone, ${formatPronoun([char])} cares enough to ask them about it even at the risk of a difficult evening.`,
+                    noticesThemInACrowd: () => true,
+                    openToAffection: ({ char }) => ({
+                        open: "maybe",
+                        reason: `${formatCharacterName(char, char)} is getting comfortable with small gestures of friendship.`,
+                        elaborate: null,
+                        openTo: [
+                            { tag: "an offered hug", reason: "An invitation leaves time to decide whether close contact feels comfortable." },
+                            { tag: "an offered fist bump", reason: "Brief contact with padded knuckles leaves both people in control of the greeting." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "yes",
+                        reason: `Time together has given ${formatCharacterName(char, char)} and ${formatCharacterName(other, char, { type: "definite" })} a stock of jokes nobody else understands.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} makes one deliberate clank for ${formatCharacterName(other, char, { type: "definite" })}. "There. Now your report is accurate."`,
+                        openTo: [
+                            "trading terrible nicknames",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                            { tag: "being called a clanker", reason: `${formatCharacterName(other, char, { type: "definite" })} has a history of laughing along and stopping when asked.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "likely",
+                        action: `If ${formatCharacterName(char, char)} has just tried a new joke and ${formatCharacterName(other, char, { type: "definite" })} laughs, ${formatCharacterName(char, char)} requests a completely unscientific rating for the maintenance log.`,
+                        reason: "The rating matters less than making a familiar friend laugh.",
+                    }],
+                    proneToInitiatingAffection: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If they have just finished something difficult together and ${formatCharacterName(other, char, { type: "definite" })} seems receptive to a greeting, ${formatCharacterName(char, char)} offers a padded fist once and lets ${formatCharacterName(other, char, { type: "definite" })} close the gap.`,
+                        reason: "A familiar greeting after time apart.",
+                    }],
+                },
+                closeFriend_35_50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} makes room for ${formatCharacterName(other, char, { type: "definite" })} even on a day when ${formatPronoun([char])} would usually seek quiet.` +
+                        ` A welcome hug from this friend can comfort ${formatObjectPronoun([char])}.` +
+                        ` If ${formatPronoun([char])} doubts their word, what hurts is precisely how much they matter to ${formatObjectPronoun([char])}.` +
+                        ` ${formatPronoun([char], { capitalize: true })} can want their company while keeping a confidence to ${formatReflexive([char])}.`,
+                    noticesThemInACrowd: () => true,
+                    openToAffection: ({ char }) => ({
+                        open: "yes",
+                        reason: `${formatCharacterName(char, char)} welcomes ordinary affection from a close friend.`,
+                        elaborate: null,
+                        openTo: [
+                            { tag: "an offered hug", reason: "A familiar embrace is a reassuring greeting after time apart." },
+                            { tag: "an offered fist bump", reason: "Brief contact with padded knuckles leaves both people in control of the greeting." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "strongly yes",
+                        reason: `${formatCharacterName(char, char)} has been saving a punchline for ${formatCharacterName(other, char, { type: "definite" })} since their last conversation.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} makes a rattling noise in time. "Finally, somebody appreciates the percussion section."`,
+                        openTo: [
+                            "private running jokes",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                            { tag: "being called a clanker", reason: `Between these two friends the nickname recalls a running joke about a loose washer.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "likely",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} starts a rhythm and a loose washer is actually within reach, ${formatCharacterName(char, char)} taps out a reply and invites a second verse.`,
+                        reason: "The washer recalls a joke they invented together.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} brings back the clanker joke, ${formatCharacterName(char, char)} supplies one well-timed clank and leaves the next line to ${formatCharacterName(other, char, { type: "definite" })}.`,
+                        reason: "A shared joke works best when both friends get a turn.",
+                    }],
+                    proneToInitiatingAffection: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} asks for comfort and seems to welcome touch, ${formatCharacterName(char, char)} opens both arms once and waits for ${formatCharacterName(other, char, { type: "definite" })} to choose the distance.`,
+                        reason: "A familiar greeting after time apart.",
+                    }],
+                },
+                bestFriend_50_100: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} thinks of ${formatCharacterName(other, char, { type: "definite" })} when something happens that ${formatPronoun([char])} wants to tell someone, and feels their absence in the ordinary rhythms of ${formatPossessive([char])} day.` +
+                        ` If they respect ${formatPossessive([char])} boundaries, a familiar embrace is a cherished greeting.` +
+                        ` If they have betrayed ${formatObjectPronoun([char])}, ${formatPronoun([char])} may miss that closeness keenly even while ${formatPronoun([char])} keeps ${formatPossessive([char])} distance.`,
+                    noticesThemInACrowd: () => true,
+                    openToAffection: () => ({
+                        open: "yes",
+                        reason: "A friendly embrace is familiar and welcome.",
+                        elaborate: null,
+                        openTo: [
+                            { tag: "an offered hug", reason: "A familiar embrace is a reassuring greeting after time apart." },
+                            { tag: "an offered fist bump", reason: "Brief contact with padded knuckles leaves both people in control of the greeting." },
+                        ],
+                    }),
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "strongly yes",
+                        reason: `${formatCharacterName(char, char)} seeks out ${formatCharacterName(other, char, { type: "definite" })} even when neither has anything in particular to say.`,
+                        elaborate: `When ${formatCharacterName(other, char, { type: "definite" })} says "clanker", ${formatCharacterName(char, char)} salutes ${formatCharacterName(other, char, { type: "definite" })}. "Chief Clanker, please. I studied."`,
+                        openTo: [
+                            "old in-jokes and comfortable silence",
+                            { tag: "an apology", reason: "Acknowledging the hurt gives the two a way to repair trust." },
+                            { tag: "being called a clanker", reason: `A history of mutual teasing make this nickname feel like a private greeting.` },
+                        ],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "likely",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} seeks company after a tiring day and has yet to talk about it, ${formatCharacterName(char, char)} makes room nearby and asks whether ${formatCharacterName(other, char, { type: "definite" })} wants to vent or sit quietly.`,
+                        reason: "Their friendship makes unhurried time together worthwhile.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} chooses quiet, ${formatCharacterName(char, char)} settles alongside and lets ${formatCharacterName(other, char, { type: "definite" })} be the first to speak again.`,
+                        reason: "Quiet company can be enough between close friends.",
+                    }],
+                    proneToInitiatingAffection: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If they are reuniting after time apart and ${formatCharacterName(other, char, { type: "definite" })} has signaled that a hug would be welcome, ${formatCharacterName(char, char)} offers an embrace and waits.`,
+                        reason: "A familiar greeting after time apart.",
+                    }],
+                },
+            },
 
-        // Engineering and science
-        addBondTrigger(
-            ["diagnosing a malfunction", "tracing a fault to its cause"],
-            (_self, other) => `did ${other} correctly identify the cause of an equipment fault?`,
-            { competence: 2 }, "correctly diagnosed an equipment fault",
-        );
-        addBondTrigger(
-            ["repairing broken equipment", "checking that a repair worked"],
-            (_self, other) => `did ${other} complete a repair that demonstrably restored function?`,
-            { competence: 2 }, "completed a working repair",
-        );
-        addBondTrigger(
-            ["explaining a scientific principle", "teaching how a physical process works"],
-            (_self, other) => `did ${other} give an accurate explanation of a scientific principle?`,
-            { competence: 1 }, "correctly explained a scientific principle",
-        );
-        addBondTrigger(
-            ["testing a hypothesis", "comparing predictions with measurements"],
-            (_self, other) => `did ${other} test a stated hypothesis against actual measurements?`,
-            { competence: 1.5 }, "tested a hypothesis against measurements",
-        );
-        addBondTrigger(
-            ["interpreting experimental results", "finding a mistake in data analysis"],
-            (_self, other) => `did ${other} draw a demonstrably incorrect conclusion from scientific evidence?`,
-            { competence: -1 }, "misinterpreted scientific evidence",
-        );
-        addBondTrigger(
-            ["a repair going wrong", "a mistake damaging equipment"],
-            (_self, other) => `did ${other} make a technical error that made an equipment fault worse?`,
-            { competence: -2 }, "made a technical error that worsened a fault",
-        );
+            competence: {
+                neutral_0_10: baseline,
+                totallyIncompetent_n100_n50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who could miss both the fault in a system and the damage caused by their attempted repair.` +
+                        ` If they are honest, ${formatPronoun([char])} values an accurate account of what they touched.` +
+                        ` If they are dear to ${formatObjectPronoun([char])}, ${formatPronoun([char])} takes care to preserve their dignity while taking responsibility for work that could hurt someone.`,
+                },
+                deeplyIncompetent_n50_n35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} doubts that ${formatCharacterName(other, char, { type: "definite" })} can recognize when a familiar procedure has gone wrong.` +
+                        ` Even if they can recite the instructions, ${formatPronoun([char])} wants someone alongside them who understands why the steps matter.` +
+                        ` A willingness to ask for help makes that partnership easier.`,
+                },
+                incompetent_n35_n20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} believes ${formatCharacterName(other, char, { type: "definite" })} can carry out individual steps yet struggles to put them together unaided.` +
+                        ` If ${formatPronoun([char])} trusts their judgment about their own limits, ${formatPronoun([char])} is comfortable letting them call ${formatObjectPronoun([char])} over at a difficult point.` +
+                        ` If they routinely conceal mistakes, ${formatPronoun([char])} feels ${formatPronoun([char])} must see the result ${formatReflexive([char])}.`,
+                },
+                mediocre_n20_n10: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as able to get through straightforward work, with little margin when something unusual happens.` +
+                        ` If they are conscientious, ${formatPronoun([char])} appreciates their steady contribution and makes the awkward parts ${formatPossessive([char])} own.` +
+                        ` ${formatPronoun([char], { capitalize: true })} would hesitate to leave a whole shift depending on their improvisation.`,
+                },
+                barelyCompetent_n10_0: {
+                    ...baseline,
+                    description: ({ char, other }) => `In the estimation of ${formatCharacterName(char, char)}, ${formatCharacterName(other, char, { type: "definite" })} can just about manage the task at hand.` +
+                        ` An ordinary result comes as no surprise, though an unexpected complication could still leave them stuck.` +
+                        ` If they welcome guidance, a discreet offer to stay nearby feels sufficient.`,
+                },
+                somewhatCompetent_10_20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} credits ${formatCharacterName(other, char, { type: "definite" })} with enough practical sense to handle routine work independently.` +
+                        ` If they tend to exaggerate, ${formatPronoun([char])} still judges the work ${formatPronoun([char])} has seen on its merits.` +
+                        ` ${formatPossessive([char], { capitalize: true })} uncertainty concerns where their ability runs out once the familiar procedure stops working.`,
+                },
+                competent_20_35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} regards ${formatCharacterName(other, char, { type: "definite" })} as someone who understands the work well enough to choose a sound approach and explain it.` +
+                        ` If they are personally difficult, ${formatPronoun([char])} can still let them lead a job in their field.` +
+                        ` ${formatPossessive([char], { capitalize: true })} reasons for wanting a second opinion, if any, concern their intentions or candor.`,
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "maybe",
+                        reason: `A second reading from ${formatCharacterName(other, char, { type: "definite" })} could catch an intermittent fault.`,
+                        elaborate: null,
+                        openTo: ["comparing repair notes"],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If a reading looks inconsistent and a diagnostic probe is available, ${formatCharacterName(char, char)} offers ${formatCharacterName(other, char, { type: "definite" })} the probe for an independent measurement.`,
+                        reason: "An independent measurement can reveal a fault the first reading missed.",
+                    }],
+                },
+                highlyCompetent_35_50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} expects ${formatCharacterName(other, char, { type: "definite" })} to recognize a pattern that even experienced hands might overlook.` +
+                        ` If ${formatPronoun([char])} trusts them, their diagnosis can make ${formatObjectPronoun([char])} reconsider ${formatPossessive([char])} own first reading.` +
+                        ` If ${formatPronoun([char])} suspects ill intent, ${formatPronoun([char])} is careful what access ${formatPronoun([char])} gives someone who understands local systems so well.`,
+                },
+                masterOfTheCraft_50_100: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as a master whose understanding runs deep enough to invent a solution when the manual has nothing to offer.` +
+                        ` If they are deceitful, that mastery makes a false explanation especially hard for ${formatObjectPronoun([char])} to detect.` +
+                        ` If they are generous, ${formatPronoun([char])} treasures the chance to listen while they work through a problem aloud.`,
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "maybe",
+                        reason: `${formatCharacterName(char, char)} wants to learn how ${formatCharacterName(other, char, { type: "definite" })} calibrates the instrument by ear.`,
+                        elaborate: null,
+                        openTo: ["learning a repair technique"],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} is about to calibrate an instrument and has time for an observer, ${formatCharacterName(char, char)} asks permission to watch this adjustment.`,
+                        reason: "Watching the adjustment would teach more than reading the manual again.",
+                    }],
+                },
+            },
 
-        // Trust
-        addBondTrigger(
-            ["keeping a promise", "fulfilling a commitment"],
-            (_self, other) => `did ${other} actually follow through on a promise?`,
-            { trust: 1 }, "kept a promise",
-        );
-        addBondTrigger(
-            ["admitting a mistake", "taking responsibility for an error"],
-            (_self, other) => `did ${other} voluntarily admit a consequential mistake they made?`,
-            { trust: 2 }, "voluntarily admitted a consequential mistake",
-        );
-        addBondTrigger(
-            ["deceiving someone", "deliberately concealing the truth"],
-            (_self, other) => `did ${other} knowingly give someone a misleading account?`,
-            { trust: -2 }, "deliberately misled someone",
-        );
-        addBondTrigger(
-            ["revealing a secret", "betraying someone's confidence"],
-            (_self, other) => `did ${other} reveal information entrusted to them in confidence?`,
-            { trust: -3 }, "betrayed a confidence",
-        );
+            creep: {
+                neutral_0_10: baseline,
+                creep_10_20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} feels that ${formatCharacterName(other, char, { type: "definite" })} takes liberties with ${formatPossessive([char])} attention or ${formatPossessive([char])} space.` +
+                        ` With a friend ${formatPronoun([char])} might wonder whether an old familiarity has made them careless.` +
+                        ` How they respond to a clear request for space matters more to ${formatObjectPronoun([char])} than how harmless the original gesture looked.`,
+                    openToAffection: ({ char }) => ({ open: "no", reason: `Boundary pushing makes ${formatCharacterName(char, char)} uneasy.`, elaborate: null }),
+                },
+                obsessive_20_35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} feels that ${formatCharacterName(other, char, { type: "definite" })} has begun to treat access to ${formatObjectPronoun([char])} as something they are owed.` +
+                        ` A gesture that would ordinarily please ${formatObjectPronoun([char])} becomes uncomfortable if they repeat it after ${formatPronoun([char])} has asked them to stop.` +
+                        ` If ${formatPronoun([char])} cares about them, having to insist on distance is painful.`,
+                    openToAffection: () => ({ open: "strongly no", reason: "Unwanted attention makes contact unwelcome.", elaborate: null }),
+                },
+                stalker_35_50: {
+                    ...baseline,
+                    description: ({ char, other }) => `To ${formatCharacterName(char, char)}, attention from ${formatCharacterName(other, char, { type: "definite" })} feels like surveillance.` +
+                        ` If they appear somewhere ${formatPronoun([char])} went for privacy, ${formatPronoun([char])} wonders how they knew to find ${formatObjectPronoun([char])} there.` +
+                        ` Even if ${formatPronoun([char])} normally trusts their explanations, ${formatPronoun([char])} wants control over who knows ${formatPossessive([char])} whereabouts and company ${formatPronoun([char])} chose for ${formatReflexive([char])}.`,
+                    noticesThemInACrowd: () => true,
+                    openToAffection: ({ char }) => ({ open: "strongly no", reason: `${formatCharacterName(char, char)} wants distance from someone who follows ${formatObjectPronoun([char])}.`, elaborate: null }),
+                },
+                abuser_50_100: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as someone willing to override ${formatPossessive([char])} refusal and take control of what happens to ${formatPossessive([char])} body.` +
+                        ` If ${formatPronoun([char])} still loves their company in other circumstances, that attachment makes the violation especially painful.` +
+                        ` ${formatPronoun([char], { capitalize: true })} refuses contact and wants someone present who will take ${formatPossessive([char])} refusal seriously.`,
+                    noticesThemInACrowd: () => true,
+                    openToAffection: ({ char }) => ({ open: "strongly no", reason: `${formatCharacterName(char, char)} refuses contact when ${formatPossessive([char])} boundaries are violated.`, elaborate: null }),
+                },
+            },
 
-        // Maliciousness
-        addBondTrigger(
-            ["making a sacrifice for someone", "putting someone else's needs first"],
-            (_self, other) => `did ${other} help someone at a real cost to themselves?`,
-            { maliciousness: -2 }, "helped someone at personal cost",
-        );
-        addBondTrigger(
-            ["making amends", "repairing the harm done to someone"],
-            (_self, other) => `did ${other} take action to make amends for harm they caused?`,
-            { maliciousness: -1 }, "made amends for hurting someone",
-        );
-        addBondTrigger(
-            ["humiliating someone", "ridiculing someone in front of others"],
-            (_self, other) => `did ${other} deliberately humiliate someone?`,
-            { maliciousness: 1 }, "deliberately humiliated someone",
-        );
-        addBondTrigger(
-            ["exploiting a vulnerable person", "taking advantage of someone in distress"],
-            (_self, other) => `did ${other} take advantage of another person's vulnerability?`,
-            { maliciousness: 2 }, "exploited someone vulnerable",
-        );
+            romance: {
+                noRomanticInterest_0_10: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees no courtship in ${formatPossessive([char])} connection with ${formatCharacterName(other, char, { type: "definite" })}.` +
+                        ` If they are close, the small things ${formatPronoun([char])} remembers about them belong to the texture of friendship.` +
+                        ` ${formatPronoun([char], { capitalize: true })} can treasure those details without reading a romantic invitation into them.`,
+                },
+                slightRomanticInterest_10_20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(other, char, { type: "definite" })} has caught the attention of ${formatCharacterName(char, char)} in a way that makes an exchange linger in ${formatPossessive([char])} mind.` +
+                        ` If a gesture could be flirtation, ${formatPronoun([char])} wonders how they meant it.` +
+                        ` For ${formatObjectPronoun([char])} the interest is curiosity about what they mean to one another, and a friendly answer can satisfy it.`,
+                },
+                romanticInterest_20_35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} feels a particular pull toward understanding ${formatCharacterName(other, char, { type: "definite" })} and how they see ${formatObjectPronoun([char])}.` +
+                        ` If they call that feeling romantic, ${formatPronoun([char])} tries to find words for what ${formatPronoun([char])} can actually share with them.` +
+                        ` If they scarcely know each other, ${formatPronoun([char])} recognizes how much of ${formatPossessive([char])} fascination rests on unanswered questions.`,
+                },
+                strongRomanticInterest_35_50: {
+                    ...baseline,
+                    description: ({ char, other }) => `To ${formatCharacterName(char, char)}, the prospect of a connection with ${formatCharacterName(other, char, { type: "definite" })} carries unusual emotional weight.` +
+                        ` If they are friends, ${formatPronoun([char])} may want to tell them how much their presence shapes ${formatPossessive([char])} day.` +
+                        ` If they are at odds, ${formatPronoun([char])} can be preoccupied by what passes between them while still wanting space.` +
+                        ` ${formatPronoun([char], { capitalize: true })} understands that intensity as a longing for connection and has no wish for intimate contact.`,
+                },
+                deepInLove_50_100: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} feels that what happens between ${formatObjectPronoun([char])} and ${formatCharacterName(other, char, { type: "definite" })} matters profoundly, even if ${formatPronoun([char])} struggles to name the feeling.` +
+                        ` With a trusted friend ${formatPronoun([char])} might express it through years of shared routines.` +
+                        ` With someone ${formatPronoun([char])} fears, it may surface as grief for a companionship ${formatPronoun([char])} cannot safely have.` +
+                        ` Sexual desire has no part in how ${formatPronoun([char])} experiences either bond.`,
+                },
+            },
 
-        // Personal boundaries
-        addBondTrigger(
-            ["respecting a refusal", "stepping back when asked"],
-            (self, other) => `did ${other} honor a request from ${self} for personal space?`,
-            { creep: -1 }, "honored his request for space",
-        );
-        addBondTrigger(
-            ["ignoring a request to stop", "persisting with unwanted attention"],
-            (self, other) => `did ${other} continue giving ${self} unwanted attention after he asked them to stop?`,
-            { creep: 2 }, "persisted after he asked them to stop",
-        );
-        addBondTrigger(
-            ["unwanted physical contact", "ignoring a refusal of touch"],
-            (self, other) => `did ${other} touch ${self} against his expressed wishes?`,
-            { creep: 3 }, "touched him against his expressed wishes",
-        );
+            maliciousness: {
+                neutral_0_10: baseline,
+                mischievous_10_20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees a streak of mischief in ${formatCharacterName(other, char, { type: "definite" })} and expects them to test what they can get away with.` +
+                        ` If ${formatPronoun([char])} thinks them kind at heart, ${formatPronoun([char])} can enjoy the joke with them.` +
+                        ` The moment someone else is left to bear the cost, ${formatPronoun([char])} wants to know whether they noticed.`,
+                },
+                bad_20_35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} thinks ${formatCharacterName(other, char, { type: "definite" })} can be mean when being considerate would cost them something.` +
+                        ` If they have treated ${formatObjectPronoun([char])} warmly, ${formatPronoun([char])} can believe the warmth was sincere and still be troubled by how they treat someone with less power.` +
+                        ` ${formatPronoun([char], { capitalize: true })} pays attention to what they do when that person asks for amends.`,
+                },
+                evil_35_50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} believes ${formatCharacterName(other, char, { type: "definite" })} is willing to cause real suffering to get their way.` +
+                        ` If ${formatPronoun([char])} trusts them to tell the truth, a candid explanation of their motives may leave ${formatObjectPronoun([char])} more disturbed.` +
+                        ` ${formatPronoun([char], { capitalize: true })} weighs a request for help by what it would let them do to someone else.`,
+                },
+                pureEvil_50_75: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} suspects that for ${formatCharacterName(other, char, { type: "definite" })}, another person's distress can be part of the reward.` +
+                        ` A favor offered to ${formatObjectPronoun([char])} personally leaves ${formatObjectPronoun([char])} wondering who else might pay for it.` +
+                        ` If they are friends, ${formatPronoun([char])} has to reckon with the possibility that their kindness to ${formatObjectPronoun([char])} is a privilege other people never receive.`,
+                },
+                satanHimself_75_100: {
+                    ...baseline,
+                    description: ({ char, other }) => `In the judgment of ${formatCharacterName(char, char)}, ${formatCharacterName(other, char, { type: "definite" })} would seek out a vulnerability simply because exploiting it could make someone suffer.` +
+                        ` If they are highly capable, their patience and ingenuity frighten ${formatObjectPronoun([char])}.` +
+                        ` If they depend on ${formatObjectPronoun([char])} for care, ${formatPronoun([char])} still attends to their immediate safety while guarding the people who could be hurt by giving them access or authority.`,
+                },
+                good_n10_0: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} gets the impression that ${formatCharacterName(other, char, { type: "definite" })} would usually prefer to leave things a little better for the next person.` +
+                        ` If ${formatPronoun([char])} finds them annoying, a small kindness can earn a sincere thank-you without making their company any easier.` +
+                        ` ${formatPronoun([char], { capitalize: true })} gives good intentions some weight when an outcome is ambiguous.`,
+                },
+                virtuous_n20_n10: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who considers the people affected by a decision, including people who are absent when it is made.` +
+                        ` If they disagree with ${formatObjectPronoun([char])}, ${formatPronoun([char])} looks for the interest they may be defending.` +
+                        ` ${formatPronoun([char], { capitalize: true })} can respect their purpose while questioning whether their plan will serve it.`,
+                },
+                aPureSoul_n35_n20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees generosity in ${formatCharacterName(other, char, { type: "definite" })} that ${formatPronoun([char])} expects to survive inconvenience and personal cost.` +
+                        ` If they have poor judgment, ${formatPronoun([char])} worries that a sincere offer of help could put them or its recipient in trouble.` +
+                        ` ${formatPronoun([char], { capitalize: true })} would like to help the kindness succeed.`,
+                },
+                anAngel_n50_n35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} believes ${formatCharacterName(other, char, { type: "definite" })} would notice the person everyone else had passed by and stay until help arrived.` +
+                        ` If they need protection themselves, ${formatPronoun([char])} worries about who looks after them while they are looking after everyone else.` +
+                        ` If they dislike ${formatObjectPronoun([char])}, ${formatPronoun([char])} still believes they would extend that care to ${formatObjectPronoun([char])} in an emergency.`,
+                },
+                incapableOfWrong_n100_n50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} finds it almost unimaginable that ${formatCharacterName(other, char, { type: "definite" })} would knowingly choose cruelty.` +
+                        ` If they lied, ${formatPronoun([char])} would first wonder whom they were trying to shield.` +
+                        ` That generous reading of their motive can coexist with serious doubts about whether it is wise to rely on what they say.`,
+                },
+            },
 
-        // Need for protection
-        addBondTrigger(
-            ["helping someone escape danger", "assisting someone to safety"],
-            (_self, other) => `did ${other} need another person's help to reach safety?`,
-            { caretaker: 1 }, "needed help reaching safety",
-        );
-        addBondTrigger(
-            ["needing continuous protection", "staying with someone to keep them safe"],
-            (_self, other) => `did ${other} depend on sustained protection to remain safe?`,
-            { caretaker: 2 }, "depended on sustained protection to stay safe",
-        );
-        addBondTrigger(
-            ["managing a hazard independently", "reaching safety unaided"],
-            (_self, other) => `did ${other} handle a danger safely without assistance?`,
-            { caretaker: -1 }, "handled a danger safely without assistance",
-        );
+            trust: {
+                neutral_0_10: baseline,
+                betrayerMasterOfLies_n100_n50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as a master of deceit who could betray anyone, even a close companion, the moment it suited them.` +
+                        ` ${formatPronoun([char], { capitalize: true })} thinks they could build a convincing lie almost entirely out of things ${formatPronoun([char])} knows to be true.` +
+                        ` If they are friends, ${formatPronoun([char])} may admire how they could talk their way out of anything and still keep a vulnerable person's secret out of their hands.` +
+                        ` A promise from someone ${formatPronoun([char])} cares for can mean a great deal to ${formatObjectPronoun([char])} emotionally and give ${formatObjectPronoun([char])} very little assurance about what they will do.`,
+                },
+                extremelyDeceitful_n50_n35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} expects ${formatCharacterName(other, char, { type: "definite" })} to shape an entire account around what they want the listener to believe.` +
+                        ` Even a volunteered admission may strike ${formatObjectPronoun([char])} as carefully chosen.` +
+                        ` If ${formatPronoun([char])} considers them compassionate, ${formatPronoun([char])} can imagine them lying to spare someone's feelings and still need an independent account before ${formatPronoun([char])} acts.`,
+                },
+                deceitful_n35_n20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} thinks ${formatCharacterName(other, char, { type: "definite" })} will knowingly bend the truth when there is something to gain.` +
+                        ` ${formatPronoun([char], { capitalize: true })} puts more weight on an account that costs them something to admit than on one that neatly excuses their conduct.` +
+                        ` If they are friends, ${formatPronoun([char])} may give them a chance to tell ${formatObjectPronoun([char])} privately what really happened.`,
+                },
+                questionable_n20_n10: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} feels that an explanation from ${formatCharacterName(other, char, { type: "definite" })} can sound a little too tidy.` +
+                        ` If ${formatPronoun([char])} respects their competence, a gap in their story is harder for ${formatObjectPronoun([char])} to dismiss as simple confusion.` +
+                        ` ${formatPronoun([char], { capitalize: true })} leaves room for an innocent explanation and listens for whether it accounts for the missing detail.`,
+                },
+                unreliable_n10_0: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} feels that a promise from ${formatCharacterName(other, char, { type: "definite" })} can slip between intention and follow-through.` +
+                        ` If they are kind, ${formatPronoun([char])} may believe every word at the time they say it and still make a backup arrangement.` +
+                        ` What ${formatPronoun([char])} doubts is whether the promised thing will actually happen.`,
+                },
+                trustworthy_10_20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} usually accepts what ${formatCharacterName(other, char, { type: "definite" })} tells ${formatObjectPronoun([char])} about ordinary affairs.` +
+                        ` If the matter is outside their expertise, ${formatPronoun([char])} can believe they are reporting exactly what they saw and still ask someone else what it means.` +
+                        ` With an acquaintance, this everyday confidence may be all the trust they have needed so far.`,
+                },
+                honest_20_35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} believes ${formatCharacterName(other, char, { type: "definite" })} tries to give ${formatObjectPronoun([char])} a fair account, including details that weaken their own case.` +
+                        ` If the two of them are on poor terms, ${formatPronoun([char])} can take their account seriously even when ${formatPronoun([char])} dislikes hearing it.` +
+                        ` An honest disagreement makes ${formatObjectPronoun([char])} curious about what each of them saw.`,
+                },
+                veryHonest_35_50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who would sooner admit a painful truth than let ${formatObjectPronoun([char])} act on a comfortable falsehood.` +
+                        ` From a close friend ${formatPronoun([char])} values that candor even when it stings.` +
+                        ` From an opponent it means a blunt warning deserves ${formatPossessive([char])} full attention.`,
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "maybe",
+                        reason: `${formatCharacterName(char, char)} trusts ${formatCharacterName(other, char, { type: "definite" })} to point out a mistake before it hurts someone.`,
+                        elaborate: null,
+                        openTo: ["a candid second opinion"],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(char, char)} is about to commit to a decision and ${formatCharacterName(other, char, { type: "definite" })} has yet to weigh in, ${formatCharacterName(char, char)} asks which assumption ${formatCharacterName(other, char, { type: "definite" })} would challenge first.`,
+                        reason: "An honest second opinion is useful before a decision becomes difficult to reverse.",
+                    }],
+                },
+                incorruptible_50_100: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} believes the word of ${formatCharacterName(other, char, { type: "definite" })} would hold even if lying could buy safety, favor, or forgiveness.` +
+                        ` If they mean someone harm, ${formatPronoun([char])} takes a declared intention as a credible danger.` +
+                        ` If ${formatPronoun([char])} doubts their skill, ${formatPronoun([char])} trusts them to describe exactly what they tried while reserving judgment on whether it worked.`,
+                },
+            },
+
+            caretaker: {
+                neutral_0_10: baseline,
+                needsSomeProtection_10_20: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who could use a second pair of eyes when a hazard is easy to miss.` +
+                        ` If they know the equipment better than ${formatPronoun([char])} does, ${formatPronoun([char])} asks what sort of support would actually help.` +
+                        ` ${formatPronoun([char], { capitalize: true })} sees no reason to take a task out of their hands merely because they might need a warning.`,
+                },
+                needsProtection_20_35: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} thinks ${formatCharacterName(other, char, { type: "definite" })} faces risks they would have difficulty managing alone.` +
+                        ` If they are a stranger or someone ${formatPronoun([char])} dislikes, ${formatPronoun([char])} still feels responsible for offering a safe route through unfamiliar surroundings.` +
+                        ` ${formatPronoun([char], { capitalize: true })} first asks what they can manage and where they would like ${formatObjectPronoun([char])} beside them.`,
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "maybe",
+                        reason: `Talking through the route lets ${formatCharacterName(other, char, { type: "definite" })} choose the help that feels useful.`,
+                        elaborate: null,
+                        openTo: ["planning a safe route"],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If there is a hazard ahead and ${formatCharacterName(other, char, { type: "definite" })} has yet to say what help would be welcome, ${formatCharacterName(char, char)} offers a choice between directions and company.`,
+                        reason: "Asking first gives the person at risk control over the help they receive.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If ${formatCharacterName(other, char, { type: "definite" })} has chosen directions, ${formatCharacterName(char, char)} describes the next safe landmark and steps aside.`,
+                        reason: "Following the stated preference leaves the person asking for help in charge of the journey.",
+                    }],
+                },
+                needsALotOfProtection_35_50: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} feels that leaving ${formatCharacterName(other, char, { type: "definite" })} alone in a dangerous situation could expose them to harm before help arrived.` +
+                        ` If they are highly capable, ${formatPronoun([char])} looks to them to decide what needs doing while ${formatPronoun([char])} handles whatever they cannot safely do themselves.` +
+                        ` If they are wary of ${formatObjectPronoun([char])}, ${formatPronoun([char])} tries to find a helper they would welcome.`,
+                },
+                needsConstantProtection_50_100: {
+                    ...baseline,
+                    description: ({ char, other }) => `${formatCharacterName(char, char)} sees the safety of ${formatCharacterName(other, char, { type: "definite" })} as something that needs continuous attention.` +
+                        ` If ${formatPronoun([char])} must leave, ${formatPronoun([char])} wants to know who will notice when they need help and whether they can reach that person.` +
+                        ` Even if ${formatPronoun([char])} regards them as dangerous or deceitful, ${formatPronoun([char])} takes their vulnerability seriously and looks for an arrangement that also keeps others safe.`,
+                    noticesThemInACrowd: () => true,
+                    openToSocialInteractions: ({ char, other }) => ({
+                        open: "maybe",
+                        reason: `${formatCharacterName(char, char)} needs to know where ${formatCharacterName(other, char, { type: "definite" })} wants to meet if they get separated.`,
+                        elaborate: null,
+                        openTo: ["arranging a check-in"],
+                    }),
+                    proneToInitiatingSocialInteractions: ({ char, other }) => [{
+                        likelihood: "maybe",
+                        action: `If a real disruption could separate them and they have no meeting place, ${formatCharacterName(char, char)} asks ${formatCharacterName(other, char, { type: "definite" })} to pick a recognizable landmark.`,
+                        reason: "A meeting point makes it easier to reconnect if communications fail.",
+                    }, {
+                        likelihood: "maybe",
+                        action: `If a meeting point has already been agreed and the route becomes impassable, ${formatCharacterName(char, char)} suggests a reachable alternative.`,
+                        reason: "Changing conditions can make an earlier plan unsafe.",
+                    }],
+                },
+            },
+        }), "@characters/dema-basic/Dema");
     }
 }

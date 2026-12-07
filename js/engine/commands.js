@@ -1,5 +1,5 @@
 import { DEngine } from "./index.js";
-import { getExternalDescriptionOfCharacter, getFamilyBondRelation, isCharacterShelteredFromWeather, whatIsWeatherLikeForCharacter } from "./util/character-info.js";
+import { getExternalDescriptionOfCharacter, getObjectiveFamilyBondRelation, isCharacterShelteredFromWeather, whatIsWeatherLikeForCharacter } from "./util/character-info.js";
 import { makeTimestamp } from "./util/messages.js";
 import { getWeatherSystemForLocationAndWeather } from "./util/world.js";
 
@@ -296,35 +296,43 @@ export const commands = {
             if (!otherCharacter) {
                 return `Character "${otherCharacterId}" not found. Use /id <name> to look up a character's id.`;
             }
-            const foundBond = engine.getDEObject().bonds[characterId].active.find(bond => bond.towards === otherCharacterId);
+            const foundBond = engine.getDEObject().utils.bonds.getBondTowards(characterId, otherCharacterId);
             if (!foundBond) {
                 return `No active bond found from "${characterId}" towards "${otherCharacterId}".`;
             }
 
-            const isFamilyOfType = getFamilyBondRelation(character, otherCharacter);
+            const isFamilyOfType = getObjectiveFamilyBondRelation(character, otherCharacter);
 
-            return `Friendship/Foe Axis value [-100,100]: ${foundBond.bond}\n` +
-            `Bond2/Romance value [0,100]: ${foundBond.bond2}\n` +
-            `Stranger Axis [false, true]: ${foundBond.stranger}\n` +
-            `Family relationship (if any): ${isFamilyOfType || "None"}`;
+            let result = "";
+            for (const [key, value] of Object.entries(foundBond.bondValue)) {
+                result += `${key}: ${value}\n`;
+            }
+
+            return `${result}` +
+            `Knows As: ${foundBond.knowsAs.join(", ")}\n` +
+            `Believed Family Relationship: ${foundBond.seesAsFamilyRelation}\n` +
+            `Believed Gender: ${foundBond.seesAsGender}\n` +
+            `Objective Family relationship (if any): ${isFamilyOfType || "None"}`;
         },
         help: "Displays the first bond value between two characters (by id). Arguments are comma-separated.",
         cheat: true,
         args: ["<character id>", "<towards character id>"],
     },
-    "setfirstbondvaluefor": {
+    "setbondvaluefor": {
         run: async (engine, args) => {
             if (!engine.deObject) {
                 throw new Error("DEngine not initialized");
             }
-            if (args.length < 3) {
-                return "Usage: /setfirstbondvaluefor <character id>, <towards character id>, <bond value [-100,100]>";
+            if (args.length < 5) {
+                return "Usage: /setbondvaluefor <character id>, <towards character id>, <bond value id>, <reason>, <bond value [number]>";
             }
             const characterId = args[0];
             const otherCharacterId = args[1];
-            const bondValue = parseInt(args[2]);
+            const bondValueId = args[2];
+            const reason = args[3];
+            const bondValue = parseInt(args[4]);
             if (isNaN(bondValue) || bondValue < -100 || bondValue > 100) {
-                return `Invalid bond value "${args[2]}". Bond value must be an integer between -100 and 100.`;
+                return `Invalid bond value "${bondValue}". Bond value must be an integer between -100 and 100.`;
             }
             const character = engine.deObject.characters[characterId];
             const otherCharacter = engine.deObject.characters[otherCharacterId];
@@ -334,266 +342,16 @@ export const commands = {
             if (!otherCharacter) {
                 return `Character "${otherCharacterId}" not found.`;
             }
-            const foundBond = engine.getDEObject().bonds[characterId].active.find(bond => bond.towards === otherCharacterId);
-            if (!foundBond) {
-                engine.deObject.bonds[characterId].active.push({
-                    towards: otherCharacterId,
-                    bond: bondValue,
-                    bond2: 0,
-                    stranger: true,
-                    createdAt: engine.deObject.currentTime,
-                    knowsAs: [],
-                    seesAs: {
-                        sex: otherCharacter.sex,
-                        genderAppearance: otherCharacter.genderAppearance <= 0.25 ? "male" : (otherCharacter.genderAppearance >= 0.75 ? "female" : "ambiguous"),
-                        origin: "knowledge",
-                        pronouns: otherCharacter.pronouns,
-                    },
-                    believesDead: false,
-                    undoableShifts: {},
-                });
-                return `No active bond found from "${characterId}" towards "${otherCharacterId}". A new bond has been created with the specified bond value.`;
-            }
 
-            foundBond.bond = bondValue;
-            return `The bond value from "${characterId}" towards "${otherCharacterId}" has been updated to ${bondValue}.`;
+            engine.getDEObject().utils.bonds.shiftBond(characterId, otherCharacterId, {
+                [bondValueId]: bondValue,
+            }, reason, true);
+
+            return `The bond value from "${characterId}" towards "${otherCharacterId}" has been updated to ${bondValue} for reason: "${reason}".`;
         },
         help: "Sets the first bond value between two characters (by id). This is the value on the axis of friendship vs enmity, where -100 is an extreme enemy, 0 is neutral, and 100 is an extreme friend. Arguments are comma-separated.",
         cheat: true,
         args: ["<character id>", "<towards character id>", "<bond value [-100,100]>"],
-    },
-    "setsecondbondvaluefor": {
-        run: async (engine, args) => {
-            if (!engine.deObject) {
-                throw new Error("DEngine not initialized");
-            }
-            if (args.length < 3) {
-                return "Usage: /setsecondbondvaluefor <character id>, <towards character id>, <bond2 value [0,100]>";
-            }
-            const characterId = args[0];
-            const otherCharacterId = args[1];
-            const bondValue = parseInt(args[2]);
-            if (isNaN(bondValue) || bondValue < 0 || bondValue > 100) {
-                return `Invalid bond2 value "${args[2]}". Bond2 value must be an integer between 0 and 100.`;
-            }
-            const character = engine.deObject.characters[characterId];
-            const otherCharacter = engine.deObject.characters[otherCharacterId];
-            if (!character) {
-                return `Character "${characterId}" not found.`;
-            }
-            if (!otherCharacter) {
-                return `Character "${otherCharacterId}" not found.`;
-            }
-            const foundBond = engine.getDEObject().bonds[characterId].active.find(bond => bond.towards === otherCharacterId);
-            if (!foundBond) {
-                engine.deObject.bonds[characterId].active.push({
-                    towards: otherCharacterId,
-                    bond: 0,
-                    bond2: bondValue,
-                    stranger: true,
-                    createdAt: engine.deObject.currentTime,
-                    knowsAs: [],
-                    seesAs: {
-                        sex: otherCharacter.sex,
-                        genderAppearance: otherCharacter.genderAppearance <= 0.25 ? "male" : (otherCharacter.genderAppearance >= 0.75 ? "female" : "ambiguous"),
-                        origin: "knowledge",
-                        pronouns: otherCharacter.pronouns,
-                    },
-                    believesDead: false,
-                    undoableShifts: {},
-                });
-                return `No active bond found from "${characterId}" towards "${otherCharacterId}". A new bond has been created with the specified bond2 value.`;
-            }
-            foundBond.bond2 = bondValue;
-            return `The bond2 value from "${characterId}" towards "${otherCharacterId}" has been updated to ${bondValue}.`;
-        },
-        help: "Sets the second bond value between two characters (by id). This is the romance/intimacy axis, where 0 is none and 100 is maximum. Arguments are comma-separated.",
-        cheat: true,
-        args: ["<character id>", "<towards character id>", "<bond2 value [0,100]>"],
-    },
-    "setstrangervaluefor": {
-        run: async (engine, args) => {
-            if (!engine.deObject) {
-                throw new Error("DEngine not initialized");
-            }
-            if (args.length < 3) {
-                return "Usage: /setstrangervaluefor <character id>, <towards character id>, <true|false>";
-            }
-            const characterId = args[0];
-            const otherCharacterId = args[1];
-            const strangerRaw = args[2].toLowerCase();
-            if (strangerRaw !== "true" && strangerRaw !== "false") {
-                return `Invalid stranger value "${args[2]}". Must be "true" or "false".`;
-            }
-            const strangerValue = strangerRaw === "true";
-            const character = engine.deObject.characters[characterId];
-            const otherCharacter = engine.deObject.characters[otherCharacterId];
-            if (!character) {
-                return `Character "${characterId}" not found.`;
-            }
-            if (!otherCharacter) {
-                return `Character "${otherCharacterId}" not found.`;
-            }
-            const foundBond = engine.getDEObject().bonds[characterId].active.find(bond => bond.towards === otherCharacterId);
-            if (!foundBond) {
-                engine.deObject.bonds[characterId].active.push({
-                    towards: otherCharacterId,
-                    bond: 0,
-                    bond2: 0,
-                    stranger: strangerValue,
-                    createdAt: engine.deObject.currentTime,
-                    knowsAs: [],
-                    seesAs: {
-                        sex: otherCharacter.sex,
-                        genderAppearance: otherCharacter.genderAppearance <= 0.25 ? "male" : (otherCharacter.genderAppearance >= 0.75 ? "female" : "ambiguous"),
-                        origin: "knowledge",
-                        pronouns: otherCharacter.pronouns,
-                    },
-                    believesDead: false,
-                    undoableShifts: {},
-                });
-                return `No active bond found from "${characterId}" towards "${otherCharacterId}". A new bond has been created with the specified stranger value.`;
-            }
-            foundBond.stranger = strangerValue;
-            return `The stranger value from "${characterId}" towards "${otherCharacterId}" has been updated to ${strangerValue}.`;
-        },
-        help: "Sets the stranger flag on a bond between two characters (by id). When true, the character treats the other as a stranger; when false, they are considered known. Arguments are comma-separated.",
-        cheat: true,
-        args: ["<character id>", "<towards character id>", "<true|false>"],
-    },
-    "addknownnamefor": {
-        run: async (engine, args) => {
-            if (!engine.deObject) {
-                throw new Error("DEngine not initialized");
-            }
-            if (args.length < 3) {
-                return "Usage: /addknownnamefor <character id>, <towards character id>, <name>, <is nickname>, <is primary name>";
-            }
-            const characterId = args[0];
-            const otherCharacterId = args[1];
-            const name = args[2];
-            const isNicknameRaw = args[3].toLowerCase();
-            if (isNicknameRaw !== "true" && isNicknameRaw !== "false") {
-                return `Invalid isNickname value "${args[3]}". Must be "true" or "false".`;
-            }
-            const isNicknameValue = isNicknameRaw === "true";
-            const isPrimaryNameRaw = args[4].toLowerCase();
-            if (isPrimaryNameRaw !== "true" && isPrimaryNameRaw !== "false") {
-                return `Invalid isPrimaryName value "${args[4]}". Must be "true" or "false".`;
-            }
-            const isPrimaryNameValue = isPrimaryNameRaw === "true";
-            const character = engine.deObject.characters[characterId];
-            const otherCharacter = engine.deObject.characters[otherCharacterId];
-            if (!character) {
-                return `Character "${characterId}" not found.`;
-            }
-            if (!otherCharacter) {
-                return `Character "${otherCharacterId}" not found.`;
-            }
-            const foundBond = engine.getDEObject().bonds[characterId].active.find(bond => bond.towards === otherCharacterId);
-            if (!foundBond) {
-                engine.deObject.bonds[characterId].active.push({
-                    towards: otherCharacterId,
-                    bond: 0,
-                    bond2: 0,
-                    stranger: true,
-                    createdAt: engine.deObject.currentTime,
-                    knowsAs: [{
-                        name: name,
-                        nickname: isNicknameValue,
-                        primary: isPrimaryNameValue,
-                    }],
-                    seesAs: {
-                        sex: otherCharacter.sex,
-                        genderAppearance: otherCharacter.genderAppearance <= 0.25 ? "male" : (otherCharacter.genderAppearance >= 0.75 ? "female" : "ambiguous"),
-                        origin: "knowledge",
-                        pronouns: otherCharacter.pronouns,
-                    },
-                    believesDead: false,
-                    undoableShifts: {},
-                });
-                return `No active bond found from "${characterId}" towards "${otherCharacterId}". A new bond has been created with the specified knowsName value.`;
-            }
-            foundBond.knowsAs.push({
-                name: name,
-                nickname: isNicknameValue,
-                primary: isPrimaryNameValue,
-            });
-            if (isPrimaryNameValue) {
-                // If this is the primary name, we should unset any other primary names
-                for (const knownName of foundBond.knowsAs) {
-                    if (knownName.name !== name) {
-                        knownName.primary = false;
-                    }
-                }
-            }
-            return `The known name from "${characterId}" towards "${otherCharacterId}" has been updated with the name "${name}".`;
-        },
-        help: "Sets whether a character knows the name of another character in their bond (by id). Arguments are comma-separated.",
-        cheat: true,
-        args: ["<character id>", "<towards character id>", "<true|false>"],
-    },
-    "setfamilyrelationshipfor": {
-        run: async (engine, args) => {
-            if (!engine.deObject) {
-                throw new Error("DEngine not initialized");
-            }
-            const validRelations = [
-                "parent",
-                "sibling",
-                "child",
-                "spouse",
-                "cousin",
-                "uncle",
-                "aunt",
-                "grandparent",
-                "grandchild",
-                "niece", 
-                "nephew",
-                "other",
-                "step parent",
-                "step child",
-                "step sibling",
-                "half sibling",
-                "step grandparent",
-                "step grandchild"
-            ];
-            if (args.length < 3) {
-                return `Usage: /setfamilyrelationshipfor <character id>, <towards character id>, <relation|none>\nValid relations: ${validRelations.join(", ")}, or "none" to remove the tie.`;
-            }
-            const characterId = args[0];
-            const otherCharacterId = args[1];
-            const relation = args[2].toLowerCase();
-            if (relation !== "none" && !validRelations.includes(relation)) {
-                return `Invalid relation "${args[2]}". Valid relations are: ${validRelations.join(", ")}, or "none" to remove the tie.`;
-            }
-            const character = engine.deObject.characters[characterId];
-            const otherCharacter = engine.deObject.characters[otherCharacterId];
-            if (!character) {
-                return `Character "${characterId}" not found.`;
-            }
-            if (!otherCharacter) {
-                return `Character "${otherCharacterId}" not found.`;
-            }
-            const familyTies = character.familyTies;
-            const existingTie = familyTies[otherCharacterId]
-            if (relation === "none") {
-                if (!existingTie) {
-                    return `No family tie found from "${characterId}" towards "${otherCharacterId}".`;
-                }
-                delete familyTies[otherCharacterId];
-                return `The family tie from "${characterId}" towards "${otherCharacterId}" has been removed.`;
-            }
-            if (existingTie) {
-                existingTie.relation = /** @type {any} */ (relation);
-                return `The family relationship from "${characterId}" towards "${otherCharacterId}" has been updated to "${relation}".`;
-            }
-            familyTies[otherCharacterId] = { relation: /** @type {any} */ (relation) };
-            return `A new family tie from "${characterId}" towards "${otherCharacterId}" has been created with relation "${relation}".`;
-        },
-        help: "Sets the family relationship from one character towards another (by id). Use \"none\" to remove it. Valid relations: parent, sibling, child, spouse, cousin, uncle, aunt, grandparent, grandchild, niece, nephew, other. Arguments are comma-separated.",
-        cheat: true,
-        args: ["<character id>", "<towards character id>", "<relation|none>"],
     },
     "id": {
         run: async (engine, args) => {

@@ -3,14 +3,17 @@
  */
 
 /**
- * @typedef {Object} FSSIntimateActionReasoning
- * @property {"strongly yes"|"yes"|"strongly no"|"no"|"maybe"} value
+ * @typedef {Object} FSSOpenToActionReasoning
+ * @property {"strongly yes"|"yes"|"strongly no"|"no"|"maybe"} open
  * @property {string|null} reason
+ * @property {string|null} elaborate
+ * @property {Array<string|{tag: string, reason: string}>|null} [openTo]
+ * @property {Array<string|{tag: string, reason: string}>|null} [notOpenTo]
  */
 
 /**
  * @typedef {Object} FSSIntimateActionInfo
- * @property {"slight" | "moderate" | "strong" | false} attractionLevel
+ * @property {"slight" | "moderate" | "strong" | "none"} attractionLevel
  * @property {boolean} isFamily
  * @property {boolean} inPublicAroundFamilyOnly
  * @property {boolean} inPublicAroundFriendsOnly
@@ -22,123 +25,116 @@
  */
 
 /**
- * @template {PropertyKey} AffectionKey
- * @template {PropertyKey} IntimateAffectionKey
- * @template {PropertyKey} SexKey
  * @typedef {Object} FSSDefinition
  * @property {DEStringTemplateCharAndOther} description
  * @property {(info: FSSIntimateActionInfo) => boolean} noticesThemInACrowd
- * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToAffection
- * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToIntimateAffection
- * @property {(info: FSSIntimateActionInfo) => FSSIntimateActionReasoning} openToSex
+ * @property {(info: FSSIntimateActionInfo) => FSSOpenToActionReasoning} openToSocialInteractions
+ * @property {(info: FSSIntimateActionInfo) => FSSOpenToActionReasoning} openToAffection
+ * @property {(info: FSSIntimateActionInfo) => FSSOpenToActionReasoning} openToIntimateAffection
+ * @property {(info: FSSIntimateActionInfo) => FSSOpenToActionReasoning} openToSex
+ * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingSocialInteractions
  * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingAffection
  * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingIntimateAffection
  * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingSex
- * @property {(info: FSSIntimateActionInfo) => Record<AffectionKey, FSSIntimateActionReasoning>} affectionResponses
- * @property {(info: FSSIntimateActionInfo) => Record<IntimateAffectionKey, FSSIntimateActionReasoning>} intimateAffectionResponses
- * @property {(info: FSSIntimateActionInfo) => Record<SexKey, FSSIntimateActionReasoning>} sexResponses
  * @property {string} [relationshipName]
  */
 
 /**
- * @template {PropertyKey} AffectionKey
- * @template {PropertyKey} IntimateAffectionKey
- * @template {PropertyKey} SexKey
- * @typedef {Object} FSS4DOptions
- * 
- * @property {number} [negativityBiasMultiplier] Multiplier for negative bond changes, default 1.5
- * @property {number} [positivityBiasMultiplier] Multiplier for bond changes with strangers when the change is positive, default 1.0
- * 
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} foe_n100_n50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} hostile_n50_n35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} antagonistic_n35_n20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} unfriendly_n20_n10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} unpleasant_n10_0
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} acquaintance_0_10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} friendly_10_20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} goodFriend_20_35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} closeFriend_35_50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} bestFriend_50_100
- * 
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} strangerBad_n100_n5
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} strangerNeutral_n5_5
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} strangerGood_5_100
- * 
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} abuser_50_100
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} stalker_35_50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} obsessive_20_35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} creep_10_20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} neutral_0_10
- * 
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} noRomanticInterest_0_10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} slightRomanticInterest_10_20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} romanticInterest_20_35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} strongRomanticInterest_35_50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} deepInLove_50_100
- * 
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} satanHimself_75_100
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} pureEvil_50_75
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} evil_35_50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} bad_20_35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} mischievous_10_20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} neutral_0_10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} good_n10_0
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} virtuous_n20_n10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} aPureSoul_n35_n20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} anAngel_n50_n35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} incapableOfWrong_n100_n50
- * 
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} totallyIncompetent_n100_n50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} deeplyIncompetent_n50_n35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} incompetent_n35_n20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} mediocre_n20_n10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} barelyCompetent_n10_0
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} neutral_0_10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} somewhatCompetent_10_20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} competent_20_35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} highlyCompetent_35_50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} masterOfTheCraft_50_100
- * 
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} betrayerMasterOfLies_n100_n50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} extremelyDeceitful_n50_n35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} deceitful_n35_n20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} questionable_n20_n10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} unreliable_n10_0
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} neutral_0_10
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} trustworthy_10_20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} honest_20_35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} veryHonest_35_50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} incorruptible_50_100
- * 
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} needsSomeProtection_10_20
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} needsProtection_20_35
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} needsALotOfProtection_35_50
- * @property {FSSDefinition<AffectionKey, IntimateAffectionKey, SexKey>} needsConstantProtection_50_100
- *
- * @property {boolean} denyFamilyRomanticInterest
- * @property {"positive" | "neutral" | "negative"} startsWithStrangersAt
- * @property {"none" | "light" | "moderate" | "strong"} attractionBias
- */
-
-/**
- * @template Responses
- * @typedef {Responses extends unknown ? keyof Responses : never} FSSResponseKeys
- */
-
-/**
- * @template Definition
- * @template {PropertyKey} Callback
- * @typedef {Definition extends Record<Callback, (...args: never[]) => infer Responses>
- *     ? FSSResponseKeys<Responses> : never} FSSDefinitionActionKeys
- */
-
-/**
- * Collect the keys from each response map before checking that every definition has them all.
- * @template {FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>} Options
- * @template {"affectionResponses" | "intimateAffectionResponses" | "sexResponses"} Callback
  * @typedef {{
- *     [Range in keyof FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>]-?: FSSDefinitionActionKeys<Options[Range], Callback>
- * }[keyof FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>]} FSSOptionActionKeys
+ *     bond: Record<
+ *           "acquaintance_0_10"
+ *         | "friendly_10_20"
+ *         | "goodFriend_20_35"
+ *         | "closeFriend_35_50"
+ *         | "bestFriend_50_100"
+ *         | "foe_n100_n50"
+ *         | "hostile_n50_n35"
+ *         | "antagonistic_n35_n20"
+ *         | "unfriendly_n20_n10"
+ *         | "unpleasant_n10_0",
+ *         FSSDefinition
+ *     >,
+ *     competence: Record<
+ *           "neutral_0_10"
+ *         | "somewhatCompetent_10_20"
+ *         | "competent_20_35"
+ *         | "highlyCompetent_35_50"
+ *         | "masterOfTheCraft_50_100"
+ *         | "totallyIncompetent_n100_n50"
+ *         | "deeplyIncompetent_n50_n35"
+ *         | "incompetent_n35_n20"
+ *         | "mediocre_n20_n10"
+ *         | "barelyCompetent_n10_0",
+ *         FSSDefinition
+ *     >,
+ *     creep: Record<
+ *           "neutral_0_10"
+ *         | "creep_10_20"
+ *         | "obsessive_20_35"
+ *         | "stalker_35_50"
+ *         | "abuser_50_100",
+ *         FSSDefinition
+ *     >,
+ *     maliciousness: Record<
+ *           "neutral_0_10"
+ *         | "mischievous_10_20"
+ *         | "bad_20_35"
+ *         | "evil_35_50"
+ *         | "pureEvil_50_75"
+ *         | "satanHimself_75_100"
+ *         | "incapableOfWrong_n100_n50"
+ *         | "anAngel_n50_n35"
+ *         | "aPureSoul_n35_n20"
+ *         | "virtuous_n20_n10"
+ *         | "good_n10_0",
+ *         FSSDefinition
+ *     >,
+ *     romance: Record<
+ *           "noRomanticInterest_0_10"
+ *         | "slightRomanticInterest_10_20"
+ *         | "romanticInterest_20_35"
+ *         | "strongRomanticInterest_35_50"
+ *         | "deepInLove_50_100",
+ *         FSSDefinition
+ *     >,
+ *     stranger: Record<
+ *           "strangerNeutral_n5_5"
+ *         | "strangerGood_5_100"
+ *         | "strangerBad_n100_n5",
+ *         FSSDefinition
+ *     >,
+ *     trust: Record<
+ *           "neutral_0_10"
+ *         | "trustworthy_10_20"
+ *         | "honest_20_35"
+ *         | "veryHonest_35_50"
+ *         | "incorruptible_50_100"
+ *         | "betrayerMasterOfLies_n100_n50"
+ *         | "extremelyDeceitful_n50_n35"
+ *         | "deceitful_n35_n20"
+ *         | "questionable_n20_n10"
+ *         | "unreliable_n10_0",
+ *         FSSDefinition
+ *     >,
+ *     caretaker: Record<
+ *           "neutral_0_10"
+ *         | "needsSomeProtection_10_20"
+ *         | "needsProtection_20_35"
+ *         | "needsALotOfProtection_35_50"
+ *         | "needsConstantProtection_50_100",
+ *         FSSDefinition
+ *     >,
+ * }} FSSRangeOptions
+ */
+
+/**
+ * @typedef {FSSRangeOptions & {
+ *     negativityBiasMultiplier?: number,
+ *     positivityBiasMultiplier?: number,
+ *     denyFamilyRomanticInterest: boolean,
+ *     startsWithStrangersAt: "positive" | "neutral" | "negative",
+ *     attractionBias: "none" | "light" | "moderate" | "strong",
+ * }} FSSOptions
  */
 
 // Bounds are inclusive. At a shared boundary the first matching range wins.
@@ -234,7 +230,7 @@ const RANGES = /** @type {const} */ ({
  * @property {boolean} isStranger - Whether the other character is a stranger to the character, this is used to determine how the character perceives the other character and how they react to them
  */
 
-const AFFECTION_WEIGHTS = {
+const WEIGHTS = {
     "strongly no": -2,
     no: -1,
     maybe: 0,
@@ -242,44 +238,97 @@ const AFFECTION_WEIGHTS = {
     "strongly yes": 2,
 };
 
-const AFFECTION_REACTIONS = {
-    "strongly not": "Strongly opposed to the action",
-    not: "Not open to the action",
-    slight: "Slightly open to the action",
-    moderate: "Moderately open to the action",
-    very: "Very open to the action",
-};
-
 /**
- * @param {FSSIntimateActionReasoning[]} responses
+ * @param {FSSOpenToActionReasoning[]} responses
  * @returns {DEOpenToSocialResponse}
  */
-function summarizeAffection(responses) {
-    const reasons = [];
-    let score = 0;
-    for (const response of responses) {
-        score += AFFECTION_WEIGHTS[response.value];
-        if (response.reason) reasons.push(response.reason);
-    }
-
+function summarizeResponses(responses) {
+    const score = responses.reduce((total, response) => total + WEIGHTS[response.open], 0);
     // A zero score with at least one response reflects tentative openness.
     const value = score < -1.25 ? "strongly not"
         : responses.length === 0 || score < 0 ? "not"
-        : score === 0 ? "slight"
-        : score === 1 ? "moderate"
-        : "very";
-    return { value, reason: reasons.join(", ") };
+            : score === 0 ? "slight"
+                : score === 1 ? "moderate"
+                    : "very";
+
+    const isPositive = score >= 0;
+    /**
+     * @type {string[]}
+     */
+    const reasons = [];
+    /**
+     * @type {string[]}
+     */
+    const elaborations = [];
+    const sides = /** @type {const} */ (["openTo", "notOpenTo"]);
+    /** @type {Map<string, Record<typeof sides[number], { count: number, reasons: string[] }>>} */
+    const votesByTag = new Map();
+
+    for (const response of responses) {
+        // discard responses that don't match the overall stance, since they are likely outliers
+        if ((WEIGHTS[response.open] >= 0) !== isPositive) continue;
+
+        const reason = response.reason?.trim();
+        if (reason) reasons.push(reason);
+
+        const elaborate = response.elaborate?.trim();
+        if (elaborate) elaborations.push(elaborate);
+
+        for (const side of sides) {
+            for (const entry of response[side] ?? []) {
+                const tag = (typeof entry === "string" ? entry : entry.tag).trim();
+                if (!tag) continue;
+
+                let votes = votesByTag.get(tag);
+                if (!votes) {
+                    votes = {
+                        openTo: { count: 0, reasons: [] },
+                        notOpenTo: { count: 0, reasons: [] },
+                    };
+                    votesByTag.set(tag, votes);
+                }
+
+                votes[side].count++;
+                const tagReason = typeof entry === "string" ? "" : entry.reason?.trim();
+                if (tagReason) votes[side].reasons.push(tagReason);
+            }
+        }
+    }
+
+    /**
+     * @type {{ openTo: string[], notOpenTo: string[] }}
+     */
+    const tags = {
+        openTo: [],
+        notOpenTo: []
+    };
+    for (const [tag, votes] of votesByTag) {
+        const side = votes.openTo.count > votes.notOpenTo.count ? "openTo" : "notOpenTo";
+        const tagReasons = dedupeReasons(votes[side].reasons).join(", ");
+        tags[side].push(tagReasons ? `${tag} (${tagReasons})` : tag);
+    }
+
+    const elaborate = [];
+    if (tags.openTo.length) elaborate.push(`open to: ${tags.openTo.join(", ")}`);
+    if (tags.notOpenTo.length) elaborate.push(`not open to: ${tags.notOpenTo.join(", ")}`);
+    return { value, reason: dedupeReasons(reasons).join(", "), elaborate: elaborations.concat(elaborate).join(". ") };
 }
 
 /**
- * @template {FSS4DOptions<PropertyKey, PropertyKey, PropertyKey>} Options
+ * 
+ * @param {string[]} reasons
+ */
+function dedupeReasons(reasons) {
+    return reasons.filter((reason, index) => {
+        const alreadyFound = reasons.findIndex(r => r.toLowerCase() === reason.toLowerCase());
+        return alreadyFound === index;
+    });
+}
+
+/**
  * @param {DEObject} DE
  * @param {Omit<DECompleteCharacterReference, "id" | "scriptGivenId" | "bondSystem">} character
- * @param {Options & FSS4DOptions<
- *     FSSOptionActionKeys<Options, "affectionResponses">,
- *     FSSOptionActionKeys<Options, "intimateAffectionResponses">,
- *     FSSOptionActionKeys<Options, "sexResponses">
- * >} options
+ * @param {FSSOptions} options
  * @returns {Omit<DECompleteCharacterReference, "id" | "scriptGivenId">}
  */
 function setup(DE, character, options) {
@@ -288,10 +337,15 @@ function setup(DE, character, options) {
     /**
      * @param {keyof typeof RANGES} dimension
      * @param {number} value
+     * @returns {FSSDefinition | undefined}
      */
     function findDefinition(dimension, value) {
         const range = RANGES[dimension].find(([, min, max]) => value >= min && value <= max);
-        return range && options[range[0]];
+        if (!range) return undefined;
+        const [key] = range;
+        const definitions = /** @type {Record<string, FSSDefinition> | undefined} */ (options[dimension]);
+        // Flat options are still accepted by scripts authored before ranges were grouped.
+        return definitions ? definitions[key] : Reflect.get(/** @type {object} */(options), key);
     }
 
     /** @param {DEBondValue} bond */
@@ -364,7 +418,39 @@ function setup(DE, character, options) {
         return info;
     }
 
+    /**
+     * @param {string} label
+     * @param {"openToSocialInteractions" | "openToAffection" | "openToIntimateAffection" | "openToSex"} openness
+     * @param {"proneToInitiatingSocialInteractions" | "proneToInitiatingAffection" | "proneToInitiatingIntimateAffection" | "proneToInitiatingSex"} initiation
+     * @returns {DEBondAcceptableBehavioursDeclaration}
+     */
+    function createAcceptableBehaviour(label, openness, initiation) {
+        return {
+            label,
+            openTo: (bond, char, other) => {
+                const info = getIntimateActionInfo(char, other);
+                const responses = [];
+                for (const definition of activeDefinitions(bond.bondValue)) {
+                    const response = definition[openness]?.(info);
+                    if (response) responses.push(response);
+                }
+                return summarizeResponses(responses);
+            },
+            proneToInitiating: {
+                actions: (bond, char, other) => {
+                    const info = getIntimateActionInfo(char, other);
+                    const actions = [];
+                    for (const definition of activeDefinitions(bond.bondValue)) {
+                        actions.push(...(definition[initiation]?.(info) ?? []));
+                    }
+                    return actions;
+                },
+            },
+        };
+    }
+
     forcedCharacterWithBonds.bondSystem = {
+        fineTune: 1,
         system: "STANDARD_FULL",
         negativityBiasMultiplier: options.negativityBiasMultiplier ?? 1, // Multiplier for bond changes
         positivityBiasMultiplier: options.positivityBiasMultiplier ?? 1, // Multiplier for bond changes with strangers when the change is positive
@@ -376,6 +462,11 @@ function setup(DE, character, options) {
             return "deeplyInLove";
         },
         bondGraduation: (bond) => {
+            if (bond.is_stranger) {
+                if (bond.stranger < -5) return "strangerBad";
+                if (bond.stranger < 5) return "strangerNeutral";
+                return "strangerGood";
+            }
             if (bond.bond < -50) return "foe";
             if (bond.bond < -35) return "hostile";
             if (bond.bond < -20) return "antagonistic";
@@ -387,47 +478,70 @@ function setup(DE, character, options) {
             if (bond.bond < 50) return "closeFriend";
             return "bestFriend";
         },
-        strangerGraduation: (bond) => {
-            if (bond.stranger < -5) return "strangerBad";
-            if (bond.stranger < 5) return "strangerNeutral";
-            return "strangerGood";
-        },
+        isStranger: (bond) => bond.isStranger > 0,
         matrix: {
             bond: {
                 template: (info) => describeRange("bond", info),
                 tracks: "positive",
+                tunable: true,
+                max: 100,
+                min: -100,
             },
             competence: {
                 template: (info) => describeRange("competence", info),
                 tracks: "neutral",
+                tunable: true,
+                max: 100,
+                min: -100,
             },
             creep: {
                 template: (info) => describeRange("creep", info),
                 tracks: "negative",
+                tunable: true,
+                max: 100,
+                min: 0,
             },
             maliciousness: {
                 template: (info) => describeRange("maliciousness", info),
                 tracks: "neutral",
+                tunable: true,
+                max: 100,
+                min: -100,
             },
             romance: {
                 template: (info) => describeRange("romance", info),
                 tracks: "positive",
+                tunable: true,
+                max: 100,
+                min: 0,
             },
             stranger: {
                 template: (info) => describeRange("stranger", info),
                 tracks: "positive",
+                tunable: true,
+                max: 100,
+                min: -100,
             },
-            is_stranger: {
+            isStranger: {
                 template: null,
                 tracks: "neutral",
+                tunable: false,
+                max: 1,
+                min: 0,
             },
             trust: {
                 template: (info) => describeRange("trust", info),
                 tracks: "positive",
+                tunable: true,
+                max: 100,
+                min: -100,
             },
             caretaker: {
                 template: (info) => describeRange("caretaker", info),
                 tracks: "neutral",
+                tunable: true,
+                max: 100,
+                min: -100,
             },
         },
         relationshipName: (bond) => {
@@ -448,55 +562,18 @@ function setup(DE, character, options) {
             return accumulatedRelationshipNames.join(", ");
         },
         acceptableBehaviours: {
-            "affection": {
-                label: "Affection",
-                openTo: (bond, char, other) => {
-                    const info = getIntimateActionInfo(char, other);
-                    const responses = [];
-                    for (const definition of activeDefinitions(bond)) {
-                        const response = definition.openToAffection(info);
-                        if (response) responses.push(response);
-                    }
-                    return summarizeAffection(responses);
-                },
-                proneToInitiating: {
-                    actions: (bond, char, other) => {
-                        const info = getIntimateActionInfo(char, other);
-                        const actions = [];
-                        for (const definition of activeDefinitions(bond)) {
-                            actions.push(...(definition.proneToInitiatingAffection?.(info) ?? []));
-                        }
-                        return actions;
-                    },
-                },
-                responsesTo: (bond, char, other) => {
-                    const info = getIntimateActionInfo(char, other);
-                    /** @type {Map<PropertyKey, FSSIntimateActionReasoning[]>} */
-                    const responsesByAction = new Map();
-                    for (const definition of activeDefinitions(bond)) {
-                        const responses = definition.affectionResponses?.(info);
-                        if (!responses) continue;
-
-                        for (const action of Reflect.ownKeys(responses)) {
-                            const priorResponses = responsesByAction.get(action);
-                            if (priorResponses) {
-                                priorResponses.push(responses[action]);
-                            } else {
-                                responsesByAction.set(action, [responses[action]]);
-                            }
-                        }
-                    }
-
-                    return Array.from(responsesByAction, ([action, responses]) => {
-                        const { value, reason } = summarizeAffection(responses);
-                        const stance = AFFECTION_REACTIONS[value];
-                        return {
-                            action: String(action),
-                            reaction: reason ? `${stance}. ${reason}` : stance,
-                        };
-                    });
-                },
-            },
+            "social interactions": createAcceptableBehaviour(
+                "Social interactions", "openToSocialInteractions", "proneToInitiatingSocialInteractions",
+            ),
+            affection: createAcceptableBehaviour(
+                "Affection", "openToAffection", "proneToInitiatingAffection",
+            ),
+            "intimate affection": createAcceptableBehaviour(
+                "Intimate affection", "openToIntimateAffection", "proneToInitiatingIntimateAffection",
+            ),
+            sex: createAcceptableBehaviour(
+                "Sex", "openToSex", "proneToInitiatingSex",
+            ),
         },
         firstImpressions: {
             baseline: {
@@ -540,19 +617,56 @@ function setup(DE, character, options) {
             }
             return false;
         },
-        rewriteBond: (bond, char, other) => {
-            return "";
+        establishMemorability: (bond, info) => {
+            // factors that affect memory scoring
+            const targetChar = info.other;
+            const targetState = DE.stateFor[targetChar.id];
+            const observerChar = info.char;
+            const observerState = DE.stateFor[observerChar.id];
+
+            // conversation gives 2 point
+            let max = 0;
+            const isCharacterInConversationWithObserver = (targetState.conversationId && observerState.conversationId && targetState.conversationId === observerState.conversationId) ? 2 : 0;
+            max += 2;
+            // bond level (positive or negative) gives 1 point depending on how powerful it is
+            const bondLevelAbsolute = (Math.abs(bond.bondValue.is_stranger ? bond.bondValue.stranger : bond.bondValue.bond) / 100) * 2;
+            max += 2;
+            // non stranger factor adds another point
+            const strangerFactor = bond ? (bond.bondValue.is_stranger ? 0 : 1) : 0;
+            max += 1;
+            // being in the same exact slot gives a point too
+            const sameSlot = (targetState.location === observerState.location && targetState.locationSlot === observerState.locationSlot) ? 1 : 0;
+            max += 1;
+            // them being attractive gives a point
+            const isAttractive = (DE.utils.bonds.isAttractedToWithLevelAsNumber(observerChar, targetChar) / 3);
+            max += 1;
+
+            // memorability score from 0 to 2, the range allows itself to be exceeded by double the max
+            // these half points added by the message count do not count towards the max, they are just a bonus for being mentioned in the conversation
+            const memorability = (isCharacterInConversationWithObserver + bondLevelAbsolute + strangerFactor +
+                sameSlot + isAttractive) / max;
+
+            return [memorability, Math.max(info.mentionedNTimesInLastMessage * 0.5, 1)];
+        },
+        writeBond: (bond, char, other) => {
+            // TODO
+            return {
+                all: "",
+                overview: "",
+            };
         },
     };
+
+    // TODO add triggers for FSS
 
     return forcedCharacterWithBonds;
 }
 
 engine.exports = {
     type: "misc",
-    description: "A complex 10 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike.",
+    description: "A complex 10 dimensional bond system with a lot of fine tuning.",
     exposeProperties: {},
-    language: "*",
+    language: "en",
 
     onWorldInitialized(DE) {
         const deUserCharacter = DE.user && DE.characters[DE.user];
@@ -560,95 +674,111 @@ engine.exports = {
 
         /**
          * @param {boolean} [noticesThem]
-         * @param {FSSIntimateActionReasoning["value"]} [affection]
-         * @param {FSSIntimateActionReasoning["value"]} [intimateAffection]
-         * @returns {FSSDefinition<never, never, never>}
+         * @param {FSSOpenToActionReasoning["open"]} [affection]
+         * @param {FSSOpenToActionReasoning["open"]} [intimateAffection]
+         * @returns {FSSDefinition}
          */
         const definition = (noticesThem = false, affection = "no", intimateAffection = "no") => ({
             description: "",
             relationshipName: "",
             noticesThemInACrowd: () => noticesThem,
-            openToAffection: () => ({ value: affection, reason: "" }),
-            openToIntimateAffection: () => ({ value: intimateAffection, reason: "" }),
-            openToSex: () => ({ value: "no", reason: "" }),
+            openToAffection: () => ({ open: affection, reason: "", elaborate: null }),
+            openToIntimateAffection: () => ({ open: intimateAffection, reason: "", elaborate: null }),
+            openToSex: () => ({ open: "no", reason: "", elaborate: null }),
+            openToSocialInteractions: () => ({ open: "no", reason: "", elaborate: null }),
+            proneToInitiatingSocialInteractions: () => [],
             proneToInitiatingAffection: () => [],
             proneToInitiatingIntimateAffection: () => [],
             proneToInitiatingSex: () => [],
-            affectionResponses: () => ({}),
-            intimateAffectionResponses: () => ({}),
-            sexResponses: () => ({}),
         });
 
         setup(DE, deUserCharacter, {
-            bondChangeNegativityBias: 1,
-            strangerNegativityBias: 1,
-            neutralInteractionBondChange: 0,
             denyFamilyRomanticInterest: true,
             startsWithStrangersAt: "neutral",
             attractionBias: "none",
 
-            foe_n100_n50: definition(true),
-            hostile_n50_n35: definition(true),
-            antagonistic_n35_n20: definition(),
-            unfriendly_n20_n10: definition(),
-            unpleasant_n10_0: definition(),
-            acquaintance_0_10: definition(),
-            friendly_10_20: definition(true, "maybe"),
-            goodFriend_20_35: definition(true, "maybe"),
-            closeFriend_35_50: definition(true, "maybe"),
-            bestFriend_50_100: definition(true, "maybe"),
+            bond: {
+                foe_n100_n50: definition(true),
+                hostile_n50_n35: definition(true),
+                antagonistic_n35_n20: definition(),
+                unfriendly_n20_n10: definition(),
+                unpleasant_n10_0: definition(),
+                acquaintance_0_10: definition(),
+                friendly_10_20: definition(true, "maybe"),
+                goodFriend_20_35: definition(true, "maybe"),
+                closeFriend_35_50: definition(true, "maybe"),
+                bestFriend_50_100: definition(true, "maybe"),
+            },
 
-            strangerBad_n100_n5: definition(),
-            strangerNeutral_n5_5: definition(),
-            strangerGood_5_100: definition(),
+            stranger: {
+                strangerBad_n100_n5: definition(),
+                strangerNeutral_n5_5: definition(),
+                strangerGood_5_100: definition(),
+            },
 
-            abuser_50_100: definition(),
-            stalker_35_50: definition(),
-            obsessive_20_35: definition(),
-            creep_10_20: definition(),
-            neutral_0_10: definition(),
+            creep: {
+                neutral_0_10: definition(),
+                abuser_50_100: definition(),
+                stalker_35_50: definition(),
+                obsessive_20_35: definition(),
+                creep_10_20: definition(),
+            },
 
-            noRomanticInterest_0_10: definition(),
-            slightRomanticInterest_10_20: definition(false, "maybe"),
-            romanticInterest_20_35: definition(true, "maybe"),
-            strongRomanticInterest_35_50: definition(true, "maybe", "maybe"),
-            deepInLove_50_100: definition(true, "maybe", "maybe"),
+            competence: {
+                neutral_0_10: definition(),
+                totallyIncompetent_n100_n50: definition(),
+                deeplyIncompetent_n50_n35: definition(),
+                incompetent_n35_n20: definition(),
+                mediocre_n20_n10: definition(),
+                barelyCompetent_n10_0: definition(),
+                somewhatCompetent_10_20: definition(),
+                competent_20_35: definition(),
+                highlyCompetent_35_50: definition(),
+                masterOfTheCraft_50_100: definition(),
+            },
 
-            satanHimself_75_100: definition(),
-            pureEvil_50_75: definition(),
-            evil_35_50: definition(),
-            bad_20_35: definition(),
-            mischievous_10_20: definition(),
-            good_n10_0: definition(),
-            virtuous_n20_n10: definition(),
-            aPureSoul_n35_n20: definition(),
-            anAngel_n50_n35: definition(),
-            incapableOfWrong_n100_n50: definition(),
+            romance: {
+                noRomanticInterest_0_10: definition(),
+                slightRomanticInterest_10_20: definition(false, "maybe"),
+                romanticInterest_20_35: definition(true, "maybe"),
+                strongRomanticInterest_35_50: definition(true, "maybe", "maybe"),
+                deepInLove_50_100: definition(true, "maybe", "maybe"),
+            },
 
-            totallyIncompetent_n100_n50: definition(),
-            deeplyIncompetent_n50_n35: definition(),
-            incompetent_n35_n20: definition(),
-            mediocre_n20_n10: definition(),
-            barelyCompetent_n10_0: definition(),
-            somewhatCompetent_10_20: definition(),
-            competent_20_35: definition(),
-            highlyCompetent_35_50: definition(),
-            masterOfTheCraft_50_100: definition(),
+            maliciousness: {
+                neutral_0_10: definition(),
+                satanHimself_75_100: definition(),
+                pureEvil_50_75: definition(),
+                evil_35_50: definition(),
+                bad_20_35: definition(),
+                mischievous_10_20: definition(),
+                good_n10_0: definition(),
+                virtuous_n20_n10: definition(),
+                aPureSoul_n35_n20: definition(),
+                anAngel_n50_n35: definition(),
+                incapableOfWrong_n100_n50: definition(),
+            },
 
-            betrayerMasterOfLies_n100_n50: definition(),
-            extremelyDeceitful_n50_n35: definition(),
-            deceitful_n35_n20: definition(),
-            questionable_n20_n10: definition(),
-            unreliable_n10_0: definition(),
-            trustworthy_10_20: definition(),
-            honest_20_35: definition(),
-            veryHonest_35_50: definition(),
-            incorruptible_50_100: definition(),
+            trust: {
+                neutral_0_10: definition(),
+                betrayerMasterOfLies_n100_n50: definition(),
+                extremelyDeceitful_n50_n35: definition(),
+                deceitful_n35_n20: definition(),
+                questionable_n20_n10: definition(),
+                unreliable_n10_0: definition(),
+                trustworthy_10_20: definition(),
+                honest_20_35: definition(),
+                veryHonest_35_50: definition(),
+                incorruptible_50_100: definition(),
+            },
 
-            needsSomeProtection_10_20: definition(),
-            needsProtection_20_35: definition(),
-            needsALotOfProtection_35_50: definition(),
-            needsConstantProtection_50_100: definition(),
+            caretaker: {
+                neutral_0_10: definition(),
+                needsSomeProtection_10_20: definition(),
+                needsProtection_20_35: definition(),
+                needsALotOfProtection_35_50: definition(),
+                needsConstantProtection_50_100: definition(),
+            },
         });
     },
 

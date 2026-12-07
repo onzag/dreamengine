@@ -38,7 +38,7 @@ export class IdentifierDialog extends HTMLElement {
 
     connectedCallback() {
         const foundAs = /** @type {keyof typeof views} */ (this.getAttribute('found-as'));
-        const tag = Object.hasOwn(views, foundAs) ? views[foundAs] : null;
+        const tag = views[foundAs] ?? null;
         if (!tag) { this.remove(); return; }
         dialogStack[dialogStack.length - 1]?.setActive(false);
         dialogStack.push(this);
@@ -105,7 +105,7 @@ customElements.define('app-game-identifier-dialog', IdentifierDialog);
  * @param {DEPerspective | null} [perspective]
  */
 export function openIdentifierDialog(identifier, foundAs, trigger, perspective = getPerspectiveFor(trigger)) {
-    if (!identifier || !Object.hasOwn(views, foundAs)) return;
+    if (!identifier || !(foundAs in views)) return;
     const dialog = /** @type {IdentifierDialog} */ (document.createElement('app-game-identifier-dialog'));
     dialog.setAttribute('identifier-id', identifier);
     dialog.setAttribute('found-as', foundAs);
