@@ -17,7 +17,7 @@
 
 import { VOICE_ADAPTERS } from '../engine/voice/all.js';
 
-export class EngineWorkerClient {
+export class EngineWorkerClient extends EventTarget {
     /** @type {Worker} */
     #worker;
     /** @type {Map<string, {resolve: Function, reject: Function}>} */
@@ -50,6 +50,7 @@ export class EngineWorkerClient {
      * @param {Worker} worker
      */
     constructor(worker) {
+        super();
         this.#worker = worker;
 
         /** @type {() => void} */
@@ -68,7 +69,9 @@ export class EngineWorkerClient {
                 || `Unidentified worker error (type=${e.type}, event keys: ${Object.keys(e).join(", ") || "none"})`;
             const info = e.filename ? ` (${e.filename}:${e.lineno}:${e.colno})` : "";
             console.error(`[EngineWorker] Worker error: ${msg}${info}`, e);
-            readyReject(new Error(`Worker error: ${msg}${info}`));
+            const error = new Error(`Worker error: ${msg}${info}`);
+            readyReject(error);
+            this.dispatchEvent(new CustomEvent('engine-error', { detail: error }));
         };
 
         this.#worker.onmessageerror = (e) => {
@@ -116,12 +119,16 @@ export class EngineWorkerClient {
                     case "workerLoadError":
                         console.error("[EngineWorker] Worker failed to load modules:\n" + msg.data.error);
                         readyReject(new Error(`Worker module load failed: ${msg.data.error}`));
+                        this.dispatchEvent(new CustomEvent('engine-error', { detail: msg.data.error }));
                         break;
                     case "deObjectUpdated":
                         this.onDEObjectUpdated?.();
                         for (const listener of this.#deObjectUpdatedListeners) listener();
                         break;
                     case "inform":
+                        if (msg.data.level === 'error') {
+                            this.dispatchEvent(new CustomEvent('engine-error', { detail: msg.data.message }));
+                        }
                         this.onInform?.(msg.data.level, msg.data.message);
                         break;
                     case "thinkingInform": {

@@ -1526,15 +1526,18 @@ async function summarizeRelationships(DE, observer, characters, memories) {
             observer,
             DE.characters[memory.characterId],
         ));
+
+    const bondSystem = observer.bondSystem;
+
     const ranked = [...visible, ...relevantMemories]
-        .filter(entry => entry.characterId !== observer.id && entry.relationship.basic)
+        .filter(entry => entry.characterId !== observer.id && entry.relationship.overview)
         .map(entry => {
-            return { entry, strength: Math.abs(entry.bond) + Math.abs(entry.romance) + Math.abs(entry.creep) };
+            return { entry, strength: entry.relationship.rank };
         })
         .sort((a, b) => b.strength - a.strength);
     const parsed = await Promise.all(ranked.map(async ({ entry }) => ({
         entry,
-        fragments: await parseNarration(DE, entry.relationship.basic, observer),
+        fragments: await parseNarration(DE, entry.relationship.overview, observer),
     })));
 
     /** @type {Array<{ ids: string[], titles: Set<string>, fragments: DEConversationMessageNarrationFragment[], tagIds: Set<string>[] }>} */

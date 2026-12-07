@@ -12,6 +12,11 @@ export class GameOverlay extends HTMLElement {
         this.initialized = false;
         /** @type {Promise<{userId: string, lastConversationAndMessageInfo: { conversation: DEConversation | null, message: DEConversationMessage | null }}> | null} */
         this.setupPromise = null;
+        /** @type {Promise<unknown> | null} */
+        this.sceneStart = null;
+        this.failed = false;
+        /** @param {Event} event */
+        this.onEngineError = event => this.showGameError(/** @type {CustomEvent} */ (event).detail);
         /** @type {HTMLElement | null} */
         this.exitDialog = null;
         /** @type {Array<{ element: HTMLElement, zIndex: string, visibility: string }>} */
@@ -136,6 +141,7 @@ export class GameOverlay extends HTMLElement {
                 element.style.visibility = 'hidden';
             }
         }
+        window.ENGINE_WORKER_CLIENT.addEventListener('engine-error', this.onEngineError);
         this.initialize();
     }
 
@@ -152,35 +158,30 @@ export class GameOverlay extends HTMLElement {
         try {
             const loadingSave = !!this.getAttribute('save-id');
             const introMessages = loadingSave ? [] : await this.getIntroMessages();
-            if (!this.isConnected) return;
+            if (!this.isConnected || this.failed) return;
             const ready = loadingSave ? initializeSavedGame(this) : initializeNewGame(this);
             this.setupPromise = ready;
             this.startInitialThemeSong(ready, selector.revealStarted);
-            const result = await selector.select({ ready, introMessages });
-            if (!this.isConnected) return;
+            const [result] = await Promise.all([selector.select({ ready, introMessages }), ready]);
+            if (!this.isConnected || this.failed) return;
             setup.inert = true;
             await this.onInitialSceneSelected(result);
             // Keep the existing screen over the mounted view while its styles
             // and background load, then reveal it without exposing the root.
             await new Promise(resolve => setTimeout(resolve, 100));
-            if (!this.isConnected) return;
+            if (!this.isConnected || this.failed) return;
             const fade = setup.animate([{ opacity: 1 }, { opacity: 0 }], {
                 duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1000,
                 easing: 'ease-in-out',
                 fill: 'forwards',
             });
             await fade.finished;
-            if (!this.isConnected) return;
+            if (!this.isConnected || this.failed) return;
             this.setSetupPhase('ready');
             setup.remove();
         } catch (error) {
-            if (!this.isConnected) return;
-            this.setSetupPhase('error');
-            setup.remove();
-            const message = document.createElement('p');
-            message.setAttribute('role', 'alert');
-            message.textContent = error instanceof Error ? error.message : String(error);
-            this.root.querySelector('.game-content')?.replaceChildren(message);
+            if (!this.isConnected || this.failed) return;
+            this.showGameError(error);
             this.dispatchEvent(new CustomEvent('initialization-error', { detail: { error } }));
         }
     }
@@ -231,14 +232,35 @@ export class GameOverlay extends HTMLElement {
 
     onExitClick() {
         if (this.exitDialog || document.querySelector('app-dialog')) return;
+        this.showExitDialog();
+    }
+
+    /** @param {unknown} error */
+    showGameError(error) {
+        if (!this.isConnected || this.failed) return;
+        this.failed = true;
+        this.setSetupPhase('error');
+        this.root.querySelector('.game-setup')?.remove();
+        this.root.querySelector('.game-content')?.replaceChildren();
+        this.exitDialog?.remove();
+        this.showExitDialog(error instanceof Error ? error.message : String(error));
+    }
+
+    /** @param {string} [errorMessage] */
+    showExitDialog(errorMessage) {
         const dialog = document.createElement('app-dialog');
         this.exitDialog = dialog;
-        dialog.setAttribute('dialog-title', 'Wake up?');
+        dialog.setAttribute('dialog-title', this.failed ? 'Dream interrupted' : 'Wake up?');
         dialog.setAttribute('confirmation', 'true');
         dialog.setAttribute('confirm-text', 'Wake up');
-        dialog.setAttribute('cancel-text', 'Stay');
+        if (this.failed) {
+            dialog.setAttribute('cancel-text-disable', 'true');
+            dialog.setAttribute('no-cancel-on-backdrop-click', 'true');
+        } else {
+            dialog.setAttribute('cancel-text', 'Stay');
+        }
         dialog.setAttribute('extra-z-index', '100');
-        dialog.textContent = 'Are you sure you want to leave the dream? Any unsaved progress will be lost.';
+        dialog.textContent = errorMessage ?? 'Are you sure you want to leave the dream? Any unsaved progress will be lost.';
         const close = () => {
             dialog.remove();
             this.exitDialog = null;
@@ -249,18 +271,22 @@ export class GameOverlay extends HTMLElement {
             this.dispatchEvent(new CustomEvent('exit', { bubbles: true, composed: true }));
         });
         // app-dialog plays the cancel sound for Stay, Escape and backdrop clicks.
-        dialog.addEventListener('cancel', close);
+        if (!this.failed) dialog.addEventListener('cancel', close);
         document.body.appendChild(dialog);
+        if (this.failed) dialog.shadowRoot?.getElementById('confirm-btn')?.focus();
     }
 
     /** @param {{ sceneName: string | null, alreadySelected: boolean }} result */
     async onInitialSceneSelected(result) {
         if (result.sceneName && !result.alreadySelected) {
-            window.ENGINE_WORKER_CLIENT.startScene({ sceneName: result.sceneName });
+            // The view can render early perspectives while the scene is still starting.
+            this.sceneStart = window.ENGINE_WORKER_CLIENT.startScene({ sceneName: result.sceneName });
+            this.sceneStart.catch(error => this.showGameError(error));
         }
         if (!this.isConnected) return;
 
         const readyInfo = await this.setupPromise;
+        if (!this.isConnected || this.failed) return;
 
         if (!readyInfo) {
             throw new Error('Game setup promise was not set');
@@ -273,15 +299,14 @@ export class GameOverlay extends HTMLElement {
         const potentialPerspectiveInfo = readyInfo.lastConversationAndMessageInfo.message?.perspectiveByCharacterId[readyInfo.userId];
         view.setAttribute('initial-perspective-id', potentialPerspectiveInfo?.before || '');
         view.addEventListener('wake-up', () => this.onExitClick());
-        view.addEventListener('ready', async event => {
-            
-        });
+        view.addEventListener('game-error', this.onEngineError);
         this.root.querySelector('.game-content')?.replaceChildren(view);
         this.initialized = true;
         this.dispatchEvent(new CustomEvent('ready', { detail: result }));
     }
 
     disconnectedCallback() {
+        window.ENGINE_WORKER_CLIENT.removeEventListener('engine-error', this.onEngineError);
         this.exitDialog?.remove();
         this.exitDialog = null;
         const sky = document.querySelector('.sky');
@@ -299,7 +324,7 @@ export class GameOverlay extends HTMLElement {
         if (!this.setupPromise) return;
         // Setup may still be running in the worker. Let it settle before ending
         // the simulation so a late initialize() cannot leave a closed game alive.
-        Promise.resolve(this.setupPromise).catch(() => {}).then(() =>
+        Promise.allSettled([this.setupPromise, this.sceneStart]).then(() =>
             window.ENGINE_WORKER_CLIENT.endSimulation(),
         ).catch(error => console.error('Failed to end simulation:', error));
     }

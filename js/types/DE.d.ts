@@ -1117,6 +1117,7 @@ declare interface DEVoiceDescription {
 declare type DECharacterBondGraduation = (bond: DEBondValue) => "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend" | "strangerBad" | "strangerNeutral" | "strangerGood";
 declare type DECharacterBondIsStranger = (bond: DEBondValue) => boolean;
 declare type DECharacterBondRomanceGraduation = (bond: DEBondValue) => "noRomanticInterest" | "slightRomanticInterest" | "romanticInterest" | "strongRomanticInterest" | "deeplyInLove";
+declare type DECharacterBondRankRelationship = (bond: DEBondValue, observer: DECompleteCharacterReference, target: DECompleteCharacterReference) => number;
 declare type DECharacterBondMemorabilityEstablisher = (bond: DEBond, info: {
     char: DECompleteCharacterReference,
     other: DECompleteCharacterReference,
@@ -1256,6 +1257,11 @@ declare interface DECharacterBondSystem {
      * 50 to 100: deeply in love
      */
     romanceGraduation: DECharacterBondRomanceGraduation;
+
+    /**
+     * A ranking for how much attention a relationship calls
+     */
+    rankRelationship: DECharacterBondRankRelationship;
 
     bondGraduation: DECharacterBondGraduation;
 
@@ -4162,7 +4168,7 @@ declare interface DEPerspectiveCharacterRelationship {
     romance: "noRomanticInterest" | "slightRomanticInterest" | "romanticInterest" | "strongRomanticInterest" | "deeplyInLove";
     stranger: boolean;
     /**
-     * Title, normally the name of the other character, or however they know them, as well as the realionship, to use as title type
+         * Title, normally the name of the other character, or however they know them, as well as the realionship, to use as title type
      */
     title: string;
     /**
@@ -4174,6 +4180,10 @@ declare interface DEPerspectiveCharacterRelationship {
      * Extra information that is calculated for the relationship
      */
     all: string;
+    /**
+     * An arbitrary number to determine how much attention this relationship calls to it
+     */
+    rank: number;
     /** Perceived and actual solo capabilities, relative power, and unarmed damage. */
     combatDynamics: string;
 };

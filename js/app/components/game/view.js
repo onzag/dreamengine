@@ -420,6 +420,9 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
                     }
                 } catch (error) {
                     console.error('Failed to update perspective:', error);
+                    if (this.isConnected && lifecycle === this.lifecycle) {
+                        this.dispatchEvent(new CustomEvent('game-error', { detail: error }));
+                    }
                 }
             }
         })();

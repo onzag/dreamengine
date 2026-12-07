@@ -229,7 +229,10 @@ kbd { opacity: .7; margin-left: 1vh; }
         this.navigating = true;
         this.renderControls();
         try { await callback(); }
-        catch (error) { console.error('Unable to navigate conversation', error); }
+        catch (error) {
+            console.error('Unable to navigate conversation', error);
+            this.dispatchEvent(new CustomEvent('game-error', { detail: error, bubbles: true, composed: true }));
+        }
         finally { this.navigating = false; this.renderControls(); }
     }
 }

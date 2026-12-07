@@ -380,15 +380,14 @@ async function cachedGetPerspective(DE, character, destroyedItemsIds, relatedCon
  */
 export async function consumeAccumulatedSideEffectsReadyFunctions(destroyedItemsIds) {
     CACHED_PERSPECTIVE.clear();
-    for (const fn of ACCUMULATED_SIDE_EFFECTS_READY_FUNCTIONS) {
-        try {
+    try {
+        for (const fn of ACCUMULATED_SIDE_EFFECTS_READY_FUNCTIONS) {
             await fn(destroyedItemsIds);
-        } catch (error) {
-            console.error("Error in side effects ready function:", error);
         }
+    } finally {
+        ACCUMULATED_SIDE_EFFECTS_READY_FUNCTIONS = [];
+        CACHED_PERSPECTIVE.clear();
     }
-    ACCUMULATED_SIDE_EFFECTS_READY_FUNCTIONS = [];
-    CACHED_PERSPECTIVE.clear();
 }
 
 /** @param {number[]} a @param {number[]} b */

@@ -78,6 +78,7 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
         overview: '',
         all: '',
         combatDynamics: '',
+        rank: 0,
     };
     if (observer.id === target.id) return result;
 
@@ -98,6 +99,7 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
     result.stranger = bondSystem.isStranger(bond.bondValue);
     result.bond = bondSystem.bondGraduation(bond.bondValue);
     result.romance = bondSystem.romanceGraduation(bond.bondValue);
+    result.rank = bondSystem.rankRelationship(bond.bondValue, observer, target);
 
     const familyRelation = bond.seesAsFamilyRelation;
     const templateInfo = {

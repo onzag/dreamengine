@@ -461,6 +461,12 @@ function setup(DE, character, options) {
             if (bond.romance < 50) return "strongRomanticInterest";
             return "deeplyInLove";
         },
+        rankRelationship: (bond, observer, target) => {
+            if (bond.isStranger) {
+                return Math.abs(bond.stranger) + Math.abs(bond.romance) + Math.abs(bond.creep) + Math.abs(bond.trust);
+            }
+            return Math.abs(bond.bond) + Math.abs(bond.romance) + Math.abs(bond.creep) + Math.abs(bond.trust);
+        },
         bondGraduation: (bond) => {
             if (bond.is_stranger) {
                 if (bond.stranger < -5) return "strangerBad";
