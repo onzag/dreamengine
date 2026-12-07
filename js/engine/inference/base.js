@@ -28,23 +28,6 @@ import { DEngine } from "../index.js";
  */
 
 /**
- * @typedef {AsyncGenerator<InferenceResponse, void, {
-     * grammar?: string,
-     * contextInfo?: string,
-     * instructions?: string,
-     * nextQuestion: string,
-     * stopAfter: Array<string>,
-     * stopAt: Array<string>,
-     * maxParagraphs: number,
-     * maxCharacters: number,
-     * maxCharactersCutOnDot?: boolean,
-     * maxSafetyCharacters: number,
-     * newSession?: boolean,
-     * reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
-     * } | null>} QuestionAgentGeneratorResponse
-     */
-
-/**
  * @typedef {object} StoryFragmentContext
  * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} objectiveMessages
  * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} perceptionMessages
@@ -265,7 +248,7 @@ export class BaseInferenceAdapter {
      *   contextInfoAfter: string|null,
      *   remarkUnprocessedMessagesForAnalysis?: boolean,
      * }} options
-     * @returns {QuestionAgentGeneratorResponse}
+     * @returns {DEQuestionAgentGeneratorResponse}
      */
     async *runQuestioningCustomAgentOn(
         gear,

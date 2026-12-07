@@ -429,7 +429,7 @@ export async function* getHistory(engine, character, options) {
  * @param {string[]|null} onlySeenByCharacterIdNames
  * @returns {Array<string>}
  */
-function convertContentToSimpleList(
+export function convertContentToSimpleList(
     displayMode,
     content,
     name,

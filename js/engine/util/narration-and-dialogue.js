@@ -470,8 +470,7 @@ export async function putNarrationInPerspective(DE, message, resolvedEmitter, re
                             if (!resolvedEmitter || resolvedEmitter.id === targetCharacter.id) {
                                 emitterMightHaveReferredToTargetAsBits.push(...splitNameInBits(targetCharacter.name).flat());
                             } else {
-                                const emitterToTargetBond = DE.bonds[resolvedEmitter.id]?.active.find(b => b.towards === targetCharacter.id) ||
-                                    DE.bonds[resolvedEmitter.id]?.ex.find(b => b.towards === targetCharacter.id);
+                                const emitterToTargetBond = DE.bonds[resolvedEmitter.id]?.list.find(b => b.towards === targetCharacter.id);
                                 if (emitterToTargetBond) {
                                     emitterMightHaveReferredToTargetAsBits.push(...emitterToTargetBond.knowsAs.map(k => splitNameInBits(k.name)).flat());
                                 }
@@ -497,8 +496,7 @@ export async function putNarrationInPerspective(DE, message, resolvedEmitter, re
                                 if (!resolvedPerspectiveCharacter || resolvedPerspectiveCharacter.id === targetCharacter.id) {
                                     perspectiveCanReferToTargetAs.push(targetCharacter.name);
                                 } else {
-                                    const perspectiveToTargetBond = DE.bonds[resolvedPerspectiveCharacter.id]?.active.find(b => b.towards === targetCharacter.id) ||
-                                        DE.bonds[resolvedPerspectiveCharacter.id]?.ex.find(b => b.towards === targetCharacter.id);
+                                    const perspectiveToTargetBond = DE.bonds[resolvedPerspectiveCharacter.id]?.list.find(b => b.towards === targetCharacter.id);
                                     if (perspectiveToTargetBond) {
                                         perspectiveCanReferToTargetAs.push(...perspectiveToTargetBond.knowsAs.map(k => k.name));
                                     }

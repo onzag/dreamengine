@@ -4929,9 +4929,37 @@ declare interface DEInferenceTools {
     },
 };
 
+declare type DEQuestionAgentGeneratorResponse = AsyncGenerator<InferenceResponse, void, {
+    grammar?: string,
+    contextInfo?: string,
+    instructions?: string,
+    nextQuestion: string,
+    stopAfter: Array<string>,
+    stopAt: Array<string>,
+    maxParagraphs: number,
+    maxCharacters: number,
+    maxCharactersCutOnDot?: boolean,
+    maxSafetyCharacters: number,
+    newSession?: boolean,
+    reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max",
+} | null>;
+
 declare interface DEUtils {
     engine: {
         informUpdate: () => void;
+    },
+    ai: {
+        runQuestioningAgentOnCharacter: (
+            system: string,
+            character: DECompleteCharacterReference | string,
+            options: {
+                addStory: "none" | "objective" | "perception",
+                includeExternalDescription?: boolean,
+                includeInternalDescription?: boolean,
+                includeLikesAndDislikes?: boolean,
+                includeMore?: string[],
+            }
+        ) => Promise<DEQuestionAgentGeneratorResponse>;
     },
     id: {
         /**
@@ -5615,6 +5643,14 @@ declare interface DEUtils {
         ): Promise<Array<DEConversationMessageNarrationFragment>>;
 
         /**
+         * Converts a raw narration back into text
+         * @param messages 
+         */
+        renderNarration(
+            messages: Array<DEConversationMessageNarrationFragment>,
+        ): string;
+
+        /**
          * Parses a raw dialogue line (the character name must NOT be included) into
          * structured dialogue fragments. Spoken words are the default; asterisks toggle
          * into embedded narration beats and [..] delimit voice/sound tags. Embedded
@@ -5626,6 +5662,14 @@ declare interface DEUtils {
             message: string,
             emitterAndPerspectiveCharacter: DECompleteCharacterReference | string | null,
         ): Promise<Array<DEConversationMessageDialogueFragment>>;
+
+        /**
+         * Converts a raw dialogue back into text
+         * @param messages 
+         */
+        renderDialogue(
+            messages: Array<DEConversationMessageDialogueFragment>,
+        ): string;
 
         /**
          * Reprocesses already-parsed narration fragments so that character names are

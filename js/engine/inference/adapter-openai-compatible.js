@@ -1741,7 +1741,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *   contextInfoAfter: string|null,
      *   remarkUnprocessedMessagesForAnalysis?: boolean,
      * }} options
-     * @returns {import('./base.js').QuestionAgentGeneratorResponse}
+     * @returns {DEQuestionAgentGeneratorResponse}
      */
     async *runQuestioningCustomAgentOn(gear, options) {
         const { system, contextInfoBefore, messages, contextInfoAfter, remarkUnprocessedMessagesForAnalysis } = options;
@@ -1757,26 +1757,33 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
         // Prepare the context once, for the first user turn of each conversation.
         let userTrail;
-        if (!remarkUnprocessedMessagesForAnalysis) {
-            const messagesFormatted = messages.map(m => m.message).join("\n\n");
-            const story = messagesFormatted ? `# Story to Analyze:\n\n${messagesFormatted}\n\n` : "";
-            userTrail = before + story + after;
-        } else {
-            // The latest fragment consists of the trailing unprocessed messages.
-            let firstCurrentMessageIndex = messages.length;
-            while (firstCurrentMessageIndex > 0 && messages[firstCurrentMessageIndex - 1].unprocessed) {
-                firstCurrentMessageIndex--;
-            }
-            const lastMessage = messages.slice(firstCurrentMessageIndex);
-            const restMessages = messages.slice(0, firstCurrentMessageIndex);
-            const restMessagesFormatted = restMessages.map(m => m.message).join("\n\n");
-            const lastMessageFormatted = lastMessage.map(m => m.message).join("\n\n");
 
-            if (restMessages.length > 0) {
-                userTrail = before + "# Previous Story:\n" + restMessagesFormatted + "\n\n# Last Story Fragment to Analyze (This is what is relevant):\n" + lastMessageFormatted + after;
+        if (messages.length) {
+            if (!remarkUnprocessedMessagesForAnalysis) {
+                const messagesFormatted = messages.map(m => m.message).join("\n\n");
+                const story = messagesFormatted ? `# Story to Analyze:\n\n${messagesFormatted}\n\n` : "";
+                userTrail = before + story + after;
             } else {
-                userTrail = before + "# Last Story Fragment to Analyze (This is what is relevant):\n" + lastMessageFormatted + after;
+                // The latest fragment consists of the trailing unprocessed messages.
+                let firstCurrentMessageIndex = messages.length;
+                while (firstCurrentMessageIndex > 0 && messages[firstCurrentMessageIndex - 1].unprocessed) {
+                    firstCurrentMessageIndex--;
+                }
+                const lastMessage = messages.slice(firstCurrentMessageIndex);
+                const restMessages = messages.slice(0, firstCurrentMessageIndex);
+                const restMessagesFormatted = restMessages.map(m => m.message).join("\n\n");
+                const lastMessageFormatted = lastMessage.map(m => m.message).join("\n\n");
+
+                if (restMessages.length > 0) {
+                    userTrail = before + "# Previous Story:\n" + restMessagesFormatted + "\n\n# Last Story Fragment to Analyze (This is what is relevant):\n" + lastMessageFormatted + after;
+                } else {
+                    userTrail = before + "# Last Story Fragment to Analyze (This is what is relevant):\n" + lastMessageFormatted + after;
+                }
             }
+        } else {
+            userTrail = before;
+            if (!userTrail.endsWith("\n")) userTrail += "\n\n";
+            userTrail += after;
         }
 
         /** @type {ChatMessage[]} */

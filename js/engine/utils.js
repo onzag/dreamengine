@@ -3,7 +3,7 @@ import { generateIntSeedFromString, weightedRandomByLikelihood } from "../util/r
 import { getCharacterVolume, getCharacterWeight } from "./util/weight-and-volume.js";
 import { emotions } from "./util/emotions.js";
 import { DEngine } from "./index.js";
-import { getNameIdentificationForOneCharacterTowardsAnotherOnlyName } from "./util/messages.js";
+import { convertContentToSimpleList, convertMessagesToSimpleList, getNameIdentificationForOneCharacterTowardsAnotherOnlyName, getStoryFragment } from "./util/messages.js";
 import { itemsEqualIgnoringId, utilItemCount } from "./util/items.js";
 import { getSizeVisibility, getPerceivedItemLabel } from "./util/visibility.js";
 import { findBestIdentifier } from "./util/identifiers.js";
@@ -457,6 +457,51 @@ export const deEngineUtilsFn = (DE, engine) => ({
         informUpdate: () => {
             engine.informDEObjectUpdated();
         }
+    },
+    ai: {
+        runQuestioningAgentOnCharacter: async (system, character, options) => {
+            if (!engine.inferenceAdapter) throw new Error("No AI adapter configured.");
+            const resolvedCharacter = requireCharacter(DE, character);
+
+            const externalDescription = options.includeExternalDescription ?
+                await getExternalDescriptionOfCharacter(DE, typeof character === "string" ? character : character.id, typeof character === "string" ? character : character.id, true, true) : null;
+            const internalDescription = options.includeInternalDescription || options.includeLikesAndDislikes ?
+                await getInternalDescriptionOfCharacter(DE, typeof character === "string" ? character : character.id, [], []) : null;
+
+            const messagesToAnalyze = options.addStory !== "none" ? await getStoryFragment(engine, resolvedCharacter, {
+                msgLimit: "ALL",
+                includeRejectedMessages: false,
+                perspective: "character",
+                useExponentialShrinkingSelectiveContextWindowStrategy: true,
+            }) : null;
+
+            const externalDescriptionText = externalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true }) + " external description:\n\n" + externalDescription.description : "";
+            const internalDescriptionText = options.includeInternalDescription && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true }) + " internal description:\n\n" + internalDescription.general : "";
+            const likesText = options.includeLikesAndDislikes && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true }) + " likes:\n\n" + internalDescription.likes.join(", ") : "";
+            const dislikesText = options.includeLikesAndDislikes && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true }) + " dislikes:\n\n" + internalDescription.dislikes.join(", ") : "";
+
+            let contextInfoBefore = externalDescriptionText;
+            if (options.includeInternalDescription && internalDescription) {
+                contextInfoBefore += "\n\n" + internalDescriptionText;
+            }
+            if (options.includeLikesAndDislikes && internalDescription) {
+                contextInfoBefore += "\n\n" + likesText + "\n\n" + dislikesText;
+            }
+
+            if (options.includeMore) {
+                contextInfoBefore += "\n\n" + options.includeMore.join("\n\n");
+            }
+
+            const customAgent = engine.inferenceAdapter.runQuestioningCustomAgentOn("questions-run", {
+                system,
+                contextInfoBefore,
+                contextInfoAfter: null,
+                remarkUnprocessedMessagesForAnalysis: false,
+                messages: options.addStory !== "none" ? convertMessagesToSimpleList(options.addStory, messagesToAnalyze ? messagesToAnalyze.messages : []) : [],
+            });
+
+            return customAgent;
+        },
     },
     id: {
         async findBestIdentifier(id, name, characterEmitterId) {
@@ -2743,7 +2788,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     }
                 }
             }
-            
+
             for (const key of Object.keys(reshiftedDeltas)) {
                 if (typeof reshiftedDeltas[key] === "number") {
                     bond.bondValue[key] = clampBondValue((bond.bondValue?.[key] ?? 0) + reshiftedDeltas[key], matrix?.[key]);
@@ -3186,9 +3231,41 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const resolved = resolveCharacter(DE, emitterAndPerspectiveCharacter ?? null) || null;
             return parseNarration(DE, message, resolved);
         },
+        renderNarration: (messages) => {
+            const result = convertContentToSimpleList(
+                "objective",
+                [
+                    {
+                        objectiveFragments: messages,
+                        type: "narration",
+                    }
+                ],
+                "unknown",
+                null,
+                true,
+                null,
+            );
+            return result[0];
+        },
         parseDialogue: async (message, emitterAndPerspectiveCharacter) => {
             const resolved = resolveCharacter(DE, emitterAndPerspectiveCharacter ?? null) || null;
             return parseDialogue(DE, message, resolved);
+        },
+        renderDialogue: (messages) => {
+            const result = convertContentToSimpleList(
+                "objective",
+                [
+                    {
+                        objectiveFragments: messages,
+                        type: "dialogue",
+                    }
+                ],
+                "unknown",
+                null,
+                true,
+                null,
+            );
+            return result[0].replace("Story Master: ", "");
         },
         putNarrationInPerspective: async (message, emitterCharacter, perspectiveCharacter, previouslyHeardIdentifiers) => {
             const resolvedEmitter = resolveCharacter(DE, emitterCharacter ?? null) || null;

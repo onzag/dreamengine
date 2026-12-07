@@ -134,8 +134,114 @@
  *     denyFamilyRomanticInterest: boolean,
  *     startsWithStrangersAt: "positive" | "neutral" | "negative",
  *     attractionBias: "none" | "light" | "moderate" | "strong",
+ *     forgetThresholdOnceDays?: number,
+ *     forgetThresholdSometimesDays?: number,
+ *     forgetThresholdOftenDays?: number,
+ *     forgetThresholdAllTheTimeDays?: number,
  * }} FSSOptions
  */
+
+/**
+ * @typedef {Object} FSSShiftDigest
+ * @property {"once" | "twice" | "three times" | "sometimes" | "often" | "all the time"} recurrence
+ * @property {"in the present" | "a day ago" | "two days ago" | "three days ago" | "in the past"} timing
+ */
+
+/**
+ * @param {DE} DE
+ * @param {Array<{
+ *     reason: string;
+ *     time: DETimeDescription;
+ * }>} accumulatedShifts
+ * @param {number} forgetThresholdOnceDays
+ * @param {number} forgetThresholdSometimesDays
+ * @param {number} forgetThresholdOftenDays
+ * @param {number} forgetThresholdAllTheTimeDays
+ * @returns {Record<string, FSSShiftDigest>}
+ */
+function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts, forgetThresholdOnceDays, forgetThresholdSometimesDays, forgetThresholdOftenDays, forgetThresholdAllTheTimeDays) {
+    /** @type {Map<string, {count: number, lastTime: number}>} */
+    const occurrences = new Map();
+    for (const shift of accumulatedShifts) {
+        const reason = shift.reason.trim().toLowerCase().normalize().replace(/\s+/gu, " ");
+        if (!reason) continue;
+
+        const existing = occurrences.get(reason);
+        if (existing) {
+            existing.count++;
+            existing.lastTime = Math.max(existing.lastTime, shift.time.time);
+        } else {
+            occurrences.set(reason, { count: 1, lastTime: shift.time.time });
+        }
+    }
+
+    /** @type {ReturnType<typeof processAccumulatedShiftIntoDigestibleInformation>} */
+    const digest = Object.create(null);
+    const exactCounts = /** @type {const} */ (["once", "twice", "three times"]);
+    const recentTiming = /** @type {const} */ (["in the present", "a day ago", "two days ago", "three days ago"]);
+    for (const [reason, { count, lastTime }] of occurrences) {
+        /** @type {typeof digest[string]["recurrence"]} */
+        let recurrence;
+        let thresholdDays;
+        if (count < 10) {
+            recurrence = exactCounts[count - 1] ?? "sometimes";
+            thresholdDays = count === 1 ? forgetThresholdOnceDays : forgetThresholdSometimesDays;
+        } else if (count <= 20) {
+            recurrence = "often";
+            thresholdDays = forgetThresholdOftenDays;
+        } else {
+            recurrence = "all the time";
+            thresholdDays = forgetThresholdAllTheTimeDays;
+        }
+
+        const ageDays = (DE.currentTime.time - lastTime) / (24 * 60 * 60 * 1000);
+        if (ageDays > thresholdDays) continue;
+        const wholeDays = Math.max(0, Math.floor(ageDays));
+        digest[reason] = { recurrence, timing: recentTiming[wholeDays] ?? "in the past" };
+    }
+    return digest;
+}
+
+/**
+ * 
+ * @param {DEObject} DE 
+ * @param {string} characterId
+ * @param {string|null} knownBondName
+ * @param {Record<string, string>} bondMatrixValues
+ * @returns {Promise<Record<string, string>>}
+ */
+async function rewriteMatrixWithKnownBondName(DE, characterId, knownBondName, bondMatrixValues) {
+    if (!knownBondName) return bondMatrixValues;
+
+    const newMatrix = {...bondMatrixValues}
+    for (const [dimension, value] of Object.entries(bondMatrixValues)) {
+        const parsedValue = await DE.utils.narrationAndDialogue.parseNarration(value, null);
+        let needsRewrite = false;
+        for (const v of parsedValue) {
+            if (typeof v !== "string" && v.identifiers.includes(characterId) && v.identifiers.length === 1 && v.text !== knownBondName) {
+                v.text = knownBondName;
+                needsRewrite = true;
+            }
+        }
+        if (needsRewrite) {
+            newMatrix[dimension] = DE.utils.narrationAndDialogue.renderNarration(parsedValue);
+        }
+    }
+    return newMatrix;
+}
+
+/**
+ * 
+ * @param {Record<string, FSSShiftDigest>} a 
+ * @param {Record<string, FSSShiftDigest>} b 
+ * @returns {boolean}
+ */
+function checkDigestibleInformationForEquality(a, b) {
+    return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key =>
+        a[key].recurrence === b[key].recurrence &&
+        a[key].timing === b[key].timing
+    );
+}
 
 // Bounds are inclusive. At a shared boundary the first matching range wins.
 const RANGES = /** @type {const} */ ({
@@ -661,8 +767,22 @@ function setup(DE, character, options) {
                 lastWrittenBond: null,
             };
 
-            const lastWrittenBond = DE.state["FFS_system"][char.id][other.id].lastWrittenBond || { matrixValues: {}, accumulatedShifts: [], accumulatedLearnings: [], all: "", overview: "" };
-            const oldBondMatrixValues = lastWrittenBond.matrixValues ?? {};
+            const existingBond = DE.bonds[char.id]?.list.find(entry => entry.towards === other.id);
+
+            const lastWrittenBond = DE.state["FFS_system"][char.id][other.id].lastWrittenBond || {
+                matrixValues: {},
+                accumulatedShifts: [],
+                accumulatedLearnings: [],
+                attraction: "",
+                all: "",
+                overview: "",
+            };
+            const oldBondMatrixValues = await rewriteMatrixWithKnownBondName(
+                DE,
+                char.id,
+                existingBond?.knowsAs.find(entry => entry.primary)?.name || null,
+                lastWrittenBond.matrixValues ?? {},
+            );
 
             /**
              * @type {Record<string, string>}
@@ -681,40 +801,33 @@ function setup(DE, character, options) {
                 } else {
                     const otherFamilyRelation = bond.seesAsFamilyRelation;
                     const relationship = bond.relationshipNameOverride || (char.bondSystem.relationshipName ? await char.bondSystem.relationshipName(bond.bondValue, char, other) : null);
-                    newBondMatrixValues[actualDimension] = await char.bondSystem.matrix[actualDimension].template({
+                    newBondMatrixValues[actualDimension] = (await char.bondSystem.matrix[actualDimension].template({
                         char,
                         other,
                         value: bond.bondValue[actualDimension],
                         otherFamilyRelation,
                         otherRelationship: relationship,
-                    });
+                    })).trim();
                 }
             }
 
+            const newAccumulatedShifts = processAccumulatedShiftIntoDigestibleInformation(DE, bond.accumulatedShifts,
+                options.forgetThresholdOnceDays ?? 14, options.forgetThresholdSometimesDays ?? 30, options.forgetThresholdOftenDays ?? 90, options.forgetThresholdAllTheTimeDays ?? 365);
+
             /**
-             * @type {typeof bond.accumulatedShifts}
+             * @type {typeof newAccumulatedShifts}
              */
             const oldAccumulatedShifts = lastWrittenBond.accumulatedShifts ?? [];
+
             /**
              * @type {typeof bond.accumulatedLearnings}
              */
             const oldAccumulatedLearnings = lastWrittenBond.accumulatedLearnings ?? [];
 
             /**
-             * @type {typeof bond.accumulatedShifts}
-             */
-            const addedAccumulatedShifts = [];
-
-            /**
              * @type {typeof bond.accumulatedLearnings}
              */
             const addedAccumulatedLearnings = [];
-
-            for (const shift of bond.accumulatedShifts) {
-                if (!oldAccumulatedShifts.find(oldShift => oldShift.reason === shift.reason && oldShift.time === shift.time)) {
-                    addedAccumulatedShifts.push(shift);
-                }
-            }
 
             for (const learning of bond.accumulatedLearnings) {
                 if (!oldAccumulatedLearnings.find(oldLearning => oldLearning.claimAboutOther === learning.claimAboutOther && oldLearning.time === learning.time)) {
@@ -722,11 +835,83 @@ function setup(DE, character, options) {
                 }
             }
 
-            const differs = Object.keys(newBondMatrixValues).some(dimension => newBondMatrixValues[dimension] !== oldBondMatrixValues[dimension]) || addedAccumulatedShifts.length > 0 || addedAccumulatedLearnings.length > 0;
+            const oldAttraction = lastWrittenBond.attraction ?? "";
+            const newAttraction = DE.utils.bonds.isAttractedToWithReasoning(char, other).reasoning;
+
+            const differs = Object.keys(newBondMatrixValues).some(dimension =>
+                newBondMatrixValues[dimension] !== oldBondMatrixValues[dimension]) ||
+                oldAttraction !== newAttraction ||
+                !checkDigestibleInformationForEquality(newAccumulatedShifts, oldAccumulatedShifts) ||
+                addedAccumulatedLearnings.length > 0;
 
             if (differs) {
+                /**
+                 * @type {Array<string|null>}
+                 */
+                const includeMore = [
+                    "# " + DE.utils.templates.formatCharacterName(other, char) + " current external description:\n\n" + DE.utils.characterInfo.getExternalDescriptionOfCharacter(other, char, true, true),
+                ];
+
+                /**
+                 * @type {string | null}
+                 */
+                let currentRelationship = null;
+                if (lastWrittenBond.overview) {
+                    currentRelationship = "# Old relationship summary (the relationship you should update, what is necessary to reflect the new information):\n\n" + lastWrittenBond.overview;
+                }
+
+                includeMore.push(currentRelationship);
+
+                const newInfo = "# What's new (this is what you should focus on to write the relationship summary):";
+                includeMore.push(newInfo);
+
+                /**
+                 * @type {Array<string>}
+                 */
+                const listOfChanges = [];
+
+                if (oldAttraction !== newAttraction) {
+                    listOfChanges.push("- " + newAttraction);
+                }
+
+                for (const [reason, shift] of Object.entries(newAccumulatedShifts)) {
+                    if (!oldAccumulatedShifts[reason] || oldAccumulatedShifts[reason].recurrence !== shift.recurrence || oldAccumulatedShifts[reason].timing !== shift.timing) {
+                        const recurrenceChanged = oldAccumulatedShifts[reason] && oldAccumulatedShifts[reason].recurrence !== shift.recurrence;
+                        const timingChanged = oldAccumulatedShifts[reason] && oldAccumulatedShifts[reason].timing !== shift.timing;
+                        listOfChanges.push("- " + shift.recurrence + (recurrenceChanged ? " (previously: " + oldAccumulatedShifts[reason].recurrence + ")" : "") + ", " + shift.timing + (timingChanged ? " (previously: " + oldAccumulatedShifts[reason].timing + ")" : "") + ", " + reason);
+                    }
+                }
+
+                for (const learning of addedAccumulatedLearnings) {
+                    listOfChanges.push("- " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + ": " + learning.claimAboutOther);
+                }
+
+                for (const dimension of Object.keys(newBondMatrixValues)) {
+                    if (newBondMatrixValues[dimension] !== oldBondMatrixValues[dimension]) {
+                        listOfChanges.push("- " + dimension + ": " + newBondMatrixValues[dimension]);
+                    }
+                }
+
+                includeMore.push(listOfChanges.join("\n"));
+
+                const questionAgent = await DE.utils.ai.runQuestioningAgentOnCharacter(
+                    "You are a relationship analyst that will analyze the relationship between the character " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + ". " +
+                    "You will be given information about their relationship, and you will write a summary of the relationship from the point of view of " + DE.utils.templates.formatCharacterName(char, char) + " and how they see and perceive " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + ". " +
+                    "Make sure to write the correct format for character identities with the <id:name> format.",
+                    char,
+                    {
+                        addStory: "none",
+                        includeExternalDescription: true,
+                        includeInternalDescription: true,
+                        includeLikesAndDislikes: true,
+                        includeMore: includeMore.filter((v) => v !== null),
+                    },
+                );
+
                 // TODO
-                console.log(newBondMatrixValues, addedAccumulatedShifts, addedAccumulatedLearnings);
+                // First ask if the bond might remain unchanged.
+                // Otherwise request for a bond update for the summary.
+
                 throw new Error("TODO: implement bond writing");
             }
 
