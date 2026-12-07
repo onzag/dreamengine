@@ -40,35 +40,30 @@ export class DEJSEngine {
      */
     scriptCache = {};
     /**
+     * Previews of scripts, used for UI display and other purposes
+     * @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any> }>}
+     */
+    scriptPreviews = {};
+    /**
      * @type {string[]} An array of script keys in the order they were added, used to maintain execution order when needed
      */
     scriptOrder = [];
 
     /**
      * @param {DEngine} engine
-     * @param {{ resolver: (namespace: string, id: string) => Promise<{src: string, srcUrl: string}>, listResolver: () => Promise<Array<{namespace: string, id: string}>> }} options
+     * @param {{ resolver: (namespace: string, id: string) => Promise<{src: string, srcUrl: string}>, listResolver: () => Promise<Array<{namespace: string, id: string}>>, previewMode?: boolean }} options
      */
-    constructor(engine, { resolver, listResolver } ) {
+    constructor(engine, { resolver, listResolver, previewMode } ) {
         this.engine = engine;
         this.resolver = resolver;
         this.listResolver = listResolver;
 
         this.importScript = this.importScript.bind(this);
-        this.__panthomImports = false; // internal flag to prevent adding scripts to order during bulk imports
-        this.__forceNextImport = false; // internal flag to force re-importing a script even if it's cached
-        /**
-         * Tracks recent update() calls to suppress duplicate events within a 1 s window.
-         * Key format: `<namespace>/<id>:<type>[:<newNamespace>/<newId>]`
-         * @type {Map<string, number>}
-         */
-        this.__recentUpdates = new Map();
+        this.previewMode = previewMode ?? false;
 
-        /**
-         * @type {Record<string, Array<string>>} A dependency tree mapping script keys to arrays of script keys they depend on, used for determining execution order and detecting circular dependencies
-         */
-        this.dependencyTree = {};
-
-        engine.setJSEngine(this);
+        if (!this.previewMode) {
+            engine.setJSEngine(this);
+        }
     }
 
     /**
@@ -94,32 +89,10 @@ export class DEJSEngine {
     async importScript(namespace, id, options) {
         const key = `${namespace}/${id}`;
 
-        let forcePanthomImport = false;
-        if (this.__forceNextImport) {
-            console.log(`Force importing script ${key}...`);
-            delete this.scriptCache[key];
-            delete this.dependencyTree[key];
-            const wasPanthomImported = !this.scriptOrder.includes(key);
-            forcePanthomImport = wasPanthomImported;
-            this.__forceNextImport = false;
-        }
-
-        const panthomImport = this.__panthomImports || forcePanthomImport;
-
         if (this.scriptCache[key]) {
-            if (!panthomImport && !this.scriptOrder.includes(key)) {
+            if (!this.scriptOrder.includes(key) && !this.previewMode) {
                 console.log("Adding cached script to execution order:", key);
                 this.scriptOrder.push(key);
-
-                // find other scripts that this script imports
-                const deps = this.dependencyTree[key];
-                if (deps) {
-                    for (const dep of deps) {
-                        if (!this.scriptOrder.includes(dep)) {
-                            await this.importScript(dep.split('/')[0], dep.split('/')[1]);
-                        }
-                    }
-                }
             }
             return this.scriptCache[key];
         }
@@ -141,7 +114,9 @@ export class DEJSEngine {
             }
         }
 
+        // this function should only be executed inside a secure context, if not it is insecure
         const insecureFn = loadFunctionInsecure("importScript, engine", file.src, file.srcUrl);
+
         /**
          * @type {{
          *   exports: any,
@@ -164,30 +139,7 @@ export class DEJSEngine {
          * @param {*} opts 
          */
         const importScriptOverride = async (ns, scriptId, opts) => {
-
-            // we force panthom imports for scripts that are imported by the other script
-            // if this script was imported as a panthom import and then updated, therefore
-            // calling the force re-import of the dependency, this also occurs for new files that
-            // are added
-            let setPanthomImports = false;
-            if (forcePanthomImport && !this.__panthomImports) {
-                setPanthomImports = true;
-                this.__panthomImports = true;
-            }
             const result = await this.importScript(ns, scriptId, opts);
-            if (setPanthomImports) {
-                this.__panthomImports = false;
-            }
-
-            if (result) {
-                const depKey = `${ns}/${scriptId}`;
-                if (!this.dependencyTree[key]) {
-                    this.dependencyTree[key] = [];
-                }
-                if (!this.dependencyTree[key].includes(depKey)) {
-                    this.dependencyTree[key].push(depKey);
-                }
-            }
             return result;
         }
 
@@ -197,9 +149,6 @@ export class DEJSEngine {
             console.warn(`Script ${key} did not set exports, defaulting to empty object`);
             engine.exports = {};
         }
-
-        engine.exports.__source = file.src;
-        engine.exports.__sourceURL = file.srcUrl;
 
         // @ts-ignore
         this.scriptCache[key] = engine.exports;
@@ -215,7 +164,7 @@ export class DEJSEngine {
                 || /"automaticWizardInProgress"\s*:\s*true/.test(file.src);
         }
 
-        if (!panthomImport) {
+        if (!this.previewMode) {
             console.log("Adding script to execution order:", key);
             this.scriptOrder.push(key);
         }
@@ -270,115 +219,89 @@ export class DEJSEngine {
      * @returns {Promise<string>} The raw source code of the script
      */
     async getRawSource(namespace, id) {
-        const key = `${namespace}/${id}`;
-        if (this.scriptCache[key]) {
-            return this.scriptCache[key].__source;
-        }
-        const file = await this.resolver(namespace, id);
-        return file.src;
+        const resolved = await this.resolver(namespace, id);
+        return resolved.src;
     }
 
     async recreate() {
         console.log("Recreating JS engine...");
         this.scriptCache = {};
         this.scriptOrder = [];
-        this.dependencyTree = {};
-        this.__recentUpdates.clear();
     }
 
     /**
      * @param {string} namespace 
      * @param {string} id 
-     * @param {{ deleted?: boolean, moved?: { newNamespace: string, newId: string } }} options 
+     * @param {{
+     *  deleted?: boolean;
+     *  moved?: { newNamespace: string, newId: string };
+     *  previewJSEngine: DEJSEngine | null;
+     * }} options 
      */
-    async update(namespace, id, options) {
+    async updateScriptPreview(namespace, id, options) {
         console.log(`Updating script ${namespace}/${id}...`, options);
         const key = `${namespace}/${id}`;
 
-        // Deduplicate: the UI may eagerly trigger the same update before the
-        // filesystem watcher fires. Ignore a second identical call within 1 s.
-        const updateKey = options?.deleted
-            ? `${key}:deleted`
-            : options?.moved
-                ? `${key}:moved:${options.moved.newNamespace}/${options.moved.newId}`
-                : `${key}:changed`;
-        const now = Date.now();
-        const lastSeen = this.__recentUpdates.get(updateKey);
-        if (lastSeen !== undefined && now - lastSeen < 1000) {
-            console.log(`Skipping duplicate update for ${updateKey} within 1 s window.`);
-            return;
-        }
-        this.__recentUpdates.set(updateKey, now);
-
         if (options?.deleted) {
-            if (!this.scriptCache[key]) {
+            if (!this.scriptPreviews[key]) {
                 return;
             }
-            console.log(`Script ${key} was deleted. Removing from cache and execution order.`);
-            delete this.scriptCache[key];
-            this.scriptOrder = this.scriptOrder.filter(k => k !== key);
-            delete this.dependencyTree[key];
+            console.log(`Script ${key} was deleted. Removing from preview`);
+            delete this.scriptPreviews[key];
             return;
         } else if (options?.moved) {
-            if (!this.scriptCache[key]) {
+            if (!this.scriptPreviews[key]) {
                 return;
             }
             const newKey = `${options.moved.newNamespace}/${options.moved.newId}`;
             console.log(`Script ${key} was moved to ${newKey}. Updating cache and execution order.`);
-            if (this.scriptCache[key]) {
-                this.scriptCache[newKey] = this.scriptCache[key];
-                delete this.scriptCache[key];
+            if (this.scriptPreviews[key]) {
+                this.scriptPreviews[newKey] = this.scriptPreviews[key];
+                delete this.scriptPreviews[key];
+            }
+            if (this.scriptPreviews[key]) {
+                this.scriptPreviews[newKey] = this.scriptPreviews[key];
+                delete this.scriptPreviews[key];
             }
             this.scriptOrder = this.scriptOrder.map(k => (k === key ? newKey : k));
-            if (this.dependencyTree[key]) {
-                this.dependencyTree[newKey] = this.dependencyTree[key];
-                delete this.dependencyTree[key];
-            }
         } else {
             // new or updated script, it must be re-imported
-            this.__forceNextImport = true;
-            await this.importScript(namespace, id);
         }
 
         if (options?.deleted || options?.moved) {
-            // Destroy any other scripts that depend on this script, since they must be broken now
-            for (const [otherKey, deps] of Object.entries(this.dependencyTree)) {
-                if (deps.includes(key)) {
-                    console.log(`Script ${otherKey} depends on ${key}. Removing from cache and execution order.`);
-                    delete this.scriptCache[otherKey];
-                    this.scriptOrder = this.scriptOrder.filter(k => k !== otherKey);
-                    delete this.dependencyTree[otherKey];
-                }
-            }
+            
         } else {
             // Re-import scripts that depend on this script, since they may have changed
-            for (const [otherKey, deps] of Object.entries(this.dependencyTree)) {
-                if (deps.includes(key)) {
-                    console.log(`Script ${otherKey} depends on ${key}. Re-importing...`);
-                    const [ns, id] = otherKey.split('/');
-                    this.__forceNextImport = true;
-                    await this.importScript(ns, id);
-                }
+            const previewEngine = options.previewJSEngine || new DEJSEngine(this.engine, { resolver: this.resolver, listResolver: this.listResolver, previewMode: true });
+            const imported = await previewEngine.importScript(namespace, id);
+            this.scriptPreviews[key] = {
+                id,
+                namespace,
+                description: imported.description || "No description available.",
+                type: imported.type || "No type specified.",
+                exposeCharacters: imported.exposeCharacters || {},
+                exposeProperties: imported.exposeProperties || {},
+                language: imported.language || "en",
+                metadata: imported.metadata || {},
             }
         }
     }
 
-    async clearExecutionOrder() {
-        console.log("Clearing script execution order...");
-        this.scriptOrder = [];
-    }
-
-    async preloadAllScripts() {
+    async loadScriptPreviews() {
+        console.log("Loading script previews...");
         const scripts = await this.listResolver();
-        this.__panthomImports = true;
+        const previewEngine = new DEJSEngine(this.engine, { resolver: this.resolver, listResolver: this.listResolver, previewMode: true });
         for (const { namespace, id } of scripts) {
             try {
-                await this.importScript(namespace, id);
+                await this.updateScriptPreview(namespace, id, { previewJSEngine: previewEngine });
             } catch (error) {
-                console.warn(`Failed to preload script ${namespace}/${id}:`, error);
+                console.warn(`Failed to generate preview for script ${namespace}/${id}:`, error);
             }
         }
-        this.__panthomImports = false;
+
+        // should be automatically garbage collected, but just in case
+        previewEngine.scriptCache = {};
+        previewEngine.scriptOrder = [];
     }
 
     /**
@@ -406,19 +329,6 @@ export class DEJSEngine {
     }
 
     /**
-     * @param {string} namespace 
-     * @param {string} id 
-     * @returns 
-     */
-    getScriptSource(namespace, id) {
-        const key = `${namespace}/${id}`;
-        if (this.scriptCache[key]) {
-            return this.scriptCache[key].__source;
-        }
-        return null;
-    }
-
-    /**
      * @param {Array<{namespace: string, id: string}>} scripts 
      * @returns {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, boolean | string | number> }>}
      */
@@ -436,12 +346,6 @@ export class DEJSEngine {
         const collect = (key) => {
             if (keys.has(key)) return;
             keys.add(key);
-            const deps = this.dependencyTree[key];
-            if (deps) {
-                for (const dep of deps) {
-                    collect(dep);
-                }
-            }
         };
 
         for (const { namespace, id } of scripts) {
@@ -451,18 +355,9 @@ export class DEJSEngine {
         /** @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any> }>} */
         const infoMap = {};
         for (const key of keys) {
-            const script = this.scriptCache[key];
+            const script = this.scriptPreviews[key];
             if (!script) continue;
-            infoMap[key] = {
-                id: key.split('/')[1],
-                namespace: key.split('/')[0],
-                language: script.language || "en",
-                description: script.description || "No description available.",
-                type: script.type || "No type specified.",
-                exposeProperties: script.exposeProperties || {},
-                exposeCharacters: script.exposeCharacters || {},
-                metadata: script.metadata || {},
-            };
+            infoMap[key] = script;
         }
         return infoMap;
     }

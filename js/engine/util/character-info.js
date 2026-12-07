@@ -1522,7 +1522,7 @@ async function summarizeRelationships(DE, observer, characters, memories) {
     
     const relevantMemories = memories.filter(memory => !visibleIds.has(memory.characterId)
         && memory.relationship && bondsSystem.takesNotice(
-            DE.utils.bonds.getBondTowards(observer, memory.characterId),
+            DE.utils.bonds.getBondTowards(observer, memory.characterId).bondValue,
             observer,
             DE.characters[memory.characterId],
         ));
@@ -2180,7 +2180,7 @@ export async function getRelationship(deObject, character, towards) {
     if (!activeBond) {
         return null;
     }
-    const nameByBondSystem = character.bondSystem.relationshipName ? character.bondSystem.relationshipName(activeBond, character, towards) : null;
+    const nameByBondSystem = character.bondSystem.relationshipName ? character.bondSystem.relationshipName(activeBond.bondValue, character, towards) : null;
 
     if (!(activeBond.relationshipNameOverride || nameByBondSystem)) {
         return null;

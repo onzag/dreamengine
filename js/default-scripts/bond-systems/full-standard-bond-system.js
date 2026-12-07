@@ -648,11 +648,85 @@ function setup(DE, character, options) {
 
             return [memorability, Math.max(info.mentionedNTimesInLastMessage * 0.5, 1)];
         },
-        writeBond: (bond, char, other) => {
-            // TODO
+        writeBond: async (bond, char, other) => {
+            DE.state["FFS_system"] = DE.state["FFS_system"] || {};
+            DE.state["FFS_system"][char.id] = DE.state["FFS_system"][char.id] || {};
+            DE.state["FFS_system"][char.id][other.id] = DE.state["FFS_system"][char.id][other.id] || {
+                lastWrittenBond: null,
+            };
+
+            const lastWrittenBond = DE.state["FFS_system"][char.id][other.id].lastWrittenBond || { matrixValues: {}, accumulatedShifts: [], accumulatedLearnings: [], all: "", overview: "" };
+            const oldBondMatrixValues = lastWrittenBond.matrixValues ?? {};
+
+            /**
+             * @type {Record<string, string>}
+             */
+            const newBondMatrixValues = {};
+            for (const dimension of Object.keys(char.bondSystem.matrix)) {
+                if (dimension === "isStranger" || dimension === "stranger") {
+                    continue;
+                }
+                const actualDimension = bond.bondValue.isStranger && dimension === "bond" ? "stranger" : dimension;
+                if (!char.bondSystem.matrix[actualDimension].template) {
+                    continue;
+                }
+                if (typeof char.bondSystem.matrix[actualDimension].template === "string") {
+                    newBondMatrixValues[actualDimension] = char.bondSystem.matrix[actualDimension].template;
+                } else {
+                    const otherFamilyRelation = bond.seesAsFamilyRelation;
+                    const relationship = bond.relationshipNameOverride || (char.bondSystem.relationshipName ? await char.bondSystem.relationshipName(bond.bondValue, char, other) : null);
+                    newBondMatrixValues[actualDimension] = await char.bondSystem.matrix[actualDimension].template({
+                        char,
+                        other,
+                        value: bond.bondValue[actualDimension],
+                        otherFamilyRelation,
+                        otherRelationship: relationship,
+                    });
+                }
+            }
+
+            /**
+             * @type {typeof bond.accumulatedShifts}
+             */
+            const oldAccumulatedShifts = lastWrittenBond.accumulatedShifts ?? [];
+            /**
+             * @type {typeof bond.accumulatedLearnings}
+             */
+            const oldAccumulatedLearnings = lastWrittenBond.accumulatedLearnings ?? [];
+
+            /**
+             * @type {typeof bond.accumulatedShifts}
+             */
+            const addedAccumulatedShifts = [];
+
+            /**
+             * @type {typeof bond.accumulatedLearnings}
+             */
+            const addedAccumulatedLearnings = [];
+
+            for (const shift of bond.accumulatedShifts) {
+                if (!oldAccumulatedShifts.find(oldShift => oldShift.reason === shift.reason && oldShift.time === shift.time)) {
+                    addedAccumulatedShifts.push(shift);
+                }
+            }
+
+            for (const learning of bond.accumulatedLearnings) {
+                if (!oldAccumulatedLearnings.find(oldLearning => oldLearning.claimAboutOther === learning.claimAboutOther && oldLearning.time === learning.time)) {
+                    addedAccumulatedLearnings.push(learning);
+                }
+            }
+
+            const differs = Object.keys(newBondMatrixValues).some(dimension => newBondMatrixValues[dimension] !== oldBondMatrixValues[dimension]) || addedAccumulatedShifts.length > 0 || addedAccumulatedLearnings.length > 0;
+
+            if (differs) {
+                // TODO
+                console.log(newBondMatrixValues, addedAccumulatedShifts, addedAccumulatedLearnings);
+                throw new Error("TODO: implement bond writing");
+            }
+
             return {
-                all: "",
-                overview: "",
+                all: lastWrittenBond.all,
+                overview: lastWrittenBond.overview,
             };
         },
     };

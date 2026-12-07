@@ -62,8 +62,7 @@ export function getNameIdentificationForOneCharacterTowardsAnotherOnlyName(deObj
     }
 
     const defaultName = otherCharacter.unknownName;
-    const characterBond = deObject.bonds[character.id]?.active.find(b => b.towards === otherCharacter.id) ||
-        deObject.bonds[character.id]?.ex.find(b => b.towards === otherCharacter.id);
+    const characterBond = deObject.bonds[character.id]?.list.find(b => b.towards === otherCharacter.id) || null;
 
     const knowsThemAs = (characterBond ? characterBond.knowsAs.find(k => k.primary) || characterBond.knowsAs[0] : null) || null;
     const actualNameKnowsThemAs = knowsThemAs?.nickname ?

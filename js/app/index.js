@@ -531,7 +531,7 @@ client.ready.then(async () => {
     await client.setScriptList({
         scripts: scriptFiles,
     });
-    await client.jsEnginePreloadAllScripts();
+    await client.jsEngineLoadScriptPreviews();
 
     const adapterName = await window.API.getConfigValue('inferenceAdapter') || 'vLLM/Llama';
     const config = await INFERENCE_ADAPTERS[adapterName].buildConfig(window.API.getConfigValue.bind(window.API));
@@ -567,7 +567,7 @@ client.ready.then(async () => {
 window.ENGINE_WORKER_CLIENT = client;
 
 window.JS_ENGINE_UPDATE = async (namespace, id, options) => {
-    await client.jsEngineUpdate(namespace, id, options || {});
+    await client.jsEngineUpdateScriptPreview(namespace, id, options || {});
 };
 
 // Auto-reload scripts when files change on disk

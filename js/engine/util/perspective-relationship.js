@@ -1,4 +1,3 @@
-import { getObjectiveFamilyBondRelation } from './character-info.js';
 import { getPowerLevelFromCharacter, getWhatCanSolo, powerTiers } from './character-info.js';
 
 const bandLimits = [10, 20, 50, 70, 90, Infinity];
@@ -100,7 +99,7 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
     result.bond = bondSystem.bondGraduation(bond.bondValue);
     result.romance = bondSystem.romanceGraduation(bond.bondValue);
 
-    const familyRelation = getObjectiveFamilyBondRelation(observer, target);
+    const familyRelation = bond.seesAsFamilyRelation;
     const templateInfo = {
         char: observer,
         other: target,

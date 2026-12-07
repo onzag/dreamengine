@@ -248,16 +248,15 @@ export class EngineWorkerClient {
     jsEngineImportScript(args) { return this.#call("jsEngineImportScript", args); }
     /** @param {{ scripts: Array<{namespace: string, id: string}> }} args */
     jsEngineImportScripts(args) { return this.#call("jsEngineImportScripts", args); }
-    jsEnginePreloadAllScripts() { return this.#call("jsEnginePreloadAllScripts"); }
+    jsEngineLoadScriptPreviews() { return this.#call("jsEngineLoadScriptPreviews"); }
     jsEngineRecreate() { return this.#call("jsEngineRecreate"); }
     /**
      * @param {string} namespace 
      * @param {string} id 
      * @param {{ deleted?: boolean, moved?: { newNamespace: string, newId: string } }} options 
-     * @returns {Promise<void>}
+     * @returns {Promise<{ok: true}>}
      */
-    jsEngineUpdate(namespace, id, options) { return this.#call("jsEngineUpdate", { namespace, id, options }); }
-    jsEngineClearExecutionOrder() { return this.#call("jsEngineClearExecutionOrder"); }
+    jsEngineUpdateScriptPreview(namespace, id, options = {}) { return this.#call("jsEngineUpdateScriptPreview", { namespace, id, options }); }
     jsEngineInitialize() { return this.#call("jsEngineInitialize"); }
     jsEngineUnload() { return this.#call("jsEngineUnload"); }
     /** @param {{ characterName: string }} args */

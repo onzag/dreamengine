@@ -112,7 +112,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
 
     /**
      * @type {Array<{namespace: string, id: string}> | null}
-     * The full list of available scripts, provided by the main thread since file:// can't list directories. Used for bulk imports and preloading all scripts.
+     * The main thread supplies the script list for previews since file:// can't list directories.
      * Each entry should correspond to an actual .js file in either the userScriptsBase or defaultScriptsBase directories.
      */
     let scriptsList = null;
@@ -133,14 +133,9 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
         return engine.inferenceAdapter;
     }));
 
-    /**
-     * The resolver/listResolver here delegate to `currentResolver`/`currentListResolver`
-     * which are reassigned when the main thread sends script source via messages.
-     */
-    const jsEngine = new DEJSEngine(engine, {
-        resolver,
-        listResolver,
-    });
+    const jsEngine = new DEJSEngine(engine, { resolver, listResolver });
+    // Preview updates import scripts on their receiver. Keep those imports out of the game's execution order.
+    const previewEngine = new DEJSEngine(engine, { resolver, listResolver, previewMode: true });
 
     // ── Listener forwarding ─────────────────────────────────────────────
     // @ts-ignore
@@ -301,8 +296,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true };
         },
 
-        async jsEnginePreloadAllScripts() {
-            await jsEngine.preloadAllScripts();
+        async jsEngineLoadScriptPreviews() {
+            await previewEngine.loadScriptPreviews();
             return { ok: true };
         },
 
@@ -321,13 +316,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true };
         },
 
-        async jsEngineUpdate({ namespace, id, options }) {
-            await jsEngine.update(namespace, id, options);
-            return { ok: true };
-        },
-
-        async jsEngineClearExecutionOrder() {
-            await jsEngine.clearExecutionOrder();
+        async jsEngineUpdateScriptPreview({ namespace, id, options }) {
+            await previewEngine.updateScriptPreview(namespace, id, { ...options, previewJSEngine: null });
             return { ok: true };
         },
 
@@ -337,11 +327,11 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
         },
 
         async jsEngineGetInfoMap() {
-            return jsEngine.getInfoMap();
+            return previewEngine.scriptPreviews;
         },
 
         async jsEngineGetInfoMapForScripts({ scripts }) {
-            return jsEngine.getInfoMapForScripts(scripts);
+            return previewEngine.getInfoMapForScripts(scripts);
         },
 
         /**
@@ -353,7 +343,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
         },
 
         async getRawScriptSource({ namespace, id }) {
-            const { src } = await resolver(namespace, id);
+            const src = await jsEngine.getRawSource(namespace, id);
             return { src };
         },
 
@@ -672,7 +662,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
          * @returns {Promise<* | null>}
          */
         async getWizardStateFromScript({ namespace, id }) {
-            const source = jsEngine.getScriptSource(namespace, id);
+            const source = await jsEngine.getRawSource(namespace, id);
             if (source && isScriptTypeGeneratorFile(source)) {
                 const parsed = parseScriptGeneratorFrom(source);
                 return { state: parsed.state };

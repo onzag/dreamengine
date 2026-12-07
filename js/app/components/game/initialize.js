@@ -3,7 +3,7 @@
  * @returns {Promise<{userId: string, lastConversationAndMessageInfo: { conversation: DEConversation | null, message: DEConversationMessage | null }}>}
  */
 export async function initializeSavedGame(game) {
-    await window.ENGINE_WORKER_CLIENT.jsEngineClearExecutionOrder();
+    await window.ENGINE_WORKER_CLIENT.jsEngineRecreate();
     await window.ENGINE_WORKER_CLIENT.initializeFromStoredState({
         loadId: [game.getAttribute('world-namespace'), game.getAttribute('world-id'), game.getAttribute('save-id')].join('/'),
     });
@@ -27,7 +27,7 @@ export async function initializeNewGame(game) {
     /** @type {string[]} */
     const partyCharacters = JSON.parse(game.getAttribute('party-characters') || '[]');
     const isSelfInsert = game.getAttribute('is-self-insert') === 'true';
-    await window.ENGINE_WORKER_CLIENT.jsEngineClearExecutionOrder();
+    await window.ENGINE_WORKER_CLIENT.jsEngineRecreate();
     await window.ENGINE_WORKER_CLIENT.jsEngineImportScript({
         namespace: game.getAttribute('world-namespace') || '',
         id: game.getAttribute('world-id') || '',
