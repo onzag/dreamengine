@@ -1177,7 +1177,6 @@ declare interface DECharacterBondSystem {
      */
     matrix: {
         [track: string]: {
-            template: DEStringTemplateCharAndOtherWithNumericBondValue | null;
             tracks: "positive" | "negative" | "neutral";
             tunable: boolean;
             min?: number;

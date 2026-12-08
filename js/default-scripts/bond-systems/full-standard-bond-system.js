@@ -12,31 +12,64 @@
  */
 
 /**
- * @typedef {Object} FSSIntimateActionInfo
+ * @typedef {Object} FSSSocialActionInfo
  * @property {"slight" | "moderate" | "strong" | "none"} attractionLevel
  * @property {boolean} isFamily
  * @property {boolean} inPublicAroundFamilyOnly
  * @property {boolean} inPublicAroundFriendsOnly
  * @property {boolean} inPublicAroundStrangersOnly
- * @property {boolean} inPrivateLocationAloneTogether
- * @property {boolean} inPublicLocationAloneTogether
+ * @property {boolean} inPrivateAloneTogether
+ * @property {boolean} inPublicAloneTogether
+ * @property {boolean} believesDead
  * @property {DECompleteCharacterReference} char
  * @property {DECompleteCharacterReference} other
  */
 
 /**
+ * @typedef {Object} FSSDescriptionComplex
+ * @property {DEStringTemplateCharAndOther} general
+ * @property {DEStringTemplateCharAndOther} believesDead
+ * @property {DEStringTemplateCharAndOther} [inPublicAroundFamilyOnly]
+ * @property {DEStringTemplateCharAndOther} [inPublicAroundFriendsOnly]
+ * @property {DEStringTemplateCharAndOther} [inPublicAroundStrangersOnly]
+ * @property {DEStringTemplateCharAndOther} [inPrivateAloneTogether]
+ * @property {DEStringTemplateCharAndOther} [inPublicAloneTogether]
+ */
+
+/**
  * @typedef {Object} FSSDefinition
- * @property {DEStringTemplateCharAndOther} description
- * @property {(info: FSSIntimateActionInfo) => boolean} noticesThemInACrowd
- * @property {(info: FSSIntimateActionInfo) => FSSOpenToActionReasoning} openToSocialInteractions
- * @property {(info: FSSIntimateActionInfo) => FSSOpenToActionReasoning} openToAffection
- * @property {(info: FSSIntimateActionInfo) => FSSOpenToActionReasoning} openToIntimateAffection
- * @property {(info: FSSIntimateActionInfo) => FSSOpenToActionReasoning} openToSex
- * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingSocialInteractions
- * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingAffection
- * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingIntimateAffection
- * @property {(info: FSSIntimateActionInfo) => DESocialAction[]} proneToInitiatingSex
+ * @property {FSSDescriptionComplex} description
+ * @property {(info: FSSSocialActionInfo) => boolean} noticesThemInACrowd
+ * @property {(info: FSSSocialActionInfo) => FSSOpenToActionReasoning} openToSocialInteractions
+ * @property {(info: FSSSocialActionInfo) => FSSOpenToActionReasoning} openToAffection
+ * @property {(info: FSSSocialActionInfo) => FSSOpenToActionReasoning} openToIntimateAffection
+ * @property {(info: FSSSocialActionInfo) => FSSOpenToActionReasoning} openToSex
+ * @property {(info: FSSSocialActionInfo) => DESocialAction[]} proneToInitiatingSocialInteractions
+ * @property {(info: FSSSocialActionInfo) => DESocialAction[]} proneToInitiatingAffection
+ * @property {(info: FSSSocialActionInfo) => DESocialAction[]} proneToInitiatingIntimateAffection
+ * @property {(info: FSSSocialActionInfo) => DESocialAction[]} proneToInitiatingSex
  * @property {string} [relationshipName]
+ */
+
+/**
+ * @typedef {Object} FSSLastWrittenBond
+ * @property {Record<string, string>} generalMatrix
+ * @property {Record<string, string>} inPublicAloneTogetherMatrix
+ * @property {Record<string, string>} inPublicAroundFamilyOnlyMatrix
+ * @property {Record<string, string>} inPublicAroundFriendsOnlyMatrix
+ * @property {Record<string, string>} inPublicAroundStrangersOnlyMatrix
+ * @property {Record<string, string>} inPrivateAloneTogetherMatrix
+ * @property {Record<string, string>} deadMatrix
+ * @property {Record<string, FSSShiftDigest>} accumulatedShifts
+ * @property {Array<{claimAboutOther: string, time: DETimeDescription}>} accumulatedLearnings
+ * @property {string} attraction
+ * @property {string} overviewGeneral
+ * @property {string} overviewInPublicAloneTogether
+ * @property {string} overviewInPublicAroundFamilyOnly
+ * @property {string} overviewInPublicAroundFriendsOnly
+ * @property {string} overviewInPublicAroundStrangersOnly
+ * @property {string} overviewInPrivateAloneTogether
+ * @property {string} overviewDead
  */
 
 /**
@@ -213,7 +246,7 @@ function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts,
 async function rewriteMatrixWithKnownBondName(DE, characterId, knownBondName, bondMatrixValues) {
     if (!knownBondName) return bondMatrixValues;
 
-    const newMatrix = {...bondMatrixValues}
+    const newMatrix = { ...bondMatrixValues }
     for (const [dimension, value] of Object.entries(bondMatrixValues)) {
         const parsedValue = await DE.utils.narrationAndDialogue.parseNarration(value, null);
         let needsRewrite = false;
@@ -228,6 +261,31 @@ async function rewriteMatrixWithKnownBondName(DE, characterId, knownBondName, bo
         }
     }
     return newMatrix;
+}
+
+/**
+ * 
+ * @param {DEObject} DE 
+ * @param {string} characterId
+ * @param {string|null} knownBondName
+ * @param {string} baseValue
+ * @return {Promise<string>}
+ */
+async function rewriteBaseWithKnownBondName(DE, characterId, knownBondName, baseValue) {
+    if (!knownBondName) return baseValue;
+
+    const parsedValue = await DE.utils.narrationAndDialogue.parseNarration(baseValue, null);
+    let needsRewrite = false;
+    for (const v of parsedValue) {
+        if (typeof v !== "string" && v.identifiers.includes(characterId) && v.identifiers.length === 1 && v.text !== knownBondName) {
+            v.text = knownBondName;
+            needsRewrite = true;
+        }
+    }
+    if (needsRewrite) {
+        return DE.utils.narrationAndDialogue.renderNarration(parsedValue);
+    }
+    return baseValue;
 }
 
 /**
@@ -469,20 +527,11 @@ function setup(DE, character, options) {
     }
 
     /**
-     * @param {keyof typeof RANGES} dimension
-     * @param {DEStringTemplateInfoCharAndOtherWithNumericBondValue} info
-     */
-    function describeRange(dimension, info) {
-        const description = findDefinition(dimension, info.value)?.description ?? "";
-        return typeof description === "string" ? description : description(info);
-    }
-
-    /**
      * @param {DECompleteCharacterReference} char
      * @param {DECompleteCharacterReference} other
-     * @returns {FSSIntimateActionInfo}
+     * @returns {FSSSocialActionInfo}
      */
-    function getIntimateActionInfo(char, other) {
+    function getSocialActionInfo(char, other) {
         const location = DE.stateFor[char.id]?.location;
         const locationRef = location ? DE.world.locations[location] : undefined;
         const inPrivateLocation = !!locationRef?.isPrivate;
@@ -508,17 +557,20 @@ function setup(DE, character, options) {
             }
         }
 
-        /** @type {FSSIntimateActionInfo} */
+        const believesDead = bonds.find(entry => entry.towards === other.id)?.believesDead ?? false;
+
+        /** @type {FSSSocialActionInfo} */
         const info = {
             char,
             other,
             attractionLevel: DE.utils.bonds.isAttractedToWithLevel(char, other),
             isFamily: !!bonds.find(entry => entry.towards === other.id)?.seesAsFamilyRelation,
-            inPrivateLocationAloneTogether: inPrivateLocation && aloneTogether,
-            inPublicLocationAloneTogether: !inPrivateLocation && aloneTogether,
+            inPrivateAloneTogether: inPrivateLocation && aloneTogether,
+            inPublicAloneTogether: !inPrivateLocation && aloneTogether,
             inPublicAroundFamilyOnly: bystanderGroups.size === 1 && bystanderGroups.has("family"),
             inPublicAroundFriendsOnly: bystanderGroups.size === 1 && bystanderGroups.has("friend"),
             inPublicAroundStrangersOnly: bystanderGroups.size === 1 && bystanderGroups.has("stranger"),
+            believesDead,
         };
 
         return info;
@@ -534,7 +586,7 @@ function setup(DE, character, options) {
         return {
             label,
             openTo: (bond, char, other) => {
-                const info = getIntimateActionInfo(char, other);
+                const info = getSocialActionInfo(char, other);
                 const responses = [];
                 for (const definition of activeDefinitions(bond.bondValue)) {
                     const response = definition[openness]?.(info);
@@ -544,7 +596,7 @@ function setup(DE, character, options) {
             },
             proneToInitiating: {
                 actions: (bond, char, other) => {
-                    const info = getIntimateActionInfo(char, other);
+                    const info = getSocialActionInfo(char, other);
                     const actions = [];
                     for (const definition of activeDefinitions(bond.bondValue)) {
                         actions.push(...(definition[initiation]?.(info) ?? []));
@@ -593,63 +645,54 @@ function setup(DE, character, options) {
         isStranger: (bond) => bond.isStranger > 0,
         matrix: {
             bond: {
-                template: (info) => describeRange("bond", info),
                 tracks: "positive",
                 tunable: true,
                 max: 100,
                 min: -100,
             },
             competence: {
-                template: (info) => describeRange("competence", info),
                 tracks: "neutral",
                 tunable: true,
                 max: 100,
                 min: -100,
             },
             creep: {
-                template: (info) => describeRange("creep", info),
                 tracks: "negative",
                 tunable: true,
                 max: 100,
                 min: 0,
             },
             maliciousness: {
-                template: (info) => describeRange("maliciousness", info),
                 tracks: "neutral",
                 tunable: true,
                 max: 100,
                 min: -100,
             },
             romance: {
-                template: (info) => describeRange("romance", info),
                 tracks: "positive",
                 tunable: true,
                 max: 100,
                 min: 0,
             },
             stranger: {
-                template: (info) => describeRange("stranger", info),
                 tracks: "positive",
                 tunable: true,
                 max: 100,
                 min: -100,
             },
             isStranger: {
-                template: null,
                 tracks: "neutral",
                 tunable: false,
                 max: 1,
                 min: 0,
             },
             trust: {
-                template: (info) => describeRange("trust", info),
                 tracks: "positive",
                 tunable: true,
                 max: 100,
                 min: -100,
             },
             caretaker: {
-                template: (info) => describeRange("caretaker", info),
                 tracks: "neutral",
                 tunable: true,
                 max: 100,
@@ -723,7 +766,7 @@ function setup(DE, character, options) {
             ],
         },
         takesNotice: (bond, char, other) => {
-            const info = getIntimateActionInfo(char, other);
+            const info = getSocialActionInfo(char, other);
             for (const definition of activeDefinitions(bond)) {
                 if (definition.noticesThemInACrowd?.(info)) return true;
             }
@@ -767,61 +810,191 @@ function setup(DE, character, options) {
                 lastWrittenBond: null,
             };
 
-            const existingBond = DE.bonds[char.id]?.list.find(entry => entry.towards === other.id);
+            const existingBond = DE.utils.bonds.getBondTowards(char, other);
 
+            const info = getSocialActionInfo(char, other);
+
+            /**
+             * @type {FSSLastWrittenBond}
+             */
             const lastWrittenBond = DE.state["FFS_system"][char.id][other.id].lastWrittenBond || {
-                matrixValues: {},
+                generalMatrix: {},
+                inPublicAloneTogetherMatrix: {},
+                inPublicAroundFamilyOnlyMatrix: {},
+                inPublicAroundFriendsOnlyMatrix: {},
+                inPublicAroundStrangersOnlyMatrix: {},
+                inPrivateAloneTogetherMatrix: {},
+                deadMatrix: {},
+
                 accumulatedShifts: [],
                 accumulatedLearnings: [],
+
                 attraction: "",
-                all: "",
-                overview: "",
+
+                allGeneral: "",
+                allInPublicAloneTogether: "",
+                allInPublicAroundFamilyOnly: "",
+                allInPublicAroundFriendsOnly: "",
+                allInPublicAroundStrangersOnly: "",
+                allInPrivateAloneTogether: "",
+                overviewGeneral: "",
+                overviewInPublicAloneTogether: "",
+                overviewInPublicAroundFamilyOnly: "",
+                overviewInPublicAroundFriendsOnly: "",
+                overviewInPublicAroundStrangersOnly: "",
+                overviewInPrivateAloneTogether: "",
             };
-            const oldBondMatrixValues = await rewriteMatrixWithKnownBondName(
+            DE.state["FFS_system"][char.id][other.id].lastWrittenBond = lastWrittenBond;
+
+            let oldOverview = lastWrittenBond.overviewGeneral;
+            let oldSpecific = "";
+
+            let oldGeneralMatrix = lastWrittenBond.generalMatrix || {};
+            let oldSpecificMatrix = info.believesDead ? lastWrittenBond.deadMatrix
+                : info.inPrivateAloneTogether ? lastWrittenBond.inPrivateAloneTogetherMatrix
+                    : info.inPublicAloneTogether ? lastWrittenBond.inPublicAloneTogetherMatrix
+                        : info.inPublicAroundFamilyOnly ? lastWrittenBond.inPublicAroundFamilyOnlyMatrix
+                            : info.inPublicAroundFriendsOnly ? lastWrittenBond.inPublicAroundFriendsOnlyMatrix
+                                : info.inPublicAroundStrangersOnly ? lastWrittenBond.inPublicAroundStrangersOnlyMatrix
+                                    : {};
+
+            if (info.believesDead) {
+                oldSpecific = lastWrittenBond.overviewDead;
+            } else if (info.inPrivateAloneTogether) {
+                oldSpecific = lastWrittenBond.overviewInPrivateAloneTogether;
+            } else if (info.inPublicAloneTogether) {
+                oldSpecific = lastWrittenBond.overviewInPublicAloneTogether;
+            } else if (info.inPublicAroundFamilyOnly) {
+                oldSpecific = lastWrittenBond.overviewInPublicAroundFamilyOnly;
+            } else if (info.inPublicAroundFriendsOnly) {
+                oldSpecific = lastWrittenBond.overviewInPublicAroundFriendsOnly;
+            } else if (info.inPublicAroundStrangersOnly) {
+                oldSpecific = lastWrittenBond.overviewInPublicAroundStrangersOnly;
+            } else if (info.inPublicAloneTogether) {
+                oldSpecific = lastWrittenBond.overviewInPublicAloneTogether;
+            }
+
+            const knowsAsName = existingBond.knowsAs.find(entry => entry.primary)?.name || null;
+
+            oldOverview = await rewriteBaseWithKnownBondName(
                 DE,
                 char.id,
-                existingBond?.knowsAs.find(entry => entry.primary)?.name || null,
-                lastWrittenBond.matrixValues ?? {},
+                knowsAsName,
+                oldOverview,
+            );
+
+            oldSpecific = await rewriteBaseWithKnownBondName(
+                DE,
+                char.id,
+                knowsAsName,
+                oldSpecific,
+            );
+
+            oldGeneralMatrix = await rewriteMatrixWithKnownBondName(
+                DE,
+                char.id,
+                knowsAsName,
+                oldGeneralMatrix,
+            );
+
+            oldSpecificMatrix = await rewriteMatrixWithKnownBondName(
+                DE,
+                char.id,
+                knowsAsName,
+                oldSpecificMatrix,
             );
 
             /**
              * @type {Record<string, string>}
              */
-            const newBondMatrixValues = {};
-            for (const dimension of Object.keys(char.bondSystem.matrix)) {
-                if (dimension === "isStranger" || dimension === "stranger") {
-                    continue;
-                }
-                const actualDimension = bond.bondValue.isStranger && dimension === "bond" ? "stranger" : dimension;
-                if (!char.bondSystem.matrix[actualDimension].template) {
-                    continue;
-                }
-                if (typeof char.bondSystem.matrix[actualDimension].template === "string") {
-                    newBondMatrixValues[actualDimension] = char.bondSystem.matrix[actualDimension].template;
-                } else {
-                    const otherFamilyRelation = bond.seesAsFamilyRelation;
-                    const relationship = bond.relationshipNameOverride || (char.bondSystem.relationshipName ? await char.bondSystem.relationshipName(bond.bondValue, char, other) : null);
-                    newBondMatrixValues[actualDimension] = (await char.bondSystem.matrix[actualDimension].template({
+            const newBaseBondMatrixValues = {
+
+            };
+
+            /**
+             * @type {Record<string, string>}
+             */
+            const newSpecificBondMatrixValues = {
+
+            };
+
+            const otherFamilyRelation = DE.bonds[char.id]?.list.find(entry => entry.towards === other.id)?.seesAsFamilyRelation ?? null;
+            const otherRelationshipName = DE.bonds[char.id]?.list.find(entry => entry.towards === other.id)?.relationshipNameOverride ?? (
+                char.bondSystem.relationshipName ? await char.bondSystem.relationshipName(existingBond.bondValue, char, other) : null
+            ) ?? null;
+
+            for (const dimension of Object.keys(RANGES)) {
+                if (dimension === "stranger") continue;
+                const actualBondDimension = /** @type {*} */ (dimension === "bond" && bond.bondValue.isStranger ? "stranger" : dimension);
+                const bondValue = bond.bondValue[actualBondDimension];
+                const definition = findDefinition(actualBondDimension, bondValue);
+                if (!definition) continue;
+                newBaseBondMatrixValues[actualBondDimension] = typeof definition.description.general === "string" ? definition.description.general : await definition.description.general({
+                    char,
+                    other,
+                    otherFamilyRelation,
+                    otherRelationship: otherRelationshipName,
+                });
+
+                if (info.believesDead) {
+                    newSpecificBondMatrixValues[actualBondDimension] = typeof definition.description.believesDead === "string" ? definition.description.believesDead : await definition.description.believesDead({
                         char,
                         other,
-                        value: bond.bondValue[actualDimension],
                         otherFamilyRelation,
-                        otherRelationship: relationship,
-                    })).trim();
+                        otherRelationship: otherRelationshipName,
+                    });
+                } else if (info.inPrivateAloneTogether) {
+                    if (definition.description.inPrivateAloneTogether) {
+                        newSpecificBondMatrixValues[actualBondDimension] = typeof definition.description.inPrivateAloneTogether === "string" ? definition.description.inPrivateAloneTogether : await definition.description.inPrivateAloneTogether({
+                            char,
+                            other,
+                            otherFamilyRelation,
+                            otherRelationship: otherRelationshipName,
+                        });
+                    }
+                } else if (info.inPublicAloneTogether) {
+                    if (definition.description.inPublicAloneTogether) {
+                        newSpecificBondMatrixValues[actualBondDimension] = typeof definition.description.inPublicAloneTogether === "string" ? definition.description.inPublicAloneTogether : await definition.description.inPublicAloneTogether({
+                            char,
+                            other,
+                            otherFamilyRelation,
+                            otherRelationship: otherRelationshipName,
+                        });
+                    }
+                } else if (info.inPublicAroundFamilyOnly) {
+                    if (definition.description.inPublicAroundFamilyOnly) {
+                        newSpecificBondMatrixValues[actualBondDimension] = typeof definition.description.inPublicAroundFamilyOnly === "string" ? definition.description.inPublicAroundFamilyOnly : await definition.description.inPublicAroundFamilyOnly({
+                            char,
+                            other,
+                            otherFamilyRelation,
+                            otherRelationship: otherRelationshipName,
+                        });
+                    }
+                } else if (info.inPublicAroundFriendsOnly) {
+                    if (definition.description.inPublicAroundFriendsOnly) {
+                        newSpecificBondMatrixValues[actualBondDimension] = typeof definition.description.inPublicAroundFriendsOnly === "string" ? definition.description.inPublicAroundFriendsOnly : await definition.description.inPublicAroundFriendsOnly({
+                            char,
+                            other,
+                            otherFamilyRelation,
+                            otherRelationship: otherRelationshipName,
+                        });
+                    }
+                } else if (info.inPublicAroundStrangersOnly) {
+                    if (definition.description.inPublicAroundStrangersOnly) {
+                        newSpecificBondMatrixValues[actualBondDimension] = typeof definition.description.inPublicAroundStrangersOnly === "string" ? definition.description.inPublicAroundStrangersOnly : await definition.description.inPublicAroundStrangersOnly({
+                            char,
+                            other,
+                            otherFamilyRelation,
+                            otherRelationship: otherRelationshipName,
+                        });
+                    }
                 }
             }
 
             const newAccumulatedShifts = processAccumulatedShiftIntoDigestibleInformation(DE, bond.accumulatedShifts,
                 options.forgetThresholdOnceDays ?? 14, options.forgetThresholdSometimesDays ?? 30, options.forgetThresholdOftenDays ?? 90, options.forgetThresholdAllTheTimeDays ?? 365);
 
-            /**
-             * @type {typeof newAccumulatedShifts}
-             */
             const oldAccumulatedShifts = lastWrittenBond.accumulatedShifts ?? [];
-
-            /**
-             * @type {typeof bond.accumulatedLearnings}
-             */
             const oldAccumulatedLearnings = lastWrittenBond.accumulatedLearnings ?? [];
 
             /**
@@ -838,32 +1011,24 @@ function setup(DE, character, options) {
             const oldAttraction = lastWrittenBond.attraction ?? "";
             const newAttraction = DE.utils.bonds.isAttractedToWithReasoning(char, other).reasoning;
 
-            const differs = Object.keys(newBondMatrixValues).some(dimension =>
-                newBondMatrixValues[dimension] !== oldBondMatrixValues[dimension]) ||
+            const baseNeedsUpdate =
+                Object.keys(newBaseBondMatrixValues).some(dimension =>
+                    newBaseBondMatrixValues[dimension] !== oldGeneralMatrix[dimension]) ||
                 oldAttraction !== newAttraction ||
                 !checkDigestibleInformationForEquality(newAccumulatedShifts, oldAccumulatedShifts) ||
                 addedAccumulatedLearnings.length > 0;
 
-            if (differs) {
-                /**
-                 * @type {Array<string|null>}
-                 */
-                const includeMore = [
-                    "# " + DE.utils.templates.formatCharacterName(other, char) + " current external description:\n\n" + DE.utils.characterInfo.getExternalDescriptionOfCharacter(other, char, true, true),
-                ];
+            const specificNeedsUpdate =
+                Object.keys(newSpecificBondMatrixValues).some(dimension =>
+                    newSpecificBondMatrixValues[dimension] !== oldSpecificMatrix[dimension]) ||
+                oldAttraction !== newAttraction ||
+                !checkDigestibleInformationForEquality(newAccumulatedShifts, oldAccumulatedShifts) ||
+                addedAccumulatedLearnings.length > 0;
 
-                /**
-                 * @type {string | null}
-                 */
-                let currentRelationship = null;
-                if (lastWrittenBond.overview) {
-                    currentRelationship = "# Old relationship summary (the relationship you should update, what is necessary to reflect the new information):\n\n" + lastWrittenBond.overview;
-                }
+            let returnOverview = oldOverview;
+            let returnSpecific = oldSpecific;
 
-                includeMore.push(currentRelationship);
-
-                const newInfo = "# What's new (this is what you should focus on to write the relationship summary):";
-                includeMore.push(newInfo);
+            if (baseNeedsUpdate || specificNeedsUpdate) {
 
                 /**
                  * @type {Array<string>}
@@ -883,41 +1048,175 @@ function setup(DE, character, options) {
                 }
 
                 for (const learning of addedAccumulatedLearnings) {
-                    listOfChanges.push("- " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + ": " + learning.claimAboutOther);
+                    listOfChanges.push("- " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ": " + learning.claimAboutOther);
                 }
 
-                for (const dimension of Object.keys(newBondMatrixValues)) {
-                    if (newBondMatrixValues[dimension] !== oldBondMatrixValues[dimension]) {
-                        listOfChanges.push("- " + dimension + ": " + newBondMatrixValues[dimension]);
+                if (baseNeedsUpdate) {
+                    /**
+                     * @type {Array<string|null>}
+                     */
+                    const includeMore = [
+                        "# Resolve Conflicts\n\nResolve conflicts that might exist between claims to create a coherent picture that makes sense, and write a new relationship summary that reflects the current state of the relationship between " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ".",
+                        "# " + DE.utils.templates.formatCharacterName(other, char) + " current external description:\n\n" + DE.utils.characterInfo.getExternalDescriptionOfCharacter(other, char, true, true),
+                    ];
+
+                    /**
+                     * @type {string | null}
+                     */
+                    let currentRelationship = null;
+                    if (returnOverview) {
+                        currentRelationship = "# Old relationship summary (the relationship you should update, what is necessary to reflect the new information):\n\n" + returnOverview;
                     }
+
+                    includeMore.push(currentRelationship);
+
+                    const newInfo = "# What's new (this is what you should focus on to write the relationship summary):";
+                    includeMore.push(newInfo);
+
+                    const listOfChangesForBase = [...listOfChanges];
+
+                    for (const dimension of Object.keys(newBaseBondMatrixValues)) {
+                        if (newBaseBondMatrixValues[dimension] !== oldGeneralMatrix[dimension]) {
+                            listOfChangesForBase.push("- " + dimension + ": " + newBaseBondMatrixValues[dimension]);
+                        }
+                    }
+
+                    includeMore.push(listOfChangesForBase.join("\n"));
+
+                    const questionAgent = await DE.utils.ai.runQuestioningAgentOnCharacter(
+                        "You are a relationship analyst that will analyze the relationship between the character " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ". " +
+                        "You will be given information about their relationship, and you will write a summary of the relationship from the point of view of " + DE.utils.templates.formatCharacterName(char, char) + " and how they see and perceive " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ". " +
+                        "Make sure to write the correct format for character identities with the <id:name> format.",
+                        char,
+                        {
+                            addStory: "none",
+                            includeExternalDescription: true,
+                            includeInternalDescription: true,
+                            includeLikesAndDislikes: true,
+                            includeMore: includeMore.filter((v) => v !== null),
+                        },
+                    );
+
+                    // TODO
+                    // First ask if the bond might remain unchanged (if we have any, as in returnOverview is set), first we are going to ask, does the bond needs an update or given the new information it can remain the same? If it can remain the same, then we will not update the bond. If it needs an update, then we will ask for a new relationship summary to be written. The question is, given the new information, does the relationship summary need to be updated or can it remain the same? If it can remain the same, then we will not update the bond. If it needs an update, then we will ask for a new relationship summary to be written.
+                    // Otherwise request for a bond update for the summary.
                 }
 
-                includeMore.push(listOfChanges.join("\n"));
+                if (specificNeedsUpdate) {
+                    /**
+                     * @type {Array<string|null>}
+                     */
+                    const includeMore = [
+                        "# Resolve Conflicts\n\nResolve conflicts that might exist between claims to create a coherent picture that makes sense, and write a new relationship summary that reflects the current state of the relationship between " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ".",
+                        "# " + DE.utils.templates.formatCharacterName(other, char) + " current external description:\n\n" + DE.utils.characterInfo.getExternalDescriptionOfCharacter(other, char, true, true),
+                    ];
 
-                const questionAgent = await DE.utils.ai.runQuestioningAgentOnCharacter(
-                    "You are a relationship analyst that will analyze the relationship between the character " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + ". " +
-                    "You will be given information about their relationship, and you will write a summary of the relationship from the point of view of " + DE.utils.templates.formatCharacterName(char, char) + " and how they see and perceive " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + ". " +
-                    "Make sure to write the correct format for character identities with the <id:name> format.",
-                    char,
-                    {
-                        addStory: "none",
-                        includeExternalDescription: true,
-                        includeInternalDescription: true,
-                        includeLikesAndDislikes: true,
-                        includeMore: includeMore.filter((v) => v !== null),
-                    },
-                );
+                    /**
+                     * @type {string | null}
+                     */
+                    let currentRelationship = null;
+                    if (returnOverview) {
+                        currentRelationship = "# Old relationship summary:\n\n" + returnOverview;
+                    }
+                    if (returnSpecific) {
+                        if (info.believesDead) {
+                            currentRelationship += "\n\n# Information about how they feel about " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + " being dead (this is the relationship you should aim to update, what is necessary to reflect the new information):\n\n" + returnSpecific;
+                        } else if (info.inPrivateAloneTogether) {
+                            currentRelationship += "\n\n# Information about how they feel about " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + " when they are alone together in private (this is the relationship you should aim to update, what is necessary to reflect the new information):\n\n" + returnSpecific;
+                        } else if (info.inPublicAloneTogether) {
+                            currentRelationship += "\n\n# Information about how they feel about " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + " when they are alone together in public (this is the relationship you should aim to update, what is necessary to reflect the new information):\n\n" + returnSpecific;
+                        } else if (info.inPublicAroundFamilyOnly) {
+                            currentRelationship += "\n\n# Information about how they feel about " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + " when they are in public around family (this is the relationship you should aim to update, what is necessary to reflect the new information):\n\n" + returnSpecific;
+                        } else if (info.inPublicAroundFriendsOnly) {
+                            currentRelationship += "\n\n# Information about how they feel about " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + " when they are in public around friends (this is the relationship you should aim to update, what is necessary to reflect the new information):\n\n" + returnSpecific;
+                        } else if (info.inPublicAroundStrangersOnly) {
+                            currentRelationship += "\n\n# Information about how they feel about " + DE.utils.templates.formatCharacterName(other, char, {type: "definite"}) + " when they are in public around strangers (this is the relationship you should aim to update, what is necessary to reflect the new information):\n\n" + returnSpecific;
+                        }
+                    }
 
-                // TODO
-                // First ask if the bond might remain unchanged.
-                // Otherwise request for a bond update for the summary.
+                    const listOfChangesForSpecific = [...listOfChanges];
+
+                    for (const dimension of Object.keys(newSpecificBondMatrixValues)) {
+                        if (newSpecificBondMatrixValues[dimension] !== oldSpecificMatrix[dimension]) {
+                            listOfChangesForSpecific.push("- " + dimension + ": " + newSpecificBondMatrixValues[dimension]);
+                        }
+                    }
+
+                    includeMore.push(listOfChangesForSpecific.join("\n"));
+
+                    let whatIsBelieved = "";
+                    if (info.believesDead) {
+                        whatIsBelieved = "when " + DE.utils.templates.formatCharacterName(char, char) + " believes " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + " is dead.";
+                    } else if (info.inPrivateAloneTogether) {
+                        whatIsBelieved = "when " + DE.utils.templates.formatCharacterName(char, char) + " is alone together in private with " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ".";
+                    } else if (info.inPublicAloneTogether) {
+                        whatIsBelieved = "when " + DE.utils.templates.formatCharacterName(char, char) + " is alone together in public with " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ".";
+                    } else if (info.inPublicAroundFamilyOnly) {
+                        whatIsBelieved = "when " + DE.utils.templates.formatCharacterName(char, char) + " is in public around family with " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ".";
+                    } else if (info.inPublicAroundFriendsOnly) {
+                        whatIsBelieved = "when " + DE.utils.templates.formatCharacterName(char, char) + " is in public around friends with " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ".";
+                    } else if (info.inPublicAroundStrangersOnly) {
+                        whatIsBelieved = "when " + DE.utils.templates.formatCharacterName(char, char) + " is in public around strangers with " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ".";
+                    }
+
+                    const questionAgent = await DE.utils.ai.runQuestioningAgentOnCharacter(
+                        "You are a relationship analyst that will analyze the relationship between the character " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + " " + whatIsBelieved + " " +
+                        "You will be given information about their relationship, and you will write a summary of the relationship from the point of view of " + DE.utils.templates.formatCharacterName(char, char) + " and how they see and perceive " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + ". " +
+                        "Make sure to write the correct format for character identities with the <id:name> format.",
+                        char,
+                        {
+                            addStory: "none",
+                            includeExternalDescription: true,
+                            includeInternalDescription: true,
+                            includeLikesAndDislikes: true,
+                            includeMore: includeMore.filter((v) => v !== null),
+                        },
+                    );
+
+                    // TODO
+                    // First ask if the bond might remain unchanged (if we have any, as in returnSpecific is set), first we are going to ask, does the bond needs an update or given the new information it can remain the same? If it can remain the same, then we will not update the bond. If it needs an update, then we will ask for a new relationship summary to be written.
+                    // if not the ask for a new relationship summary to be written.
+                }
+
+                
+                lastWrittenBond.generalMatrix = newBaseBondMatrixValues;
+                lastWrittenBond.overviewGeneral = returnOverview;
+                lastWrittenBond.accumulatedShifts = newAccumulatedShifts;
+                lastWrittenBond.accumulatedLearnings = [...oldAccumulatedLearnings, ...addedAccumulatedLearnings];
+                lastWrittenBond.attraction = newAttraction;
+                if (info.believesDead) {
+                    lastWrittenBond.deadMatrix = newSpecificBondMatrixValues;
+                    lastWrittenBond.overviewDead = returnSpecific;
+                } else if (info.inPrivateAloneTogether) {
+                    lastWrittenBond.inPrivateAloneTogetherMatrix = newSpecificBondMatrixValues;
+                    lastWrittenBond.overviewInPrivateAloneTogether = returnSpecific;
+                } else if (info.inPublicAloneTogether) {
+                    lastWrittenBond.inPublicAloneTogetherMatrix = newSpecificBondMatrixValues;
+                    lastWrittenBond.overviewInPublicAloneTogether = returnSpecific;
+                } else if (info.inPublicAroundFamilyOnly) {
+                    lastWrittenBond.inPublicAroundFamilyOnlyMatrix = newSpecificBondMatrixValues;
+                    lastWrittenBond.overviewInPublicAroundFamilyOnly = returnSpecific;
+                } else if (info.inPublicAroundFriendsOnly) {
+                    lastWrittenBond.inPublicAroundFriendsOnlyMatrix = newSpecificBondMatrixValues;
+                    lastWrittenBond.overviewInPublicAroundFriendsOnly = returnSpecific;
+                } else if (info.inPublicAroundStrangersOnly) {
+                    lastWrittenBond.inPublicAroundStrangersOnlyMatrix = newSpecificBondMatrixValues;
+                    lastWrittenBond.overviewInPublicAroundStrangersOnly = returnSpecific;
+                }
 
                 throw new Error("TODO: implement bond writing");
             }
 
+            // TODO
+            // addProneActions(oldBaseForAll);
+            // addAcceptableBehaviours(oldBaseForAll);
+
+            const overviewDescription = [returnOverview, returnSpecific].filter((v) => !!v).join("\n\n");
+
+            // same as the old one
             return {
-                all: lastWrittenBond.all,
-                overview: lastWrittenBond.overview,
+                all: overviewDescription,
+                overview: overviewDescription,
             };
         },
     };
@@ -944,7 +1243,10 @@ engine.exports = {
          * @returns {FSSDefinition}
          */
         const definition = (noticesThem = false, affection = "no", intimateAffection = "no") => ({
-            description: "",
+            description: {
+                general: "",
+                believesDead: "",
+            },
             relationshipName: "",
             noticesThemInACrowd: () => noticesThem,
             openToAffection: () => ({ open: affection, reason: "", elaborate: null }),
