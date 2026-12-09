@@ -705,7 +705,7 @@ export function whatCanTheyMakeOfAnotherCharacter(deObject, character, inPerspec
         canTellHeight = false;
         canTellWeight = false;
 
-        if (isConversingWithThem && !character.voice.mute) {
+        if (isConversingWithThem && !character.voices.base.mute) {
             canTellGender = true;
         }
 
@@ -1182,7 +1182,7 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
         const hasItemsCoveringTopNakenessThatAreNotUnderwear = characterState.wearing.some(item => item.wearableProperties && item.wearableProperties.coversTopNakedness && !item.wearableProperties.underwear);
 
         if (characterState.wearing.length > 0) {
-            if (whatCanTheyMakeOf.canTellDetailsOfClothingOrCarriedItems) {
+            if (whatCanTheyMakeOf.canTellDetailsOfClothingOrCarriedItems === "YES") {
                 const visibleWornItems = characterState.wearing.filter(item => {
                     if (!item.wearableProperties) {
                         return false;
@@ -1210,7 +1210,7 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
 
     if (!onlyBasics) {
         if (characterState.carrying.length > 0) {
-            if (whatCanTheyMakeOf.canTellDetailsOfClothingOrCarriedItems) {
+            if (whatCanTheyMakeOf.canTellDetailsOfClothingOrCarriedItems === "YES") {
                 finalDescription += " Carrying " + deObject.utils.templates.formatAnd(characterState.carrying.map(item => deObject.utils.templates.formatItemName(item) + " - " + item.description)) + ".";
             } else {
                 if (inPerspectiveCharacterBlindness === "full" || inPerspectiveCharacterBlindness === "partial-bad") {
@@ -1220,7 +1220,7 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
                 }
             }
         } else {
-            if (whatCanTheyMakeOf.canTellDetailsOfClothingOrCarriedItems) {
+            if (whatCanTheyMakeOf.canTellDetailsOfClothingOrCarriedItems === "YES") {
                 finalDescription += " Not carrying any items.";
             } else {
                 // nothing.
@@ -1246,12 +1246,81 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
         }
     }
 
+    if (whatCanTheyMakeOf.canTellActiveEmotions) {
+        const primaryEmotion = deObject.stateFor[characterId].primaryEmotion;
+        const emotionalRange = deObject.stateFor[characterId].emotionalRange;
+        if (primaryEmotion !== "neutral") {
+            if (primaryEmotion && emotionalRange.length === 0) {
+                finalDescription += ` ${selfCharacterName} appears to be ${primaryEmotion}.`;
+            } else if (primaryEmotion && emotionalRange.length > 0) {
+                finalDescription += ` ${selfCharacterName} appears to be primarily ${primaryEmotion}, but also ${deObject.utils.templates.formatAnd(emotionalRange)}.`;
+            }
+        }
+    }
+
+    if (whatCanTheyMakeOf.canTellWeight && Number.isFinite(character.weightKg) && character.weightKg >= 0) {
+        const weightKg = character.weightKg;
+        const estimateKg = Number(weightKg.toPrecision(2));
+        const scale = estimateKg >= 1000 ? 1000 : estimateKg < 1 ? 0.001 : 1;
+        const unit = scale === 1000 ? "metric ton" : scale === 1 ? "kilogram" : "gram";
+        const amount = Number((estimateKg / scale).toPrecision(2));
+        finalDescription += ` ${selfCharacterName} appears to weigh about ${amount} ${unit}${amount === 1 ? "" : "s"}`;
+
+        const observerWeightKg = inPerspectiveCharacter.weightKg;
+        if (characterId !== inPerspectiveOfCharacterId && Number.isFinite(observerWeightKg) && observerWeightKg > 0) {
+            const comparison = describeRelativeMeasurement(weightKg / observerWeightKg, "weight");
+            finalDescription += `, ${comparison} ${inPerspectiveCharacterName}`;
+        }
+        finalDescription += ".";
+    }
+
+    const heightCm = character.heightCm;
+    if (whatCanTheyMakeOf.canTellHeight && Number.isFinite(heightCm) && heightCm > 0) {
+        const estimateCm = Number(heightCm.toPrecision(2));
+        let unit = "centimeter";
+        let amount = estimateCm;
+        if (estimateCm < 1) {
+            unit = "millimeter";
+            amount = Number((estimateCm * 10).toPrecision(2));
+        } else if (estimateCm >= 100) {
+            unit = estimateCm >= 100000 ? "kilometer" : "meter";
+            amount = Number((estimateCm / (estimateCm >= 100000 ? 100000 : 100)).toPrecision(2));
+        }
+        finalDescription += ` ${selfCharacterName} appears to be about ${amount} ${unit}${amount === 1 ? "" : "s"} tall`;
+
+        const observerHeightCm = inPerspectiveCharacter.heightCm;
+        if (characterId !== inPerspectiveOfCharacterId && Number.isFinite(observerHeightCm) && observerHeightCm > 0) {
+            const comparison = describeRelativeMeasurement(heightCm / observerHeightCm, "height");
+            finalDescription += `, ${comparison} ${inPerspectiveCharacterName}`;
+        }
+        finalDescription += ".";
+    }
+
     finalDescription += " " + getExternalDescriptionOfCharacterPostureOnly(deObject, characterId, inPerspectiveOfCharacterId, hideCurrentPosture);
 
     return {
         description: finalDescription,
         descriptionForUser: removeRanges(finalDescription, finalDescriptionForUserRanges),
     };
+}
+
+/**
+ * @param {number} ratio Character measurement divided by the observer's measurement.
+ * @param {"height" | "weight"} measurement
+ */
+function describeRelativeMeasurement(ratio, measurement) {
+    const height = measurement === "height";
+    if (ratio <= 0.01) return height ? "minuscule compared to" : "a minuscule fraction of the weight of";
+    if (ratio <= 0.1) return height ? "tiny compared to" : "a tiny fraction of the weight of";
+    if (ratio <= 0.5) return height ? "much shorter than" : "much lighter than";
+    if (ratio < 0.75) return height ? "shorter than" : "lighter than";
+    if (ratio < 0.9) return height ? "slightly shorter than" : "slightly lighter than";
+    if (ratio <= 1.1) return `roughly the same ${measurement} as`;
+    if (ratio <= 1.25) return height ? "slightly taller than" : "slightly heavier than";
+    if (ratio < 2) return height ? "taller than" : "heavier than";
+    if (ratio < 10) return height ? "much taller than" : "much heavier than";
+    if (ratio < 100) return height ? "a giant compared to" : "many times as heavy as";
+    return height ? "colossal compared to" : "at least a hundred times as heavy as";
 }
 
 /**

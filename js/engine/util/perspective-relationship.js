@@ -43,21 +43,49 @@ function damage(tierDifference) {
  * @param {{tier: DECharacterTier, tierValue: number}} opponent
  * @param {string} self
  * @param {string} other
+ * @returns {{
+ *    basic: string,
+ *    outcome: string,
+ *    outcomeVerbFromObserver: string,
+ * }}
  */
 function combatAssessment(observer, opponent, self, other) {
     const ratio = getPowerLevelFromCharacter(observer) / getPowerLevelFromCharacter(opponent);
     const [stronger, weaker] = ratio >= 1 ? [self, other] : [other, self];
     const advantage = Math.max(ratio, 1 / ratio);
     let comparison;
-    if (advantage >= 100) comparison = `${stronger} is overwhelmingly more powerful and faces no threat from ${weaker}.`;
-    else if (advantage >= 10) comparison = `${stronger} is far more powerful and faces no threat from ${weaker}.`;
-    else if (advantage >= 5) comparison = `${stronger} is more powerful and faces at most a minor threat from ${weaker}.`;
-    else if (advantage >= 2) comparison = `${stronger} is somewhat more powerful, though ${weaker} poses a small threat.`;
-    else if (advantage >= 1.5) comparison = `${stronger} is slightly more powerful, though ${weaker} poses a minor threat.`;
-    else if (advantage >= 1.25) comparison = `${stronger} is a bit more powerful, though ${weaker} poses a minor threat.`;
-    else comparison = `${self} and ${other} are about equally powerful and pose a threat to each other.`;
+    let outcome;
+    let outcomeVerbFromObserver = "might";
+    if (advantage >= 100) {
+        comparison = `${stronger} is overwhelmingly more powerful and faces no threat from ${weaker}.`;
+        outcome = `any unarmed attack from ${weaker} would be futile and not cause any damage, while ${stronger} could easily defeat ${weaker} with barely any effort.`;
+        if (stronger === other) outcomeVerbFromObserver = "might futilely";
+    } else if (advantage >= 10) {
+        comparison = `${stronger} is far more powerful and faces no threat from ${weaker}.`;
+        outcome = `any unarmed attack from ${weaker} would be largely ineffective, while ${stronger} could easily defeat ${weaker} with minimal effort.`;
+        if (stronger === other) outcomeVerbFromObserver = "might futilely";
+    } else if (advantage >= 5) {
+        comparison = `${stronger} is more powerful and faces at most a minor threat from ${weaker}.`;
+        outcome = `any unarmed attack from ${weaker} would cause limited damage, while ${stronger} could defeat ${weaker} with relative ease.`;
+    } else if (advantage >= 2) {
+        comparison = `${stronger} is somewhat more powerful, though ${weaker} poses a small threat.`;
+        outcome = `any unarmed attack from ${weaker} would cause some damage, while ${stronger} could defeat ${weaker} with relative ease.`;
+    } else if (advantage >= 1.5) {
+        comparison = `${stronger} is slightly more powerful, though ${weaker} poses a minor threat.`;
+        outcome = `any unarmed attack from ${weaker} would cause moderate damage, while ${stronger} could defeat ${weaker} with some effort.`;
+    } else if (advantage >= 1.25) {
+        comparison = `${stronger} is a bit more powerful, though ${weaker} poses a minor threat.`;
+        outcome = `any unarmed attack from ${weaker} would cause some damage, while ${stronger} could defeat ${weaker} with some effort.`;
+    } else {
+        comparison = `${self} and ${other} are about equally powerful and pose a threat to each other.`;
+        outcome = `any unarmed attack from either side would cause significant damage, and the outcome of a confrontation would depend on strategy, skill, and luck.`;
+    }
     const gap = powerTiers.indexOf(observer.tier) - powerTiers.indexOf(opponent.tier);
-    return `${comparison} In unarmed combat, ${self} ${damage(gap)} ${other}, and ${other} ${damage(-gap)} ${self}.`;
+    return {
+        basic: `${comparison} In unarmed combat, ${self} ${damage(gap)} ${other}, and ${other} ${damage(-gap)} ${self}.`,
+        outcome: outcome,
+        outcomeVerbFromObserver,
+    }
 }
 
 /**
@@ -99,8 +127,31 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond) {
     result.combatDynamics = `${selfName} perceives ${otherRef} to be ${apparentCapability}. ${accuracy}`;
     const apparentCombat = combatAssessment(observer, perceived, selfName, otherRef);
     const actualCombat = combatAssessment(observer, target, selfName, otherRef);
-    result.combatDynamics += `\n\nIn ${selfName}'s assessment, ${apparentCombat}`;
-    result.combatDynamics += apparentCombat === actualCombat ? ' This is accurate.' : `\n\nIn reality, ${actualCombat}`;
+
+    result.combatDynamics += `\n\nIn ${selfName}'s assessment, ${apparentCombat.basic}, ${apparentCombat.outcome}`;
+    result.combatDynamics += apparentCombat.basic === actualCombat.basic ? ' This is accurate.' : `\n\nIn reality, ${actualCombat.basic}, ${actualCombat.outcome}`;
+
+    // TODO, add if they were to use weapons, these specific weapons what the outcome would be
+    // weapons will get explicit information.
+    // non-weapons will get a general overview of what the outcome would be.
+    const carriedWeapons = [];
+    const aroundWeapons = [];
+
+    const otherRelationship = bond.relationshipNameOverride || (observer.bondSystem.relationshipName ? await observer.bondSystem.relationshipName(bond.bondValue, observer, target) : null);
+
+    const combatMechanisms = (await Promise.all(observer.combat.map(async (c) => {
+        if (typeof c === 'string') return c;
+        return c({
+            char: observer,
+            other: target,
+            otherFamilyRelation: bond.seesAsFamilyRelation,
+            otherRelationship,
+        })
+    }))).filter(Boolean);
+
+    if (combatMechanisms.length > 0) {
+        result.combatDynamics += `\n\nIf ${selfName} and ${otherRef} were to engage in combat, ${selfName} ${actualCombat.outcomeVerbFromObserver} try one of the following:\n\n- ${combatMechanisms.join('\n- ')}`;
+    }
 
     const bondSystem = observer.bondSystem;
     result.stranger = bondSystem.isStranger(bond.bondValue);

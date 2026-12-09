@@ -1435,7 +1435,14 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
     /**
      * Describes how the character talks
      */
-    voice: DEVoiceDescription;
+    voices: {
+        base: DEVoiceDescription;
+        // TODO implement this in talk.js
+        alternatives?: Record<string, {
+            description: DEStringTemplateCharOnly;
+            voice: DEVoiceDescription;
+        }>;
+    };
 
     /**
      * A number from 0 to 1 that represents how heroic the character is, higher means more likely to perform heroic actions and behaviours
@@ -2449,9 +2456,73 @@ declare interface DEItem {
         negativelyExposesToWeathers?: Array<string>;
     } | null;
 
+    /**
+     * A weapon properties, technically any item can be used as a weapon, but this is for items that are specifically designed to be used as weapons, for example, a sword, a gun, a bow, etc...
+     * this is useful for determining how effective the weapon is against different tiers of characters, and what tier of characters can wield it properly
+     */
+    weaponProperties?: {
+        /**
+         * Whether the weapon needs to be lifted/carried to be used (default non-weapon explicit object, true)
+         */
+        needsCarrying: boolean;
+        /**
+         * The way the weapon attacks, a proper description (default non-weapon explicit object, "blunt damage")
+         */
+        attackMechanism: string;
+        /**
+         * The maximum tier this weapon can hurt (default non-weapon explicit object the same tier as the carrier)
+         */
+        damagePotential: DECharacterTier;
+        /**
+         * The minimum tier required to wield this weapon (default non-weapon explicit object, null)
+         */
+        minTier: DECharacterTier | null;
+        /**
+         * The maximum tier that can wield this weapon, if a character is above this tier they cannot wield it properly, for some effect (default non-weapon explicit object, null)
+         */
+        maxTier: DECharacterTier | null;
+        /**
+         * This is the effect that happens when a character is below the minimum tier required to wield this weapon (default non-weapon explicit object, null)
+         */
+        underMinTierEffect: string | null;
+        /**
+         * This is the effect that happens when a character is above the maximum tier allowed to wield this weapon (default non-weapon explicit object, null)
+         */
+        overMaxTierEffect: string | null;
+        /**
+         * This is the effect that happens when a character is within the range of tiers allowed to wield this weapon (default non-weapon explicit object, null)
+         */
+        inRangeEffect: string | null;
+        /**
+         * The maximum height in centimeters that can wield this weapon, if a character is taller than this height they cannot wield it properly, for some effect (default non-weapon explicit object, null)
+         */
+        maxHeightToWieldCm: number | null;
+        /**
+         * The maximum weight in kilograms that can wield this weapon, if a character is heavier than this weight they cannot wield it properly, for some effect (default non-weapon explicit object, null)
+         */
+        maxWeightToWieldKg: number | null;
+        /**
+         * The minimum height in centimeters that can wield this weapon, if a character is shorter than this height they cannot wield it properly, for some effect (default non-weapon explicit object, null)
+         */
+        minHeightToWieldCm: number | null;
+        /**
+         * The minimum weight in kilograms that can wield this weapon, if a character is lighter than this weight they cannot wield it properly, for some effect (default non-weapon explicit object, null)
+         */
+        minWeightToWieldKg: number | null;
+    } | null;
+
     otherProperties?: {
+        /**
+         * Whether this object gives off the time
+         */
         isClock?: "rough" | "precise";
+        /**
+         * Whether this object gives off the time of the year
+         */
         isCalendar?: "full" | "year-only" | "month-only" | "day-only";
+        /**
+         * Whether this is a clock and is stuck at a specific time, for example, a broken clock that always shows 3:15
+         */
         clockOrCalendarStuckAt?: DETimeDescription;
     };
 

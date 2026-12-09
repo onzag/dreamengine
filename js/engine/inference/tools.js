@@ -43,6 +43,13 @@ export function getToolsForPerspective(DE, perspective) {
                 return "There are no memories stored about " + JSON.stringify(query) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + specificBehaviour; 
             },
         },
+        // TODO get_physical_comparison_with
+        // TODO get_outcome_of_trying_to_get_inside_of_item
+        // TODO get_outcome_of_trying_to_get_ontop_of_item
+        // TODO get_outcome_of_trying_to_carry_item
+        // TODO get_outcome_of_trying_to_wear_item
+        // TODO get_outcome_of_trying_to_carry_character
+        // TODO get_outcome_of_getting_ontop_of_character
         get_combat_assessment_with: {
             description: "Get a detailed assessment of the combat capabilities of " + characterNameFormatted + " and how they would fare against another character in the story, including their strengths, weaknesses, and potential outcomes of a confrontation. This information is useful for understanding the dynamics of combat between characters.",
             parameters: {

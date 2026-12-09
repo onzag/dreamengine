@@ -23,7 +23,7 @@ engine.exports = {
         const { formatCharacterName, formatPronoun, formatPossessive, formatObjectPronoun, formatReflexive } = DE.utils.templates;
         /** @type {FSSDefinition} */
         const baseline = {
-            description: {general: "", believesDead: ""},
+            description: { general: "", believesDead: "" },
             noticesThemInACrowd: () => false,
             openToSocialInteractions: () => ({ open: "maybe", reason: null, elaborate: null }),
             openToAffection: () => ({ open: "maybe", reason: null, elaborate: null }),
@@ -119,41 +119,43 @@ engine.exports = {
             },
             libido: 0,
             violence: 0,
-            voice: DE.utils.characters.createVoice({
-                mute: false,
-                modes: [
-                    {
-                        label: "whispering",
-                        instructions: "Soft Hushed Voice",
-                    },
-                ],
-                sounds: [
-                    {
-                        label: "sigh",
-                        replacement: `{{char}} sighs softly`,
-                    },
-                    {
-                        label: "laugh",
-                        replacement: ["Hahaha!", "Hehehe!", "Bahaha!", "Hohoho!"],
-                    },
-                    {
-                        label: "moan",
-                        replacement: `{{char}} moans softly`,
-                    },
-                    {
-                        label: "groan",
-                        replacement: `{{char}} groans softly`,
-                    },
-                    {
-                        label: "grunt",
-                        replacement: `{{char}} grunts`,
-                    },
-                    {
-                        label: "whimper",
-                        replacement: `{{char}} whimpers`,
-                    }
-                ],
-            }),
+            voices: {
+                base: DE.utils.characters.createVoice({
+                    mute: false,
+                    modes: [
+                        {
+                            label: "whispering",
+                            instructions: "Soft Hushed Voice",
+                        },
+                    ],
+                    sounds: [
+                        {
+                            label: "sigh",
+                            replacement: `{{char}} sighs softly`,
+                        },
+                        {
+                            label: "laugh",
+                            replacement: ["Hahaha!", "Hehehe!", "Bahaha!", "Hohoho!"],
+                        },
+                        {
+                            label: "moan",
+                            replacement: `{{char}} moans softly`,
+                        },
+                        {
+                            label: "groan",
+                            replacement: `{{char}} groans softly`,
+                        },
+                        {
+                            label: "grunt",
+                            replacement: `{{char}} grunts`,
+                        },
+                        {
+                            label: "whimper",
+                            replacement: `{{char}} whimpers`,
+                        }
+                    ],
+                }),
+            },
             blindness: "no",
         }, {
             startsWithStrangersAt: "neutral",
