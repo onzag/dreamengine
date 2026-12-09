@@ -75,8 +75,14 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
         romance: "noRomanticInterest",
         stranger: true,
         title: DE.utils.templates.formatCharacterName(target, observer, { type: 'definite' }),
-        overview: '',
-        all: '',
+        overview: {
+            title: '',
+            info: '',
+        },
+        all: {
+            title: '',
+            info: '',
+        },
         combatDynamics: '',
         rank: 0,
     };

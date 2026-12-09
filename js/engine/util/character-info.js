@@ -1527,8 +1527,6 @@ async function summarizeRelationships(DE, observer, characters, memories) {
             DE.characters[memory.characterId],
         ));
 
-    const bondSystem = observer.bondSystem;
-
     const ranked = [...visible, ...relevantMemories]
         .filter(entry => entry.characterId !== observer.id && entry.relationship.overview)
         .map(entry => {
@@ -1537,7 +1535,7 @@ async function summarizeRelationships(DE, observer, characters, memories) {
         .sort((a, b) => b.strength - a.strength);
     const parsed = await Promise.all(ranked.map(async ({ entry }) => ({
         entry,
-        fragments: await parseNarration(DE, entry.relationship.overview, observer),
+        fragments: await parseNarration(DE, entry.relationship.overview.info, observer),
     })));
 
     /** @type {Array<{ ids: string[], titles: Set<string>, fragments: DEConversationMessageNarrationFragment[], tagIds: Set<string>[] }>} */

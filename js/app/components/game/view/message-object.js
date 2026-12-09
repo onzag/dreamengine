@@ -117,10 +117,12 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
         } else {
             let previousText = '';
             let previousMode = '';
+            let soundIndex = 0;
             for (const fragment of content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments) {
                 const span = document.createElement('span');
                 span.className = fragment.type === 'narration' ? 'aside' : fragment.type;
                 if (fragment.type === 'sound') {
+                    soundIndex++;
                     const label = fragment.text.trim().toLowerCase().replace(/\s+/gu, ' ');
                     const dots = pauseDots.get(label);
                     if (dots) {
@@ -130,7 +132,30 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
                         span.setAttribute('aria-label', label);
                         span.textContent = '\u2022'.repeat(dots);
                     } else {
-                        span.textContent = fragment.text;
+                        if (fragment.soundInfo?.sound?.replacement) {
+                            let replacementToUse = "";
+                            if (typeof fragment.soundInfo.sound.replacement === "string") {
+                                replacementToUse = fragment.soundInfo.sound.replacement;
+                            } else if (Array.isArray(fragment.soundInfo.sound.replacement) && fragment.soundInfo.sound.replacement.length > 0) {
+                                if (fragment.soundInfo.sound.replacement.length === 1) {
+                                    replacementToUse = fragment.soundInfo.sound.replacement[0];
+                                } else {
+                                    // pick one using pseudorandom selection
+                                    const randomId = message.id + "_" + soundIndex;
+                                    const lenToMatch = fragment.soundInfo.sound.replacement.length;
+                                    let hash = 0x811c9dc5;
+                                    for (let i = 0; i < randomId.length; i++) {
+                                        hash = Math.imul(hash ^ randomId.charCodeAt(i), 0x01000193);
+                                    }
+                                    replacementToUse = fragment.soundInfo.sound.replacement[(hash >>> 0) % lenToMatch];
+                                }
+                            } else {
+                                replacementToUse = fragment.text;
+                            }
+                            span.textContent = replacementToUse;
+                        } else {
+                            span.textContent = fragment.text;
+                        }
                     }
                 } else {
                     span.append(...createNarrationNodes(fragment.fragments, onIdentifier));

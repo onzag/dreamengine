@@ -777,95 +777,6 @@ declare interface DECharacterObjective<TemplateType> {
     };
 }
 
-declare interface DESocialAction {
-    /**
-     * Likelihood to initiate this action
-     */
-    likelihood: "most certainly" | "very likely" | "likely" | "maybe";
-    /**
-     * The reason why the character might perform this action
-     */
-    reason: DEStringTemplateCharAndOther;
-    /**
-     * The action to perform, eg.
-     * {{char}} kisses {{other}}
-     */
-    action: DEStringTemplateCharAndOther;
-}
-
-/**
- * A social response for an activity will usually be fed to the LLM as
- * if {{action}} then {{reaction}}
- */
-declare interface DESocialResponseActivity {
-    /**
-     * Action the other performs, eg.
-     * {{other}} kisses {{char}}
-     */
-    action: DEStringTemplateCharAndOther;
-    /**
-     * Reaction of the character to the action, eg.
-     * {{char}} blushes and smiles
-     */
-    reaction: DEStringTemplateCharAndOther;
-};
-
-declare interface DEOpenToSocialResponse {
-    /**
-     * How open they are to the intimate action
-     */
-    value: "strongly not" | "not" | "slight" | "moderate" | "very";
-    /**
-     * Reason why they are open or not to the response, this is used to determine how the character will react to the action and how they will respond to it
-     */
-    reason: string;
-    /**
-     * Elaborate on this
-     */
-    elaborate: string;
-}
-
-declare type DEBondAcceptableBehaviours = Record<string, DEBondAcceptableBehavioursDeclaration>;
-
-declare interface DEBondAcceptableBehavioursDeclaration {
-    /**
-     * The label for the group of acceptable/unacceptable behaviours, for example "affection", "intimate affection", "sex"
-     * a label might not be given to make it a general series of behaviours, but it is recommended to give a label to make it easier to understand and to make it easier to use in the character's reasoning
-     * 
-     * The recommended 4 types for the 4 are
-     * "social interactions", open to social interactions, reponses to social interactions, and prone to initiating social interactions
-     * "affection", open to affection, reponses to affection, and prone to initiating affection
-     * "intimate affection", open to intimate affection, reponses to intimate affection, and prone to initiating intimate affection
-     * "sex", open to sex, reponses to sex, and prone to initiating sex
-     */
-    label: string;
-
-    /**
-     * Whether the character in question with the other will be open to affection at this bond level, and the reason why or why not
-     * make sure to keep in mind the circumstances
-     * @param char 
-     * @param other 
-     * @returns 
-     */
-    openTo: (
-        bond: DEBond,
-        char: DECompleteCharacterReference,
-        other: DECompleteCharacterReference,
-    ) => PromiseOrNot<DEOpenToSocialResponse>;
-
-    /**
-     * The likelihood of the character to initiate an affectionate action with the other, and the actions they may perform
-     * Make sure to keep in mind the circumstances
-     */
-    proneToInitiating: {
-        actions: (
-            bond: DEBond,
-            char: DECompleteCharacterReference,
-            other: DECompleteCharacterReference,
-        ) => DESocialAction[],
-    };
-};
-
 declare interface DEEmotionDefinition {
     common?: boolean;
     uncommon?: boolean;
@@ -1148,11 +1059,6 @@ declare interface DECharacterBondSystem {
     system: string;
 
     /**
-     * Description of behaviours
-     */
-    acceptableBehaviours: DEBondAcceptableBehaviours;
-
-    /**
      * The matrix should be complex and a list of conditions, that uses the char and other
      * to build conditional ideas that will be fed to the LLM to build a consolidated relationship
      * based on the matrix of the relationship.
@@ -1239,11 +1145,17 @@ declare interface DECharacterBondSystem {
         /**
          * Important overview of the bond
          */
-        overview: string;
+        overview: {
+            title: string;
+            info: string;
+        };
         /**
          * All about the bond
          */
-        all: string;
+        all: {
+            title: string;
+            info: string;
+        };
     }>;
 
     /**
@@ -4174,11 +4086,17 @@ declare interface DEPerspectiveCharacterRelationship {
      * The description of the relationship, the basic information that is retrieved based on
      * the bond definition template
      */
-    overview: string;
+    overview: {
+        title: string;
+        info: string;
+    };
     /**
      * Extra information that is calculated for the relationship
      */
-    all: string;
+    all: {
+        title: string;
+        info: string;
+    };
     /**
      * An arbitrary number to determine how much attention this relationship calls to it
      */

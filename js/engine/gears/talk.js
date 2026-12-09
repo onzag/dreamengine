@@ -353,6 +353,9 @@ export async function talk(engine, character, options) {
 
     /**
      * TODO this needs the voice in the head generation from the voices of the delusional characters
+     * 
+     * TODO also we should ask if it is going to generate any dialogue or sound only or how it wants to do it to the LLM
+     * 
      * @type {Array<{
      *    type: "narration" | "dialogue",
      *    action: string | null,
@@ -481,6 +484,7 @@ export async function talk(engine, character, options) {
         try {
             // Prime once. The adapter retains the tool results and each generated fragment.
             // we are going to pass the history rewritter using the perception during our initial prime
+            // TODO like here we should ask if they are going to be talking
             const { value, done } = await session.next();
             if (done || !value || !("primaryEmotion" in value)) {
                 throw new Error(`Expected emotions after priming for ${character.id}.`);

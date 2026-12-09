@@ -48,6 +48,7 @@ export function mergeVoicesFrom(a, b) {
             dialogueNarrativeBeatsBias: ((a.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5) + (b.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5)) / 2,
             dialogueSoundOnlyBias: ((a.narrationStyle?.dialogueSoundOnlyBias ?? 0) + (b.narrationStyle?.dialogueSoundOnlyBias ?? 0)) / 2,
             lyricism: maxLyricism,
+            contagion: Math.max(a.narrationStyle?.contagion || 0, b.narrationStyle?.contagion || 0),
         } : narrationStyleOfHigherDominance,
         modes: a.modes,
         sounds: a.sounds,
