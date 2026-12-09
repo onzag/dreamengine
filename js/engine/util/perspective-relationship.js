@@ -5,9 +5,11 @@ const bandNames = ['very low', 'low', 'mid', 'high', 'top', 'peak'];
 /** @param {number} value */
 const bandOf = value => bandLimits.findIndex(limit => value <= limit);
 
-/** @param {DECompleteCharacterReference} target @param {number} perception */
-function perceivedPower(target, perception) {
-    let tier = target.apparentTier ?? target.tier;
+/** @param {DECompleteCharacterReference} target
+ * @param {number} perception
+ * @param {DEBond} bond */
+function perceivedPower(target, perception, bond) {
+    let tier = bond.believedTier || (target.apparentTier ?? target.tier);
     let tierValue = target.apparentTierValue ?? target.tierValue;
     if (perception >= 0.9) return { tier: target.tier, tierValue: target.tierValue };
     if (perception > 0.7) {
@@ -65,10 +67,9 @@ function combatAssessment(observer, opponent, self, other) {
  * @param {DECompleteCharacterReference} observer
  * @param {DECompleteCharacterReference} target
  * @param {DEBond} bond
- * @param {{isConversing: boolean, isPerceivedNearby: boolean, isDead: boolean}} context
  * @returns {Promise<DEPerspectiveCharacter['relationship']>}
  */
-export async function buildPerspectiveRelationship(DE, observer, target, bond, { isConversing, isPerceivedNearby, isDead }) {
+export async function buildPerspectiveRelationship(DE, observer, target, bond) {
     /** @type {DEPerspectiveCharacter['relationship']} */
     const result = {
         bond: "strangerNeutral",
@@ -90,7 +91,7 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond, {
 
     const selfName = DE.utils.templates.formatCharacterName(observer, observer);
     const otherRef = result.title;
-    const perceived = perceivedPower(target, observer.perception);
+    const perceived = perceivedPower(target, observer.perception, bond);
     const apparentCapability = capability(perceived);
     const actualCapability = capability(target);
     const accuracy = apparentCapability === actualCapability ? 'This is accurate.'

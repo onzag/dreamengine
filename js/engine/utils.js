@@ -2685,6 +2685,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 accumulatedShifts: [],
                 accumulatedLearnings: [],
                 bondValue: {},
+                believedTier: null,
             };
 
             if (!charRef || !towardsRef) return defaultImpossibleBond;
@@ -2721,6 +2722,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 seesAsGender: null,
                 accumulatedShifts: [],
                 accumulatedLearnings: [],
+                believedTier: null,
             };
 
             return bondToReturn;

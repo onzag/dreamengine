@@ -150,16 +150,22 @@ export function createCharacterFromUser(user) {
         },
         bondSystem: {
             system: "UNKNOWN",
+            rankRelationship: () => 0,
             takesNotice: () => false,
-            acceptableBehaviours: {},
             firstImpressions: {
                 baseline: {},
                 modifiers: [],
             },
             matrix: {},
             writeBond: () => ({
-                overview: "",
-                all: "",
+                overview: {
+                    title: "",
+                    info: "",
+                },
+                all: {
+                    title: "",
+                    info: "",
+                },
             }),
             fineTune: 1.0,
             negativityBiasMultiplier: 1.0,

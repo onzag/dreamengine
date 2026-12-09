@@ -43,6 +43,37 @@ export function getToolsForPerspective(DE, perspective) {
                 return "There are no memories stored about " + JSON.stringify(query) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + specificBehaviour; 
             },
         },
+        get_combat_assessment_with: {
+            description: "Get a detailed assessment of the combat capabilities of " + characterNameFormatted + " and how they would fare against another character in the story, including their strengths, weaknesses, and potential outcomes of a confrontation. This information is useful for understanding the dynamics of combat between characters.",
+            parameters: {
+                "other_character_id": {
+                    type: "string",
+                    description: "The unique identifier of the other character in the story for which you want to retrieve combat assessment with " + characterNameFormatted
+                },
+            },
+            requiredParameters: ["other_character_id"],
+            fn: (params) => {
+                /** @type {string} */
+                const otherCharacterId = params.other_character_id;
+                const existing = perspective.perspectiveCharacters.find(c => c.characterId === otherCharacterId);
+
+                if (!existing) {
+                    const existingMemory = perspective.rememberedCharacters.find(c => c.characterId === otherCharacterId);
+                    if (existingMemory) {
+                        return existingMemory.relationship.combatDynamics;
+                    }
+                } else {
+                    return existing.relationship.combatDynamics;
+                }
+
+                const isEvenReal = DE.characters[otherCharacterId];
+                if (isEvenReal) {
+                    return "No relationship information found for " + characterNameFormatted + " with character ID: " + otherCharacterId + ". The character exists in the story, but there is no recorded relationship information between them.";
+                }
+
+                return "No relationship information found for " + characterNameFormatted + " with character ID: " + otherCharacterId + ". The character does not even exist in the story.";
+            },
+        },
         get_details_of_relationship: {
             description: "Get more information about the relationships of " + characterNameFormatted + " with another character in the story, this information is useful for understanding intimacy dynamics, emotional connections, and social context between characters",
             parameters: {
@@ -61,10 +92,10 @@ export function getToolsForPerspective(DE, perspective) {
                 if (!existing) {
                     const existingMemory = perspective.rememberedCharacters.find(c => c.characterId === otherCharacterId);
                     if (existingMemory) {
-                        return existingMemory.relationship.all;
+                        return "#" + existingMemory.relationship.all.title + "\n\n" + existingMemory.relationship.all.info;
                     }
                 } else {
-                    return existing.relationship.all;
+                    return "#" + existing.relationship.all.title + "\n\n" + existing.relationship.all.info;
                 }
 
                 const isEvenReal = DE.characters[otherCharacterId];

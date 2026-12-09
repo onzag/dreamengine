@@ -1033,7 +1033,7 @@ declare type DECharacterBondMemorabilityEstablisher = (bond: DEBond, info: {
     char: DECompleteCharacterReference,
     other: DECompleteCharacterReference,
     mentionedNTimesInLastMessage: number,
-    partOfTheSameConversation: number,
+    partOfTheSameConversation: boolean,
 }) => [number, number];
 
 declare interface DEBondValue {
@@ -2044,6 +2044,11 @@ declare interface DEBond {
      * The family relation that the character sees the other character as, this is used to determine how the character perceives the other character's family relation and how they refer to them
      */
     seesAsFamilyRelation: DEFamilyRelation | null;
+
+    /**
+     * The believed tier of the character in physical altercations
+     */
+    believedTier: DECharacterTier | null;
 
     /**
      * Whether the character knows (or believes) that the other character is dead

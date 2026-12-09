@@ -264,9 +264,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
         if (memory.relationship && !previouslySeen.has(memory.characterId)) continue;
         const target = DE.characters[memory.characterId];
         if (!target) continue;
-        memory.relationship = await buildPerspectiveRelationship(DE, ownChar, target, bond, {
-            isConversing: false, isPerceivedNearby: false, isDead: false,
-        });
+        memory.relationship = await buildPerspectiveRelationship(DE, ownChar, target, bond);
     }
 
     activePerspective.changes = await getPerspectiveChanges(DE, activePerspective, previousPerspective);
@@ -953,7 +951,7 @@ async function buildPerspectiveCharacter(
         char: observer,
         mentionedNTimesInLastMessage: countIdentifierMentions(relatedConversationMessage, targetId),
         other: target,
-        partOfTheSameConversation: (targetState.conversationId && observerState.conversationId && targetState.conversationId === observerState.conversationId),
+        partOfTheSameConversation: !!(targetState.conversationId && observerState.conversationId && targetState.conversationId === observerState.conversationId),
     });
 
     const lastPerspectiveOfObserver = previousPerspective === undefined
@@ -1013,11 +1011,7 @@ async function buildPerspectiveCharacter(
         carryingOtherCharacters: canTellOtherCarriedCharacters ? carriedCharacters : [],
         missingCarryingOtherCharacters: canTellOtherCarriedCharacters ? [...carriedCharacters, ...missingCarriedCharacters] : [],
         states: states,
-        relationship: await buildPerspectiveRelationship(DE, observer, target, bond, {
-            isConversing: isConversing && !targetState.dead,
-            isPerceivedNearby: perceptionForm !== 'invisible',
-            isDead: targetState.dead,
-        }),
+        relationship: await buildPerspectiveRelationship(DE, observer, target, bond),
     };
 }
 
