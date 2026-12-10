@@ -1,3 +1,18 @@
+/** @param {DECompleteCharacterReference} character */
+export async function resolveBaseVoices(character) {
+    const { description, alternatives } = character.voices;
+    const choices = [
+        { label: "default", description },
+        ...Object.entries(alternatives ?? {})
+            .filter(([label]) => label !== "default")
+            .map(([label, alternative]) => ({ label, description: alternative.description })),
+    ];
+    return Promise.all(choices.map(async ({ label, description }) => ({
+        label,
+        description: typeof description === "function" ? await description({ char: character }) : description ?? "",
+    })));
+}
+
 /**
  * @param {DEVoiceDescription} a 
  * @param {DEVoiceDescription} b

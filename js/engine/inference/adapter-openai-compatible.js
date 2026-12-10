@@ -722,22 +722,28 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 }
             },
         }));
-        const emotion = { type: "string", enum: availableEmotions };
-
-        let stepTool = nextStepTool;
-        if (availableEmotions || availableVoices) {
-            stepTool = {
-                ...nextStepTool,
-                description: "After reviewing all discovery results, submit the character's primary and secondary emotions to receive the first writing instruction.",
-                parameters: {
-                    type: "object",
-                    properties: { primaryEmotion: emotion, emotionalRange: { type: "array", items: emotion } },
-                    required: ["primaryEmotion", "emotionalRange"],
-                    additionalProperties: false,
-                },
+        const chooseEmotions = availableEmotions && availableEmotions.length > 1;
+        const chooseVoice = availableVoices && availableVoices.length > 1;
+        /** @type {Record<string, object>} */
+        const properties = {};
+        if (chooseEmotions) {
+            const emotion = { type: "string", enum: availableEmotions };
+            properties.primaryEmotion = emotion;
+            properties.emotionalRange = { type: "array", items: emotion };
+        }
+        if (chooseVoice) {
+            properties.baseVoiceLabel = {
+                type: "string",
+                enum: availableVoices.map(voice => voice.label),
+                description: "Choose the voice that fits the situation:\n" +
+                    availableVoices.map(voice => `${voice.label}: ${voice.description}`).join("\n"),
             };
         }
-        
+        const required = Object.keys(properties);
+        const stepTool = {
+            ...nextStepTool,
+            parameters: { ...nextStepTool.parameters, properties, required },
+        };
 
         lookup.tools.push({ type: "function", function: stepTool });
         lookup.tool_choice = "required";
@@ -749,28 +755,35 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             if (!calls?.length) throw new Error("Expected a tool call while preparing the next step.");
             history.push(assistant);
             let pendingStepId;
-            /** @type {import('./base.js').StoryFragmentEmotions | undefined} */
-            let selectedEmotions;
+            /** @type {DEEmotionNames[]} */
+            let emotionalRange = [];
+            let primaryEmotion = availableEmotions?.[0];
+            let baseVoiceLabel = availableVoices?.[0]?.label;
             for (const call of calls) {
                 const name = call.function.name;
                 if (name === nextStepTool.name) {
                     if (pendingStepId) throw new Error("Duplicate get_next_step call.");
                     const args = JSON.parse(call.function.arguments);
-                    if (availableEmotions) {
-                        if (calls.length > 1) {
-                            history.push({ role: "tool", tool_call_id: call.id, content: "Review all lookup results, then call get_next_step on its own with the resulting emotions." });
-                            continue;
-                        }
+                    if ((availableEmotions || availableVoices) && calls.length > 1) {
+                        history.push({ role: "tool", tool_call_id: call.id, content: "Review all lookup results, then call get_next_step on its own." });
+                        continue;
+                    }
+                    if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some(key => !required.includes(key))) {
+                        throw new Error("Unexpected arguments for get_next_step.");
+                    }
+                    if (chooseEmotions) {
                         if (!availableEmotions.includes(args?.primaryEmotion) || !Array.isArray(args.emotionalRange) ||
                             !args.emotionalRange.every((/** @type {string} */ value) => availableEmotions.includes(value))) {
                             throw new Error("Expected a supported primary emotion and emotional range from get_next_step.");
                         }
-                        selectedEmotions = {
-                            primaryEmotion: args.primaryEmotion,
-                            emotionalRange: [...new Set(/** @type {DEEmotionNames[]} */(args.emotionalRange))].filter(value => value !== args.primaryEmotion),
-                        };
-                    } else if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length) {
-                        throw new Error("get_next_step expects an empty arguments object.");
+                        primaryEmotion = args.primaryEmotion;
+                        emotionalRange = [...new Set(/** @type {DEEmotionNames[]} */(args.emotionalRange))].filter(value => value !== primaryEmotion);
+                    }
+                    if (chooseVoice) {
+                        if (!availableVoices.some(voice => voice.label === args.baseVoiceLabel)) {
+                            throw new Error("Expected an available base voice label from get_next_step.");
+                        }
+                        baseVoiceLabel = args.baseVoiceLabel;
                     }
                     pendingStepId = call.id;
                     continue;
@@ -792,7 +805,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 const content = await tool.fn(args);
                 history.push({ role: "tool", tool_call_id: call.id, content });
             }
-            if (pendingStepId) return { id: pendingStepId, selectedEmotions };
+            if (pendingStepId) return { id: pendingStepId, primaryEmotion, emotionalRange, baseVoiceLabel };
         }
     }
 
@@ -1325,6 +1338,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const availableVoices = options.availableVoices;
 
         if (!availableEmotions.length) throw new Error(`No available emotions for ${character.id}.`);
+        if (!availableVoices.length) throw new Error(`No available voices for ${character.id}.`);
         const actions = options.actionsExpected.flatMap(({ action, narrativeAction }) =>
             [action, narrativeAction].filter(Boolean).map(text => `- ${text}`)
         );
@@ -1356,8 +1370,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 nextMessageInstructions: [
                     `Prepare to write as ${DE.utils.templates.formatCharacterName(character)}. Use get_details_of_relationship and search_in_memory as needed to understand the situation and upcoming actions.`,
                     actions.length && "Upcoming actions for this turn:\n" + actions.join("\n"),
-                    emotionGuidance && `Strong emotional suggestion for the whole turn: ${emotionGuidance}`,
-                    "Finish discovery and review everything you learned before calling get_next_step. Choose the emotions that fit the character's situation, active states and upcoming actions taken together. Adjust any suggested emotions if what you learned supports a different reaction. Call get_next_step once with the primary emotion and any distinct secondary emotions the character feels (an empty range is fine).",
+                    availableEmotions.length > 1 && emotionGuidance && `Strong emotional suggestion for the whole turn: ${emotionGuidance}`,
+                    availableEmotions.length > 1 && "Choose the primary emotion and any distinct secondary emotions that fit the character's situation, active states and upcoming actions. Adjust suggested emotions based on discovery. An empty secondary range is fine.",
+                    "Review all discovery results, then call get_next_step once.",
                 ].filter(Boolean).join("\n\n"),
                 narrativeEffects: options.narrativeEffects,
                 mute: options.mute,
@@ -1419,12 +1434,15 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         chatMessages[0] = { role: "system", content: secondSystemPrompt };
         chatMessages[1] = { role: "user", content: secondUserPrompt };
 
-        const selectedEmotions = primed?.selectedEmotions ?? {
-            primaryEmotion: /** @type {DEEmotionNames} */ (availableEmotions[0]), emotionalRange: [],
+        const selection = {
+            primaryEmotion: /** @type {DEEmotionNames} */ (primed.primaryEmotion),
+            emotionalRange: primed.emotionalRange,
+            baseVoiceLabel: primed.baseVoiceLabel ?? availableVoices[0].label,
         };
         /** @type {string | undefined} */
         let pendingId = primed.id;
-        let step = yield selectedEmotions;
+        let step = yield selection;
+        let firstFragment = true;
         const name = DE.utils.templates.formatCharacterName(character);
         while (step !== null) {
             if (!step) throw new Error("Send a fragment step or null after priming.");
@@ -1432,8 +1450,23 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             const soundOnly = step.type === "dialogue" && Math.random() < step.soundsOnlyChance;
             let instruction = buildNextMessageInstructions(DE, character, {
                 ...step,
-                ...selectedEmotions,
+                ...selection,
             }, includeBeat, soundOnly);
+            if (firstFragment) {
+                const speech = {
+                    "physically-always": "is physically unable to speak",
+                    "physically-now": "is currently physically unable to speak",
+                    "physically-usually-not-now": "is usually physically unable to speak but can speak now",
+                    "socially-always": "never speaks",
+                    "socially-now": "is staying silent now",
+                    "socially-usually-not-now": "usually stays silent but can speak now",
+                    "no": "can speak",
+                }[step.mute];
+                const reason = step.muteReasoning ? ` (${step.muteReasoning})` : "";
+                const dialogue = step.willNotGenerateDialogue ? "There will be no dialogue" : "There will be dialogue";
+                instruction = `With the selected voice "${selection.baseVoiceLabel}", ${name} ${speech}${reason}. ${dialogue} this turn.\n\n${instruction}`;
+                firstFragment = false;
+            }
             if (step.followingAction) {
                 const heading = step.type === "thought" ? "IMPORTANT" : "IMPORTANT Advance the scene with this action";
                 instruction += `\n\n# ${heading}:\n\n${step.followingAction}`;
@@ -2163,6 +2196,7 @@ Two characters or items can have the same name, but have different identifiers.`
         }
         const reason = options.muteReasoning ? `, reason: ${options.muteReasoning}` : "";
         if (options.mute !== "no") {
+            user += "\n- Preliminary speech guidance pending voice selection:";
             if (options.mute === "physically-always") {
                 user += `\n- ${nameFormatted} is mute and cannot speak.`;
             } else if (options.mute === "socially-always") {

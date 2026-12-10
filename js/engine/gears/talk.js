@@ -5,7 +5,7 @@ import { emotions } from "../util/emotions.js";
 import { createGrammarFromList, generateGrammarForVoice, parseListFromGrammarResponse } from "../util/grammar.js";
 import { convertMessagesToSimpleList, getStoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
 import { getPerspective } from "../util/perspective.js";
-import { mergeVoicesFrom, reweightVoiceForEmotion, selectForcedVoiceEffects } from "../util/voice.js";
+import { mergeVoicesFrom, resolveBaseVoices, reweightVoiceForEmotion, selectForcedVoiceEffects } from "../util/voice.js";
 import { markCharacterAsDeadEnded } from "../utils.js";
 
 /**
@@ -258,15 +258,9 @@ export async function talk(engine, character, options) {
         ) : "",
         additionalInjections: options.microInjections,
         actionsExpected: actions,
-        // if voice dominance is higher than 0, we do not need to pass the voices because we will not choose or pick a base
-        // so we will pass this base voice which will be forced to return back by default because it is the only
-        // one available
-        availableVoices: voiceDominance > 0 ? resolveBaseVoices(character.voices) : [
-            {
-                label: "Base voice",
-                description: "The character's base voice, which is the default voice used for narration and dialogue.",
-            }
-        ],
+        availableVoices: voiceDominance > 0
+            ? [{ label: "default", description: "The voice is set by the current action or state." }]
+            : await resolveBaseVoices(character),
     });
 
     /** @param {import("../inference/base.js").StoryFragmentStep} step */
@@ -296,45 +290,13 @@ export async function talk(engine, character, options) {
         charState.primaryEmotion = primaryEmotion;
         charState.emotionalRange = emotionalRange;
 
-        /**
-         * @type {DEVoiceDescription}
-         */
-        let baseVoice_;
         if (voiceDominance > 0) {
-            // we just merge
-            for (const voice of voicesToMergeWithChosenBase) {
-                // @ts-ignore this is valid javascript with unitialized variable, but typescript doesn't like it
-                if (typeof baseVoice === "undefined") {
-                    baseVoice_ = voice;
-                } else {
-                    // @ts-ignore typescript is wrong it is not unitialized anymore
-                    baseVoice_ = mergeVoicesFrom(baseVoice_, voice);
-                }
-            }
+            baseVoice = voicesToMergeWithChosenBase.reduce(mergeVoicesFrom);
         } else {
-            if (baseVoiceLabel === "default") {
-                baseVoice_ = character.voices.base;
-            } else if (character.voices.alternatives?.[baseVoiceLabel]) {
-                const voice = character.voices.alternatives[baseVoiceLabel];
-                if (voice) {
-                    baseVoice_ = voice.voice;
-                }
-            } else {
-                baseVoice_ = character.voices.base;
-            }
-
-            for (const voice of voicesToMergeWithChosenBase) {
-                // @ts-ignore typescript is wrong it is not unitialized anymore
-                baseVoice_ = mergeVoicesFrom(baseVoice_, voice);
-            }
+            const selectedVoice = baseVoiceLabel === "default" ? character.voices.base
+                : character.voices.alternatives?.[baseVoiceLabel]?.voice ?? character.voices.base;
+            baseVoice = voicesToMergeWithChosenBase.reduce(mergeVoicesFrom, selectedVoice);
         }
-
-        /**
-         * @type {DEVoiceDescription}
-         */
-        baseVoice =
-            // @ts-ignore typescript is wrong it is not unitialized anymore
-            baseVoice_;
 
         const likelihood = baseVoice.dialogueLikelihood;
         const probability = likelihood?.probability ?? 1;

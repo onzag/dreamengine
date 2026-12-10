@@ -29,6 +29,7 @@ import { DEngine } from "../index.js";
 
 /**
  * @typedef {object} StoryFragmentContext
+ * @property {Array<{label: string, description: string}>} availableVoices
  * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} objectiveMessages
  * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} perceptionMessages
  * @property {DEPerspective} perspective
@@ -79,7 +80,7 @@ import { DEngine } from "../index.js";
  */
 
 /**
- * @typedef {{primaryEmotion: DEEmotionNames, emotionalRange: DEEmotionNames[]}} StoryFragmentEmotions
+ * @typedef {{primaryEmotion: DEEmotionNames, emotionalRange: DEEmotionNames[], baseVoiceLabel: string}} StoryFragmentEmotions
  */
 
 /**
