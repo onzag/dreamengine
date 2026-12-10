@@ -1,5 +1,7 @@
 declare type PromiseOrNot<T> = T | Promise<T>;
 
+declare type DEInferenceSummary = string | number | boolean | null | DEInferenceSummary[] | { [key: string]: DEInferenceSummary };
+
 declare type DECharacterTier = "insect" | "critter" | "human" | "apex" | "street_level" | "block_level" | "city_level" | "country_level" | "continental" | "planetary" | "stellar" | "galactic" | "universal" | "multiversal" | "limitless";
 
 declare interface DEMinimalCharacterReference {

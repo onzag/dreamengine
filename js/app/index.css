@@ -469,3 +469,27 @@ copyright {
 .fx:not(.enabled), .ambience:not(.enabled) {
   opacity: 0.3;
 }
+.inference-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: .8rem;
+  align-items: start;
+  padding: .25rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.inference-summary section {
+  padding: 1rem;
+  background: rgba(25, 16, 38, .92);
+  border: 1px solid #695779;
+  border-radius: .6rem;
+}
+
+.inference-summary h2 { margin: 0 0 .7rem; font-size: 1.15em; color: #e6ccff; }
+.inference-summary dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .45rem .8rem; margin: 0; }
+.inference-summary dt { color: #d3c8dc; }
+.inference-summary dd { margin: 0; }
+.inference-summary dd:has(> dl), .inference-summary dd:has(> ul) { grid-column: 1 / -1; margin: 0 0 .45rem .6rem; }
+.inference-summary ul { margin: 0; padding-left: 1.25rem; }
+.inference-summary li + li { margin-top: .25rem; }

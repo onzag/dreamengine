@@ -133,6 +133,11 @@ export class BaseInferenceAdapter {
         throw new Error("This inference adapter does not support NLI.");
     }
 
+    /** A displayable JSON snapshot, or null until one is available. @returns {DEInferenceSummary} */
+    getSummary() {
+        return null;
+    }
+
     async ensureInitialized() {
         throw new Error("Method 'ensureInitialized()' must be implemented.");
     }

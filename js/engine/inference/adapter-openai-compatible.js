@@ -462,6 +462,12 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
          * @type {Array<OpenAIModelEntry>}
          */
         this.availableModels = [];
+        /** @type {string[]} */
+        this.embeddingModelIds = [];
+        /** @type {string[]} */
+        this.nliModelIds = [];
+        /** @type {string | null} */
+        this.lastQuestioningGear = null;
 
         /**
          * The model that was selected after initialization.
@@ -529,6 +535,35 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
          * }>}
          */
         this.__debug_last10TalkPayloads = [];
+    }
+
+    getSummary() {
+        if (!this.connected) return null;
+        return {
+            Generation: {
+                Model: this.selectedModel?.id ?? null,
+                Server: this.baseUrl,
+                Backend: this.serverType,
+                "Context window (tokens)": this.contextWindowSize,
+                Language: this.language,
+                Sampling: this._standardOpenAIOptions(),
+            },
+            "Analysis and questioning gears": {
+                Model: this.analysisModel?.id ?? null,
+                Server: this.baseUrl,
+                "Last questioning gear": this.lastQuestioningGear ?? "None yet",
+                Sampling: this._analysisOpenAIOptions(),
+            },
+            Embeddings: { Model: this.selectedEmbeddingModel?.id ?? null, Server: this.embeddingBaseUrl },
+            "NLI classifier": this.selectedNLIClassifierModel
+                ? { Model: this.selectedNLIClassifierModel.id, Server: this.nliClassifierBaseUrl }
+                : "Unavailable",
+            "Advertised models": {
+                "Generation and analysis server": this.availableModels.map(model => model.id),
+                "Embedding server": this.embeddingModelIds.slice(),
+                "NLI classifier candidates": this.nliModelIds.slice(),
+            },
+        };
     }
 
     getSupportedLanguages() {
@@ -997,6 +1032,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             if (embeddingBaseUrl !== baseUrl || embeddingHeaders.Authorization !== headers.Authorization) {
                 embeddingModels = await this._fetchModels(embeddingBaseUrl, embeddingHeaders);
             }
+            this.embeddingModelIds = embeddingModels.map(model => model.id);
             this.selectedEmbeddingModel = this._selectModel(
                 this.embeddingBaseUrl,
                 embeddingModels.filter(model => !isNLIOnlyModel(model)), this.options.embeddingModel, 'defaultEmbedding',
@@ -1828,6 +1864,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
             console.log("Asking question :", nextQuestion.nextQuestion);
 
+            this.lastQuestioningGear = gear;
             const answer = await firstInferenceResult(this.runInference(model, chatMessages, inferenceOptions, [step]));
 
             console.log("Answer received :", answer.content);
@@ -2354,6 +2391,7 @@ Two characters or items can have the same name, but have different identifiers.`
 
     async _ensureNLI() {
         this.selectedNLIClassifierModel = null;
+        this.nliModelIds = [];
         if (!this.baseUrl) throw new Error('No inference host selected.');
         const configuredHost = this.options.nliClassifierHost?.trim();
         const requested = this.options.nliClassifierModel?.trim();
@@ -2373,13 +2411,14 @@ Two characters or items can have the same name, but have different identifiers.`
             return;
         }
         const nliModels = models.filter(isNLIModel);
-        if (!explicitlyConfigured && !nliModels.some(model => !this.language ||
-            model.supportedLanguages.includes(this.language) || model.supportedLanguages.includes('*'))) return;
-
         // A separate classifier host may expose a bare model list. A shared host must
         // advertise the role unless the user explicitly names the model to try.
         const separateHost = this.nliClassifierBaseUrl !== this.baseUrl;
         const candidates = requested || (separateHost && nliModels.length === 0) ? models : nliModels;
+        this.nliModelIds = candidates.map(model => model.id);
+        if (!explicitlyConfigured && !nliModels.some(model => !this.language ||
+            model.supportedLanguages.includes(this.language) || model.supportedLanguages.includes('*'))) return;
+
         const model = this._selectModel(this.nliClassifierBaseUrl, candidates, requested, 'defaultNLIClassifier');
         this.selectedNLIClassifierModel = model;
         const fingerprint = 'directional-scores-v2';

@@ -1,5 +1,7 @@
 // import dialog
 import './components/dialog.js';
+import { hasOpenDialogs } from './components/dialog-state.js';
+import { showInferenceSummary } from './components/inference-summary.js';
 import './components/overlay.js';
 import './components/settings.js';
 import './components/character.js';
@@ -195,8 +197,22 @@ licenseLink?.addEventListener('click', () => showCreditsOverlay('app-license'));
 const otherAttributionsLink = document.getElementById('attributions-link');
 otherAttributionsLink?.addEventListener('click', () => showCreditsOverlay('app-other-attributions'));
 
-// Toggle full screen on alt+Enter
+let requestingInferenceSummary = false;
 document.addEventListener("keydown", async (e) => {
+    if (e.key === 'F9' && !e.defaultPrevented && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (!WORKER_READY || requestingInferenceSummary || hasOpenDialogs()) return;
+        e.preventDefault();
+        requestingInferenceSummary = true;
+        try {
+            const summary = await client.getInferenceSummary();
+            if (summary !== null && !hasOpenDialogs()) showInferenceSummary(summary);
+        } catch (error) {
+            console.error('Could not read the inference summary', error);
+        } finally {
+            requestingInferenceSummary = false;
+        }
+        return;
+    }
     if (window.API.mode !== "web") {
         if (e.key === "Enter" && e.altKey) {
             window.API.toggleFullScreen();

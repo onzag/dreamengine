@@ -221,6 +221,10 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true };
         },
 
+        getInferenceSummary() {
+            return engine.inferenceAdapter?.getSummary() ?? null;
+        },
+
         async initializeInferenceAdapter({ lang }) {
             const adapter = engine.inferenceAdapter;
             if (!adapter) {
