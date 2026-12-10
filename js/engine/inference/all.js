@@ -167,6 +167,18 @@ export const INFERENCE_ADAPTERS = {
                     { value: "max", label: "Maximum" },
                 ],
             },
+            fallbackServerType: {
+                label: "Fallback Server Type",
+                description: "If the server type cannot be detected automatically, use this server type. This is useful for servers that do not respond to detection probes.",
+                default: "unknown",
+                type: "select",
+                options: [
+                    { value: "vllm", label: "vLLM" },
+                    { value: "llama.cpp", label: "Llama.cpp" },
+                    { value: "fireworks", label: "Fireworks" },
+                    { value: "unknown", label: "Unknown" },
+                ],
+            },
             advancedVLLMLLAMA: {
                 label: "Advanced Model Configuration",
                 description: "Overrides to use for specific models, required for other servers other than DreamServer. This is an advanced feature and should only be used if you know what you're doing. The format is a JSON object where keys are model IDs and values are objects with the following optional properties: `thinkingTags` (array of strings), `reasoningField` (string), `nativeReasoning` (boolean), `reasoningEffortMap` (object mapping none, low, medium, high, xhigh, or max to provider-specific strings, e.g. {\"xhigh\":\"high\",\"max\":\"high\"}; omitted levels pass through unchanged; applies to main and analysis requests on all server types), `supportedLanguages` (array of language codes; use * for all languages), and `default`, `defaultAnalysis`, `defaultEmbedding`, `defaultNLIClassifier` (booleans). These override metadata from /de/models (falling back to /v1/models for chat and embeddings only). Fireworks uses /v1/models directly for chat and embeddings and requires manual reasoning metadata. Multiple defaults can serve different languages.",
@@ -198,6 +210,7 @@ export const INFERENCE_ADAPTERS = {
             nliClassifierModel: await getConfigValue("nliClassifierModel"),
             reasoningEffort: await getConfigValue("reasoningEffort") || "medium",
             advanced: JSON.parse((await getConfigValue("advancedVLLMLLAMA")) || "{}"),
+            fallbackServerType: await getConfigValue("fallbackServerType") || "unknown",
         }),
         buildConfig: async (getConfigValue) => {
             const host = await getConfigValue("host");
@@ -223,6 +236,7 @@ export const INFERENCE_ADAPTERS = {
                 nliClassifierModel: await getConfigValue("nliClassifierModel"),
                 reasoningEffort: await getConfigValue("reasoningEffort") || "medium",
                 advancedVLLMLLAMA: await getConfigValue("advancedVLLMLLAMA"),
+                fallbackServerType: await getConfigValue("fallbackServerType") || "unknown",
             };
         },
         checkConfig: async (getConfigValue) => {

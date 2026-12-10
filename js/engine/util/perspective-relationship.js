@@ -131,7 +131,7 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond) {
     result.combatDynamics += `\n\nIn ${selfName}'s assessment, ${apparentCombat.basic}, ${apparentCombat.outcome}`;
     result.combatDynamics += apparentCombat.basic === actualCombat.basic ? ' This is accurate.' : `\n\nIn reality, ${actualCombat.basic}, ${actualCombat.outcome}`;
 
-    // TODO, add if they were to use weapons, these specific weapons what the outcome would be
+    // TODO TODOWEAPONS, add if they were to use weapons, these specific weapons what the outcome would be
     // weapons will get explicit information.
     // non-weapons will get a general overview of what the outcome would be.
     const carriedWeapons = [];

@@ -22,6 +22,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
      *   topK?: number;
      *   repetitionPenalty?: number;
      *   analysisTemperature?: number;
+     *   fallbackServerType?: "vllm" | "llama.cpp" | "fireworks" | "unknown";
      *   analysisTopP?: number;
      *   analysisTopK?: number;
      *   analysisRepetitionPenalty?: number;

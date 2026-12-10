@@ -107,7 +107,8 @@ export async function talk(engine, character, options) {
         collectedNarrativeEffectsFromRemovedActions = [];
     }
 
-    let baseVoice = engine.deObject.characters[character.id].voice;
+    // TODO determine other voices to use as base before doing this fancy merge
+    let baseVoice = engine.deObject.characters[character.id].voices.base;
     for (const microVoice of options.microVoices || []) {
         baseVoice = baseVoice ? mergeVoicesFrom(baseVoice, microVoice) : microVoice;
     }
@@ -426,28 +427,28 @@ export async function talk(engine, character, options) {
      */
     let muteConsideration = "no";
     if (willGenerateDialogue) {
-        if (character.voice.mute) {
+        if (character.voices.base.mute) {
             muteConsideration = "physically-usually-not-now";
-        } else if ((character.voice.dialogueLikelihood?.probability ?? 1) < 0.75 && !(character.voice.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
+        } else if ((character.voices.base.dialogueLikelihood?.probability ?? 1) < 0.75 && !(character.voices.base.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
             muteConsideration = "socially-usually-not-now";
         } else {
             muteConsideration = "no";
         }
     } else {
-        if (character.voice.mute) {
+        if (character.voices.base.mute) {
             muteConsideration = "physically-always";
-        } else if (baseVoice?.mute) {
+        } else if (character.voices.base?.mute) {
             muteConsideration = "physically-now";
-        } else if (likelihoodBlockedDialogue && probability === 0 && !likelihood?.negationIsNarrativeEffect) {
-            muteConsideration = character.voice.dialogueLikelihood?.probability === 0 ? "socially-always" : "socially-now";
+        } else if (likelihoodBlockedDialogue && probability === 0 && !character.voices.base.dialogueLikelihood?.negationIsNarrativeEffect) {
+            muteConsideration = character.voices.base.dialogueLikelihood?.probability === 0 ? "socially-always" : "socially-now";
         }
     }
 
     let muteReasoning = "";
     if (likelihoodBlockedDialogue) {
-        muteReasoning = likelihood?.negationReason ?? (likelihood?.negationIsNarrativeEffect ? "focus on narration" : "shyness");
+        muteReasoning = character.voices.base.dialogueLikelihood?.negationReason ?? (character.voices.base.dialogueLikelihood?.negationIsNarrativeEffect ? "focus on narration" : "shyness");
     } else if (muteConsideration === "socially-usually-not-now") {
-        muteReasoning = character.voice.dialogueLikelihood?.negationReason ?? "";
+        muteReasoning = character.voices.base.dialogueLikelihood?.negationReason ?? "";
     }
 
     /**

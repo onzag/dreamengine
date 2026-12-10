@@ -2459,8 +2459,16 @@ declare interface DEItem {
     /**
      * A weapon properties, technically any item can be used as a weapon, but this is for items that are specifically designed to be used as weapons, for example, a sword, a gun, a bow, etc...
      * this is useful for determining how effective the weapon is against different tiers of characters, and what tier of characters can wield it properly
+     * 
+     * TODO
+     * TODOWEAPONS
      */
     weaponProperties?: {
+        /**
+         * Whether the weapon is improvised or not, for example, a chair can be used as an improvised weapon, but a sword is not an improvised weapon
+         * default true for non-weapon explicit objects
+         */
+        improvised: boolean;
         /**
          * Whether the weapon needs to be lifted/carried to be used (default non-weapon explicit object, true)
          */
@@ -2472,7 +2480,20 @@ declare interface DEItem {
         /**
          * The maximum tier this weapon can hurt (default non-weapon explicit object the same tier as the carrier)
          */
-        damagePotential: DECharacterTier;
+        damageTier: DECharacterTier;
+        /**
+         * It should be above the damage tier, once the weapon hits someone this tier or above it results
+         * in its own destruction, for example, say you have a long stick, it can hurt a human, it can hit a superhuman and not hurt them, but if it hits something much stronger than a superhuman, it will break.
+         * The default tank tier is "human" level for non-weapon explicit objects.
+         * 
+         * What this causes is that every single item that is not an explicit weapon, eg. a chair, will just break in a battle of superhumans so they cannot be used
+         * to enhance their own combat, otherwise the LLM might just pick random stuff
+         * 
+         * If the damage tier is higher than the tank tier, then the weapon will break and cause the damage at the same time.
+         * 
+         * Guess that is good for say, a glass bottle.
+         */
+        tankTier: DECharacterTier;
         /**
          * The minimum tier required to wield this weapon (default non-weapon explicit object, null)
          */

@@ -234,10 +234,6 @@ engine.exports = {
                         ],
                     }),
                     proneToInitiatingSocialInteractions: ({ char, other }) => [{
-                        likelihood: "likely",
-                        action: `If ${formatCharacterName(char, char)} manages the station or facility they are visiting and ${formatCharacterName(other, char, { type: "definite" })} asks about an unfamiliar sound, ${formatCharacterName(char, char)} identifies its source if known.`,
-                        reason: "A familiar sound can help a newcomer get oriented.",
-                    }, {
                         likelihood: "maybe",
                         action: `If they meet somewhere unfamiliar to ${formatCharacterName(char, char)} and have yet to exchange names, ${formatCharacterName(char, char)} introduces the name stamped on the chassis and waits for ${formatCharacterName(other, char, { type: "definite" })} to introduce themselves.`,
                         reason: "An introduction works even when neither person knows the place.",

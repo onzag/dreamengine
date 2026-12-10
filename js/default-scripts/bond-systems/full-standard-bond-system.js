@@ -366,7 +366,7 @@ async function summarizeProneActions(charName, towardsName, actions, infoForTemp
         `- ${likelihood}: ${action}` + (reasons.size ? ` (${Array.from(reasons).join(", ")})` : "")
     );
 
-    return "\n\n" + charName + " is prone to initiating the following actions towards " + towardsName + ":\n\n" + actionsResult.join("\n");
+    return charName + " is prone to initiating the following actions towards " + towardsName + ":\n\n" + actionsResult.join("\n");
 }
 
 /**
@@ -450,7 +450,7 @@ function summarizeOpenToResponses(charName, towardsName, label, responses) {
 
     const listToDisplay = [...dedupeReasons(reasons), ...totalElaborations];
 
-    return `${charName} is currently ${value} ${label} towards ${towardsName}${listToDisplay.length ? (reasons.length ? " because:\n\n" : ":\n\n") : "."}${listToDisplay.length ? "\n\n" + listToDisplay.map((r) => `- ${r}`).join("\n") : ""}`;
+    return `${charName} is currently ${value} ${label} towards ${towardsName}${listToDisplay.length ? (reasons.length ? " because:" : ":") : "."}${listToDisplay.length ? "\n\n" + listToDisplay.map((r) => `- ${r}`).join("\n") : ""}`;
 }
 
 /**

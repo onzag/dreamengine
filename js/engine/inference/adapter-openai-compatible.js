@@ -233,16 +233,6 @@ export function buildVoiceTagInstructions(options, soundOnly = false) {
 
 
 /**
- * Replaces multiple consecutive new lines with a maximum of two new lines.
- * @param {string} text 
- * @returns {string}
- */
-function replaceMultipleNewLines(text) {
-    return text.replace(/\n{3,}/g, "\n\n");
-}
-
-
-/**
  * @typedef {{
  *   id: string;
  *   type: string | null;
@@ -412,6 +402,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *   apiKey?: string; // One shared key or comma-separated keys in host order.
      *   embeddingApiKey?: string;
      *   nliClassifierApiKey?: string;
+     *   fallbackServerType?: "vllm" | "llama.cpp" | "fireworks" | "unknown";
      *   temperature?: number;
      *   topP?: number;
      *   topK?: number;
@@ -988,8 +979,8 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             this.baseUrl = baseUrl;
             this.availableModels = models;
             const chatModels = models.filter(model => !isNLIOnlyModel(model));
-            this.selectedModel = this._selectModel(chatModels, this.options.model, 'default');
-            this.analysisModel = this._selectModel(chatModels, this.options.analysisModel, 'defaultAnalysis', this.selectedModel);
+            this.selectedModel = this._selectModel(baseUrl, chatModels, this.options.model, 'default');
+            this.analysisModel = this._selectModel(baseUrl, chatModels, this.options.analysisModel, 'defaultAnalysis', this.selectedModel);
             const mainCandidates = this._defaultCandidates(chatModels, this.options.model, 'default');
             const analysisCandidates = this._defaultCandidates(chatModels, this.options.analysisModel, 'defaultAnalysis');
             this.supportedLanguages = this._intersectLanguages(
@@ -1005,6 +996,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 embeddingModels = await this._fetchModels(embeddingBaseUrl, embeddingHeaders);
             }
             this.selectedEmbeddingModel = this._selectModel(
+                this.embeddingBaseUrl,
                 embeddingModels.filter(model => !isNLIOnlyModel(model)), this.options.embeddingModel, 'defaultEmbedding',
             );
         } catch (error) {
@@ -1013,8 +1005,8 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             throw error;
         }
 
-        // â”€â”€ Step 5: detect server flavour â”€â”€
-        this.serverType = await this._detectServerType(baseUrl, headers);
+        // Step 5: detect server flavour
+        this.serverType = await this._detectServerType(baseUrl, headers, this.options.fallbackServerType || "unknown");
 
         await this._ensureGrammarAndThinking();
         try {
@@ -1069,9 +1061,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *
      * @param {string} baseUrl
      * @param {Record<string, string>} headers
+     * @param {"vllm" | "llama.cpp" | "fireworks" | "unknown"} fallbackServerType - If provided, this type is returned without probing.
      * @returns {Promise<"vllm" | "llama.cpp" | "fireworks" | "unknown">}
      */
-    async _detectServerType(baseUrl, headers) {
+    async _detectServerType(baseUrl, headers, fallbackServerType) {
         if (this._isFireworksHost(baseUrl)) {
             console.log('InferenceServerOpenAICompatible: Identified server as Fireworks');
             return 'fireworks';
@@ -1096,7 +1089,8 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
         // Add more adapters here as needed
         console.log('InferenceServerOpenAICompatible: Server type unknown');
-        return 'unknown';
+        console.log(`InferenceServerOpenAICompatible: Using manual server type override: ${fallbackServerType}`);
+        return fallbackServerType;
     }
 
     /** @param {string} baseUrl */
@@ -1178,13 +1172,14 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
     }
 
     /**
+     * @param {string} endpoint
      * @param {OpenAIModelEntry[]} models
      * @param {string | undefined} requested
      * @param {'default' | 'defaultAnalysis' | 'defaultEmbedding' | 'defaultNLIClassifier'} role
      * @param {OpenAIModelEntry | null} fallback
      * @returns {OpenAIModelEntry}
      */
-    _selectModel(models, requested, role, fallback = null) {
+    _selectModel(endpoint, models, requested, role, fallback = null) {
         const candidates = this._defaultCandidates(models, requested, role);
         if (requested?.trim()) {
             if (candidates.length) return candidates[0];
@@ -1197,7 +1192,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             : candidates[0];
         if (selected) return selected;
         if (fallback) return fallback;
-        throw new Error(`No ${role} model found${language ? ` for language "${language}"` : ''}. Select a model or set ${role}: true in Advanced Model Configuration; available models: ${models.map(model => model.id).join(', ') || '(none)'}`);
+        throw new Error(`No ${role} model found${language ? ` for language "${language}"` : ''} at endpoint ${endpoint}. Select a model or set ${role}: true in Advanced Model Configuration; available models: ${models.map(model => model.id).join(', ') || '(none)'}`);
     }
 
     /** @param {OpenAIModelEntry[]} models @returns {string[]} */
@@ -2383,7 +2378,7 @@ Two characters or items can have the same name, but have different identifiers.`
         // advertise the role unless the user explicitly names the model to try.
         const separateHost = this.nliClassifierBaseUrl !== this.baseUrl;
         const candidates = requested || (separateHost && nliModels.length === 0) ? models : nliModels;
-        const model = this._selectModel(candidates, requested, 'defaultNLIClassifier');
+        const model = this._selectModel(this.nliClassifierBaseUrl, candidates, requested, 'defaultNLIClassifier');
         this.selectedNLIClassifierModel = model;
         const fingerprint = 'directional-scores-v2';
         if (await accessValidationCache(this.nliClassifierBaseUrl, model.id, fingerprint, false, 'nli')) return;
