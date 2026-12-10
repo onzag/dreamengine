@@ -1131,7 +1131,7 @@ declare interface DECharacterBondSystem {
      * @param other DECharacterBondGraduation
      * @returns 
      */
-    relationshipName?: (bond: DEBondValue, char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<string|null>;
+    relationshipName?: (bond: DEBondValue, char: DECompleteCharacterReference, other: DECompleteCharacterReference) => PromiseOrNot<string | null>;
 
     /**
      * Write the bond between two characters, this is the core of the bond system and should generate the bond description for a provided
@@ -1210,7 +1210,17 @@ declare interface DECharacterBondSystem {
     fineTune: number;
 };
 
-// confronted 
+declare interface DECharacterVoices {
+    considerMute: "no" | "physically-always" | "socially-always" | "socially-sometimes";
+    considerMuteReasoning?: DEStringTemplateCharOnly;
+    base: DEVoiceDescription;
+    description: DEStringTemplateCharOnly;
+    // TODO implement this in talk.js
+    alternatives?: Record<string, {
+        description: DEStringTemplateCharOnly;
+        voice: DEVoiceDescription;
+    }>;
+};
 
 declare interface DECompleteCharacterReference extends DEMinimalCharacterReference {
     /**
@@ -1364,7 +1374,7 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
      * Schizophrenia behaviours, this is an overly simplified representation of schizophrenia that can affect characters
      * and it is used to create perception rewrites, it can also be used to simulate voices and hallucinations
      */
-    schizophrenia: null |{
+    schizophrenia: null | {
         voices: {
             [voiceName: string]: {
                 description: DEStringTemplateCharOnly;
@@ -1441,14 +1451,7 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
     /**
      * Describes how the character talks
      */
-    voices: {
-        base: DEVoiceDescription;
-        // TODO implement this in talk.js
-        alternatives?: Record<string, {
-            description: DEStringTemplateCharOnly;
-            voice: DEVoiceDescription;
-        }>;
-    };
+    voices: DECharacterVoices;
 
     /**
      * A number from 0 to 1 that represents how heroic the character is, higher means more likely to perform heroic actions and behaviours
@@ -2036,7 +2039,7 @@ declare interface DEBond {
      * The bond value of the character
      */
     bondValue: DEBondValue;
-    
+
     /**
      * The character id that this bond is towards
      */

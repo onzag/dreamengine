@@ -120,6 +120,8 @@ engine.exports = {
             libido: 0,
             violence: 0,
             voices: {
+                considerMute: "no",
+                description: "Standard, everyday voice",
                 base: DE.utils.characters.createVoice({
                     mute: false,
                     modes: [

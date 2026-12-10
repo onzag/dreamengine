@@ -33,11 +33,10 @@ import { DEngine } from "../index.js";
  * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} perceptionMessages
  * @property {DEPerspective} perspective
  * @property {string[]} narrativeEffects
- * @property {"physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now"} mute
- * @property {string} muteReasoning
- * @property {boolean} willNotGenerateDialogue - Whether the character will not generate dialogue at all, in the step
  * @property {{actionObject: DEResolvedActionPromptInjection, action: string | null, narrativeAction: string | null}[]} actionsExpected
  * @property {string[]} additionalInjections
+ * @property {"physically-always" | "socially-always" | "socially-sometimes" | "no"} mute
+ * @property {string} muteReasoning
  */
 
 /**
@@ -70,7 +69,13 @@ import { DEngine } from "../index.js";
  */
 
 /**
- * @typedef {({type: "narration"} | DialogueStep | {type: "thought"}) & {followingAction?: string | null, delusionEffect?: string | null}} StoryFragmentStep
+ * @typedef {({type: "narration"} | DialogueStep | {type: "thought"}) & {
+ * followingAction?: string | null,
+ * delusionEffect?: string | null,
+ * mute: "physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now"
+ * muteReasoning: string,
+ * willNotGenerateDialogue: boolean,
+ * }} StoryFragmentStep
  */
 
 /**

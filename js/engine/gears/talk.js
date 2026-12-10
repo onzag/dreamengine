@@ -106,11 +106,7 @@ export async function talk(engine, character, options) {
         collectedNarrativeEffectsFromRemovedActions = [];
     }
 
-    // TODO determine other voices to use as base before doing this fancy merge
-    let baseVoice = engine.deObject.characters[character.id].voices.base;
-    for (const microVoice of options.microVoices || []) {
-        baseVoice = baseVoice ? mergeVoicesFrom(baseVoice, microVoice) : microVoice;
-    }
+    let voicesToMergeWithChosenBase = options.microVoices || [];
     let voiceDominance = 0;
 
     /**
@@ -125,11 +121,11 @@ export async function talk(engine, character, options) {
     const activeStates = [];
 
     for (const action of actions) {
-        if (action.actionObject.voice && (voiceDominance < (action.actionObject.dominance || 0) || !baseVoice)) {
-            baseVoice = action.actionObject.voice;
+        if (action.actionObject.voice && (voiceDominance < (action.actionObject.dominance || 0))) {
+            voicesToMergeWithChosenBase = [action.actionObject.voice];
             voiceDominance = action.actionObject.dominance || 0;
-        } else if (action.actionObject.voice && voiceDominance === (action.actionObject.dominance || 0) && baseVoice) {
-            baseVoice = mergeVoicesFrom(baseVoice, action.actionObject.voice);
+        } else if (action.actionObject.voice && voiceDominance === (action.actionObject.dominance || 0)) {
+            voicesToMergeWithChosenBase.push(action.actionObject.voice);
         }
 
         if (action.actionObject.narrativeEffect && narrativeEffectsDominance < (action.actionObject.dominance || 0)) {
@@ -160,21 +156,12 @@ export async function talk(engine, character, options) {
             stateDominance = state.stateInfo.dominanceAfterRelief;
         }
 
-        if (state.stateInfo.voice && (stateDominance > voiceDominance || !baseVoice)) {
-            baseVoice = state.stateInfo.voice;
+        if (state.stateInfo.voice && (stateDominance > voiceDominance)) {
+            voicesToMergeWithChosenBase = [state.stateInfo.voice];
             voiceDominance = stateDominance;
-        } else if (state.stateInfo.voice && stateDominance == voiceDominance && baseVoice) {
-            baseVoice = mergeVoicesFrom(baseVoice, state.stateInfo.voice);
+        } else if (state.stateInfo.voice && stateDominance == voiceDominance) {
+            voicesToMergeWithChosenBase.push(state.stateInfo.voice);
         }
-    }
-
-    const likelihood = baseVoice?.dialogueLikelihood;
-    const probability = likelihood?.probability ?? 1;
-    const failedDialogueRoll = !baseVoice?.mute && probability < 1 && (probability === 0 || Math.random() >= probability);
-    let likelihoodBlockedDialogue = false;
-
-    if (baseVoice?.narrationStyle?.narrativeEffects) {
-        narrativeEffects.push(...baseVoice.narrationStyle.narrativeEffects);
     }
 
     /**
@@ -247,350 +234,447 @@ export async function talk(engine, character, options) {
         }
     }
 
-    let narrationStyle = engine.deObject.narrationStyle;
-    if (baseVoice?.narrationStyle) {
-        narrationStyle = baseVoice.narrationStyle;
-    }
-
-    let totalToGenerate = narrationStyle.minParagraphs + Math.floor(Math.random() * (narrationStyle.maxParagraphs - narrationStyle.minParagraphs + 1));
-
-    /**
-     * @type {Array<"narration" | "dialogue">}
-     */
-    const generated = [];
-
-    /**
-     * @type {{value: {
-     * actionObject: DEResolvedActionPromptInjection;
-     * action: string | null;
-     * narrativeAction: string | null;
-     * } | null} | null}
-     */
-    let lastActionThatReceivedAThought = null;
-
-    /**
-     * @type {{
-     * actionObject: DEResolvedActionPromptInjection;
-     * action: string | null;
-     * narrativeAction: string | null;
-     * } | null}
-     */
-    let lastActionConsumed = null;
-
-    const schizophreniaChance = character.schizophrenia?.objectiveEffectProbability || 0;
-    let considerDelusional = Math.random() < schizophreniaChance;
-
-    /**
-     * @type {() => ({
-     *    type: "narration" | "dialogue",
-     *    action: string | null,
-     *    narrativeAction: string | null,
-     *    think: boolean,
-     * } | null)}
-     */
-    const getNextToGenerate = () => {
-        const hasPendingAction = actionsLeftToConsume.length > 0;
-        let toConsume = actionsLeftToConsume.shift() || null;
-        if (!toConsume && lastActionConsumed) {
-            toConsume = lastActionConsumed;
-        }
-        lastActionConsumed = toConsume;
-
-        const narrativeAction = toConsume && toConsume.narrativeAction ? toConsume.narrativeAction : null;
-        const action = toConsume ? toConsume.action : null;
-
-        const requiredType = toConsume?.actionObject.actionMustBe;
-        const allowsDialogue = requiredType !== "narration";
-        const canDeliverThroughDialogue = allowsDialogue && !baseVoice?.mute && !failedDialogueRoll;
-        if (allowsDialogue && failedDialogueRoll) {
-            likelihoodBlockedDialogue = true;
-        }
-
-        // only think again if it not the same action as before, including the "non-action"
-        let willThink = lastActionThatReceivedAThought ? lastActionThatReceivedAThought.value !== toConsume : true;
-        if (willThink) {
-            // subject it to probability now
-            willThink = Math.random() <= character.thinkBeforeAct;
-        }
-        if (willThink) {
-            lastActionThatReceivedAThought = {
-                value: toConsume || null,
-            };
-        }
-
-        const reachedTarget = generated.length >= totalToGenerate;
-        const needsDialogue = reachedTarget && !generated.includes("dialogue") && canDeliverThroughDialogue;
-        if (reachedTarget && !needsDialogue && !hasPendingAction) {
-            return null;
-        }
-
-        /** @type {"dialogue" | "narration"} */
-        let nextType = "narration";
-        if (canDeliverThroughDialogue) {
-            const last = generated[generated.length - 1];
-            const consecutiveNarration = last === "narration" && generated[generated.length - 2] === "narration";
-            if (needsDialogue || requiredType === "dialogue" || (last === "narration" &&
-                (reachedTarget || consecutiveNarration || Math.random() >= narrationStyle.narrativeBias))) {
-                nextType = "dialogue";
-            }
-        }
-        generated.push(nextType);
-        if (narrativeAction) {
-            generated.push("narration");
-        }
-
-        if (!considerDelusional && toConsume?.actionObject.actionIsDelusional) {
-            considerDelusional = true;
-        }
-
-        return {
-            type: nextType,
-            action,
-            narrativeAction,
-            think: willThink,
-        };
-    }
-
-    /**
-     * TODO this needs the voice in the head generation from the voices of the delusional characters
-     * 
-     * TODO also we should ask if it is going to generate any dialogue or sound only or how it wants to do it to the LLM
-     * 
-     * @type {Array<{
-     *    type: "narration" | "dialogue",
-     *    action: string | null,
-     *    narrativeAction: string | null,
-     *    think: boolean,
-     * }>}
-     */
-    const nextToGenerateResolved = [];
-
-    let nextGenerated = getNextToGenerate();
-    while (nextGenerated) {
-        nextToGenerateResolved.push(nextGenerated);
-        nextGenerated = getNextToGenerate();
-    }
-
-    const conversationObject = await engine.dataManager.getConversation(charState.conversationId);
-
-    const participantsThatJustStartedTalkingTo = [];
-    if (conversationObject) {
-        for (const participantName of conversationObject.participants) {
-            if (participantName === character.id) {
-                continue;
-            }
-            if (await engine.getDEObject().utils.bonds.justStartedTalkingToEachOther(character.id, participantName)) {
-                participantsThatJustStartedTalkingTo.push(participantName);
-            }
-        }
-
-        for (const participantId of conversationObject.participants) {
-            const participantCharacterObject = engine.deObject.characters[participantId];
-
-            const theyJustStartedTalkingToCharacter = participantsThatJustStartedTalkingTo.includes(participantId);
-
-            const isHumanoid = participantCharacterObject.speciesType === "humanoid";
-
-            const isBottomNaked = engine.deObject.utils.characterInfo.isBottomNaked(participantId);
-            const isTopNaked = engine.deObject.utils.characterInfo.isTopNaked(participantId);
-            const isFullyNaked = isBottomNaked && isTopNaked;
-
-            const andIsAStranger = engine.deObject.utils.bonds.isStrangersWith(character.id, participantId);
-
-            const participantName = getNameIdentificationForOneCharacterTowardsAnother(engine.deObject, character, participantCharacterObject);
-
-            const isAStrangerMessage = andIsAStranger ? `, and ${participantName} is a stranger to ${ourCharacterName}` : "";
-
-            if (theyJustStartedTalkingToCharacter) {
-                if (isHumanoid && isFullyNaked) {
-                    narrativeEffects.push(`Keep in mind that ${participantName} is currently fully naked${isAStrangerMessage}, and ${ourCharacterName} MUST react and point that fact.`);
-                } else if (isHumanoid && isBottomNaked) {
-                    // TODO? this needs to be generalized, to some nakedness reactivity or something, this is not good
-                    // potentially have a firstImpressionReactions or something in the character object
-                    narrativeEffects.push(`Keep in mind ${participantName} is currently not wearing any pants or underwear${isAStrangerMessage}, and ${ourCharacterName} MUST react and point that fact.`);
-                }
-            }
-        }
-    }
-
-    const willGenerateDialogue = nextToGenerateResolved.filter((entry) => entry.type === "dialogue").length > 0;
-    /**
-     * @type {"physically-now" |
-     *    "physically-always" |
-     *    "socially-now" |
-     *    "socially-always" |
-     *    "physically-usually-not-now" |
-     *    "socially-usually-not-now" |
-     *    "no"
-     * }
-     */
-    let muteConsideration = "no";
-    if (willGenerateDialogue) {
-        if (character.voices.base.mute) {
-            muteConsideration = "physically-usually-not-now";
-        } else if ((character.voices.base.dialogueLikelihood?.probability ?? 1) < 0.75 && !(character.voices.base.dialogueLikelihood?.negationIsNarrativeEffect || false)) {
-            muteConsideration = "socially-usually-not-now";
-        } else {
-            muteConsideration = "no";
-        }
-    } else {
-        if (character.voices.base.mute) {
-            muteConsideration = "physically-always";
-        } else if (character.voices.base?.mute) {
-            muteConsideration = "physically-now";
-        } else if (likelihoodBlockedDialogue && probability === 0 && !character.voices.base.dialogueLikelihood?.negationIsNarrativeEffect) {
-            muteConsideration = character.voices.base.dialogueLikelihood?.probability === 0 ? "socially-always" : "socially-now";
-        }
-    }
-
-    let muteReasoning = "";
-    if (likelihoodBlockedDialogue) {
-        muteReasoning = character.voices.base.dialogueLikelihood?.negationReason ?? (character.voices.base.dialogueLikelihood?.negationIsNarrativeEffect ? "focus on narration" : "shyness");
-    } else if (muteConsideration === "socially-usually-not-now") {
-        muteReasoning = character.voices.base.dialogueLikelihood?.negationReason ?? "";
-    }
-
     /**
      * @type {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>}
      */
     const generatedResults = [];
-    if (nextToGenerateResolved.length > 0) {
-        const history = await getStoryFragment(engine, character, {
-            includeRejectedMessages: false,
-            msgLimit: "ALL",
-            useExponentialShrinkingSelectiveContextWindowStrategy: true,
-            perspective: "character",
-        });
+    const history = await getStoryFragment(engine, character, {
+        includeRejectedMessages: false,
+        msgLimit: "ALL",
+        useExponentialShrinkingSelectiveContextWindowStrategy: true,
+        perspective: "character",
+    });
 
-        const session = engine.inferenceAdapter.inferNextStoryFragmentFor(engine.deObject, character, {
-            objectiveMessages: convertMessagesToSimpleList("objective", history.messages),
-            perceptionMessages: convertMessagesToSimpleList("perception", history.messages),
-            perspective: characterPerspective,
-            narrativeEffects,
-            mute: muteConsideration,
-            muteReasoning: muteReasoning,
-            willNotGenerateDialogue: !willGenerateDialogue,
-            additionalInjections: options.microInjections,
-            actionsExpected: actions,
-        });
-
-        /** @param {import("../inference/base.js").StoryFragmentStep} step */
-        const generateFragment = async (step) => {
-            const { value: fragment, done } = await session.next(step);
-            if (done || !fragment || !("objectiveFragments" in fragment)) throw new Error(`Expected a ${step.type} fragment for ${character.id}.`);
-            generatedResults.push(fragment);
-        };
-
-        try {
-            // Prime once. The adapter retains the tool results and each generated fragment.
-            // we are going to pass the history rewritter using the perception during our initial prime
-            // TODO like here we should ask if they are going to be talking
-            const { value, done } = await session.next();
-            if (done || !value || !("primaryEmotion" in value)) {
-                throw new Error(`Expected emotions after priming for ${character.id}.`);
+    const session = engine.inferenceAdapter.inferNextStoryFragmentFor(engine.deObject, character, {
+        objectiveMessages: convertMessagesToSimpleList("objective", history.messages),
+        perceptionMessages: convertMessagesToSimpleList("perception", history.messages),
+        perspective: characterPerspective,
+        narrativeEffects,
+        mute: character.voices.considerMute,
+        muteReasoning: character.voices.considerMuteReasoning ? (
+            typeof character.voices.considerMuteReasoning === "string" ? character.voices.considerMuteReasoning : await character.voices.considerMuteReasoning({
+                char: character,
+            })
+        ) : "",
+        additionalInjections: options.microInjections,
+        actionsExpected: actions,
+        // if voice dominance is higher than 0, we do not need to pass the voices because we will not choose or pick a base
+        // so we will pass this base voice which will be forced to return back by default because it is the only
+        // one available
+        availableVoices: voiceDominance > 0 ? resolveBaseVoices(character.voices) : [
+            {
+                label: "Base voice",
+                description: "The character's base voice, which is the default voice used for narration and dialogue.",
             }
-            const { primaryEmotion, emotionalRange } = value;
-            charState.primaryEmotion = primaryEmotion;
-            charState.emotionalRange = emotionalRange;
+        ],
+    });
 
-            /**
-             * @type {string | null}
-             */
-            let voiceDescription = null;
-            if (!baseVoice?.mute && probability !== 0) {
-                if (baseVoice?.description) {
-                    const description = typeof baseVoice.description === "string" ? baseVoice.description : await baseVoice.description({
-                        char: character,
-                        emotion: primaryEmotion,
-                    });
-                    if (description) {
-                        voiceDescription = description;
+    /** @param {import("../inference/base.js").StoryFragmentStep} step */
+    const generateFragment = async (step) => {
+        const { value: fragment, done } = await session.next(step);
+        if (done || !fragment || !("objectiveFragments" in fragment)) throw new Error(`Expected a ${step.type} fragment for ${character.id}.`);
+        generatedResults.push(fragment);
+    };
+
+    /**
+     * @type {DEVoiceDescription}
+     */
+    let baseVoice;
+    /**
+     * @type {boolean}
+     */
+    let considerDelusional;
+
+    try {
+        // Prime once. The adapter retains the tool results and each generated fragment.
+        // we are going to pass the history rewritter using the perception during our initial prime
+        const { value, done } = await session.next();
+        if (done || !value || !("primaryEmotion" in value)) {
+            throw new Error(`Expected emotions after priming for ${character.id}.`);
+        }
+        const { primaryEmotion, emotionalRange, baseVoiceLabel } = value;
+        charState.primaryEmotion = primaryEmotion;
+        charState.emotionalRange = emotionalRange;
+
+        /**
+         * @type {DEVoiceDescription}
+         */
+        let baseVoice_;
+        if (voiceDominance > 0) {
+            // we just merge
+            for (const voice of voicesToMergeWithChosenBase) {
+                // @ts-ignore this is valid javascript with unitialized variable, but typescript doesn't like it
+                if (typeof baseVoice === "undefined") {
+                    baseVoice_ = voice;
+                } else {
+                    // @ts-ignore typescript is wrong it is not unitialized anymore
+                    baseVoice_ = mergeVoicesFrom(baseVoice_, voice);
+                }
+            }
+        } else {
+            if (baseVoiceLabel === "default") {
+                baseVoice_ = character.voices.base;
+            } else if (character.voices.alternatives?.[baseVoiceLabel]) {
+                const voice = character.voices.alternatives[baseVoiceLabel];
+                if (voice) {
+                    baseVoice_ = voice.voice;
+                }
+            } else {
+                baseVoice_ = character.voices.base;
+            }
+
+            for (const voice of voicesToMergeWithChosenBase) {
+                // @ts-ignore typescript is wrong it is not unitialized anymore
+                baseVoice_ = mergeVoicesFrom(baseVoice_, voice);
+            }
+        }
+
+        /**
+         * @type {DEVoiceDescription}
+         */
+        baseVoice =
+            // @ts-ignore typescript is wrong it is not unitialized anymore
+            baseVoice_;
+
+        const likelihood = baseVoice.dialogueLikelihood;
+        const probability = likelihood?.probability ?? 1;
+        const failedDialogueRoll = !baseVoice?.mute && probability < 1 && (probability === 0 || Math.random() >= probability);
+        let likelihoodBlockedDialogue = false;
+
+        if (baseVoice.narrationStyle?.narrativeEffects) {
+            narrativeEffects.push(...baseVoice.narrationStyle.narrativeEffects);
+        }
+        let narrationStyle = engine.deObject.narrationStyle;
+        if (baseVoice.narrationStyle) {
+            narrationStyle = baseVoice.narrationStyle;
+        }
+
+        let totalToGenerate = narrationStyle.minParagraphs + Math.floor(Math.random() * (narrationStyle.maxParagraphs - narrationStyle.minParagraphs + 1));
+
+        /**
+         * @type {Array<"narration" | "dialogue">}
+         */
+        const generated = [];
+
+        /**
+         * @type {{value: {
+         * actionObject: DEResolvedActionPromptInjection;
+         * action: string | null;
+         * narrativeAction: string | null;
+         * } | null} | null}
+         */
+        let lastActionThatReceivedAThought = null;
+
+        /**
+         * @type {{
+         * actionObject: DEResolvedActionPromptInjection;
+         * action: string | null;
+         * narrativeAction: string | null;
+         * } | null}
+         */
+        let lastActionConsumed = null;
+
+        const schizophreniaChance = character.schizophrenia?.objectiveEffectProbability || 0;
+        considerDelusional = Math.random() < schizophreniaChance;
+
+        /**
+         * @type {() => ({
+         *    type: "narration" | "dialogue",
+         *    action: string | null,
+         *    narrativeAction: string | null,
+         *    think: boolean,
+         * } | null)}
+         */
+        const getNextToGenerate = () => {
+            const hasPendingAction = actionsLeftToConsume.length > 0;
+            let toConsume = actionsLeftToConsume.shift() || null;
+            if (!toConsume && lastActionConsumed) {
+                toConsume = lastActionConsumed;
+            }
+            lastActionConsumed = toConsume;
+
+            const narrativeAction = toConsume && toConsume.narrativeAction ? toConsume.narrativeAction : null;
+            const action = toConsume ? toConsume.action : null;
+
+            const requiredType = toConsume?.actionObject.actionMustBe;
+            const allowsDialogue = requiredType !== "narration";
+            const canDeliverThroughDialogue = allowsDialogue && !baseVoice?.mute && !failedDialogueRoll;
+            if (allowsDialogue && failedDialogueRoll) {
+                likelihoodBlockedDialogue = true;
+            }
+
+            // only think again if it not the same action as before, including the "non-action"
+            let willThink = lastActionThatReceivedAThought ? lastActionThatReceivedAThought.value !== toConsume : true;
+            if (willThink) {
+                // subject it to probability now
+                willThink = Math.random() <= character.thinkBeforeAct;
+            }
+            if (willThink) {
+                lastActionThatReceivedAThought = {
+                    value: toConsume || null,
+                };
+            }
+
+            const reachedTarget = generated.length >= totalToGenerate;
+            const needsDialogue = reachedTarget && !generated.includes("dialogue") && canDeliverThroughDialogue;
+            if (reachedTarget && !needsDialogue && !hasPendingAction) {
+                return null;
+            }
+
+            /** @type {"dialogue" | "narration"} */
+            let nextType = "narration";
+            if (canDeliverThroughDialogue) {
+                const last = generated[generated.length - 1];
+                const consecutiveNarration = last === "narration" && generated[generated.length - 2] === "narration";
+                if (needsDialogue || requiredType === "dialogue" || (last === "narration" &&
+                    (reachedTarget || consecutiveNarration || Math.random() >= narrationStyle.narrativeBias))) {
+                    nextType = "dialogue";
+                }
+            }
+            generated.push(nextType);
+            if (narrativeAction) {
+                generated.push("narration");
+            }
+
+            if (!considerDelusional && toConsume?.actionObject.actionIsDelusional) {
+                considerDelusional = true;
+            }
+
+            return {
+                type: nextType,
+                action,
+                narrativeAction,
+                think: willThink,
+            };
+        }
+
+        /**
+         * TODO this needs the voice in the head generation from the voices of the delusional characters
+         * 
+         * TODO also we should ask if it is going to generate any dialogue or sound only or how it wants to do it to the LLM
+         * 
+         * @type {Array<{
+         *    type: "narration" | "dialogue",
+         *    action: string | null,
+         *    narrativeAction: string | null,
+         *    think: boolean,
+         * }>}
+         */
+        const nextToGenerateResolved = [];
+
+        let nextGenerated = getNextToGenerate();
+        while (nextGenerated) {
+            nextToGenerateResolved.push(nextGenerated);
+            nextGenerated = getNextToGenerate();
+        }
+
+        const conversationObject = await engine.dataManager.getConversation(charState.conversationId);
+
+        const participantsThatJustStartedTalkingTo = [];
+        if (conversationObject) {
+            for (const participantName of conversationObject.participants) {
+                if (participantName === character.id) {
+                    continue;
+                }
+                if (await engine.getDEObject().utils.bonds.justStartedTalkingToEachOther(character.id, participantName)) {
+                    participantsThatJustStartedTalkingTo.push(participantName);
+                }
+            }
+
+            for (const participantId of conversationObject.participants) {
+                const participantCharacterObject = engine.deObject.characters[participantId];
+
+                const theyJustStartedTalkingToCharacter = participantsThatJustStartedTalkingTo.includes(participantId);
+
+                const isHumanoid = participantCharacterObject.speciesType === "humanoid";
+
+                const isBottomNaked = engine.deObject.utils.characterInfo.isBottomNaked(participantId);
+                const isTopNaked = engine.deObject.utils.characterInfo.isTopNaked(participantId);
+                const isFullyNaked = isBottomNaked && isTopNaked;
+
+                const andIsAStranger = engine.deObject.utils.bonds.isStrangersWith(character.id, participantId);
+
+                const participantName = getNameIdentificationForOneCharacterTowardsAnother(engine.deObject, character, participantCharacterObject);
+
+                const isAStrangerMessage = andIsAStranger ? `, and ${participantName} is a stranger to ${ourCharacterName}` : "";
+
+                if (theyJustStartedTalkingToCharacter) {
+                    if (isHumanoid && isFullyNaked) {
+                        narrativeEffects.push(`Keep in mind that ${participantName} is currently fully naked${isAStrangerMessage}, and ${ourCharacterName} MUST react and point that fact.`);
+                    } else if (isHumanoid && isBottomNaked) {
+                        // TODO? this needs to be generalized, to some nakedness reactivity or something, this is not good
+                        // potentially have a firstImpressionReactions or something in the character object
+                        narrativeEffects.push(`Keep in mind ${participantName} is currently not wearing any pants or underwear${isAStrangerMessage}, and ${ourCharacterName} MUST react and point that fact.`);
                     }
                 }
             }
-            const reweightedVoice = reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRange, activeStates);
-            
-            for (const [stepIndex, nextToGenerate] of nextToGenerateResolved.entries()) {
-                const { type, action, narrativeAction, think } = nextToGenerate;
-                if (think) {
-                    let dialogueReasoning = "";
-                    if (!willGenerateDialogue) {
-                        if (muteConsideration === "physically-now") {
-                            dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk at this moment";
-                        } else if (muteConsideration === "physically-always") {
-                            dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk";
-                        } else {
-                            dialogueReasoning = "The character will only generate narration this turn" + (muteReasoning ? ", reason: " + muteReasoning : ".");
-                        }
-                    } else if (type === "dialogue") {
-                        dialogueReasoning = "The character will speak immediately after this thought.";
-                    } else if (nextToGenerateResolved.slice(stepIndex + 1).some(entry => entry.type === "dialogue")) {
-                        dialogueReasoning = "The character will narrate next and speak later this turn.";
+        }
+
+        const willGenerateDialogue = nextToGenerateResolved.filter((entry) => entry.type === "dialogue").length > 0;
+        /**
+         * @type {"physically-now" |
+         *    "physically-always" |
+         *    "socially-now" |
+         *    "socially-always" |
+         *    "physically-usually-not-now" |
+         *    "socially-usually-not-now" |
+         *    "no"
+         * }
+         */
+        let muteConsideration = "no";
+        if (willGenerateDialogue) {
+            if (character.voices.considerMute === "physically-always") {
+                muteConsideration = "physically-usually-not-now";
+            } else if (
+                (
+                    character.voices.considerMute === "socially-always" ||
+                    character.voices.considerMute === "socially-sometimes"
+                )
+            ) {
+                muteConsideration = "socially-usually-not-now";
+            } else {
+                muteConsideration = "no";
+            }
+        } else {
+            if (character.voices.considerMute === "physically-always") {
+                muteConsideration = "physically-always";
+            } else if (baseVoice.mute) {
+                muteConsideration = "physically-now";
+            } else if (likelihoodBlockedDialogue && probability === 0) {
+                muteConsideration = baseVoice.dialogueLikelihood?.probability === 0 ? "socially-always" : "socially-now";
+            } else {
+                muteConsideration = "socially-now";
+            }
+        }
+
+        let muteReasoning = "";
+        if (likelihoodBlockedDialogue) {
+            muteReasoning = baseVoice.dialogueLikelihood?.negationReason ?? (baseVoice.dialogueLikelihood?.negationIsNarrativeEffect ? "focus on narration" : "shyness");
+        } else if (muteConsideration === "socially-usually-not-now") {
+            muteReasoning = baseVoice.dialogueLikelihood?.negationReason ?? "";
+        }
+
+        /**
+         * @type {string | null}
+         */
+        let voiceDescription = null;
+        if (!baseVoice?.mute && probability !== 0) {
+            if (baseVoice?.description) {
+                const description = typeof baseVoice.description === "string" ? baseVoice.description : await baseVoice.description({
+                    char: character,
+                    emotion: primaryEmotion,
+                });
+                if (description) {
+                    voiceDescription = description;
+                }
+            }
+        }
+        const reweightedVoice = reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRange, activeStates);
+
+        for (const [stepIndex, nextToGenerate] of nextToGenerateResolved.entries()) {
+            const { type, action, narrativeAction, think } = nextToGenerate;
+            if (think) {
+                let dialogueReasoning = "";
+                if (!willGenerateDialogue) {
+                    if (muteConsideration === "physically-now") {
+                        dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk at this moment";
+                    } else if (muteConsideration === "physically-always") {
+                        dialogueReasoning = "Keep in mind that the character will not generate dialogue in any step, as they are physically unable to talk";
+                    } else {
+                        dialogueReasoning = "The character will only generate narration this turn" + (muteReasoning ? ", reason: " + muteReasoning : ".");
                     }
-
-                    /**
-                     * @type {string | null}
-                     */
-                    let thinkingDelusionalEffect = null;
-                    if (considerDelusional) {
-                        thinkingDelusionalEffect = "Keep in mind that the character is currently delusional, and their thoughts may not reflect reality.";
-
-                        const specificBehaviour = character.schizophrenia?.thinkingEffect || "";
-                        if (specificBehaviour) {
-                            thinkingDelusionalEffect += ` Specifically, ${typeof specificBehaviour === "string" ? specificBehaviour : await specificBehaviour({ char: character })}`;
-                        }
-                    }
-
-                    let followingAction = action
-                        ? `${ourCharacterName} must think about the following action they will take next: ${action}.`
-                        : `${ourCharacterName} must think about what action they will take next.`;
-
-                    if (dialogueReasoning) {
-                        followingAction += " " + dialogueReasoning;
-                    }
-                    await generateFragment({ type: "thought", followingAction, delusionEffect: thinkingDelusionalEffect });
+                } else if (type === "dialogue") {
+                    dialogueReasoning = "The character will speak immediately after this thought.";
+                } else if (nextToGenerateResolved.slice(stepIndex + 1).some(entry => entry.type === "dialogue")) {
+                    dialogueReasoning = "The character will narrate next and speak later this turn.";
                 }
 
-                let followingAction = action ? `${ourCharacterName} must take the following action next: ${action}` : null;
                 /**
                  * @type {string | null}
                  */
-                let activeDelusionalEffect = null;
+                let thinkingDelusionalEffect = null;
                 if (considerDelusional) {
-                    activeDelusionalEffect = "Keep in mind that the character is currently delusional, and their actions may not reflect reality.";
+                    thinkingDelusionalEffect = "Keep in mind that the character is currently delusional, and their thoughts may not reflect reality.";
 
-                    const specificBehaviour = character.schizophrenia?.objectiveEffect || "";
+                    const specificBehaviour = character.schizophrenia?.thinkingEffect || "";
                     if (specificBehaviour) {
-                        activeDelusionalEffect += ` Specifically, ${typeof specificBehaviour === "string" ? specificBehaviour : await specificBehaviour({ char: character })}`;
+                        thinkingDelusionalEffect += ` Specifically, ${typeof specificBehaviour === "string" ? specificBehaviour : await specificBehaviour({ char: character })}`;
                     }
                 }
-                if (type === "dialogue") {
-                    await generateFragment({
-                        type,
-                        followingAction,
-                        availableModes: baseVoice?.modes.map(mode => mode.label) || [],
-                        voice: baseVoice,
-                        availableSounds: baseVoice?.sounds.map(sound => sound.label) || [],
-                        ...selectForcedVoiceEffects(reweightedVoice),
-                        thirdPersonBeatChance: baseVoice?.narrationStyle?.dialogueNarrativeBeatsBias ?? engine.deObject.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5,
-                        soundsOnlyChance: baseVoice?.narrationStyle?.dialogueSoundOnlyBias ?? engine.deObject.narrationStyle?.dialogueSoundOnlyBias ?? 0.0,
-                        delusionEffect: activeDelusionalEffect,
-                        voiceDescription,
-                    });
-                } else {
-                    await generateFragment({ type, followingAction, delusionEffect: activeDelusionalEffect });
+
+                let followingAction = action
+                    ? `${ourCharacterName} must think about the following action they will take next: ${action}.`
+                    : `${ourCharacterName} must think about what action they will take next.`;
+
+                if (dialogueReasoning) {
+                    followingAction += " " + dialogueReasoning;
                 }
-                
-                if (narrativeAction) {
-                    await generateFragment({ type: "narration", followingAction: narrativeAction, delusionEffect: activeDelusionalEffect });
+                await generateFragment({
+                    type: "thought",
+                    followingAction,
+                    delusionEffect: thinkingDelusionalEffect,
+                    mute: muteConsideration,
+                    muteReasoning,
+                    willNotGenerateDialogue: !willGenerateDialogue,
+                });
+            }
+
+            let followingAction = action ? `${ourCharacterName} must take the following action next: ${action}` : null;
+            /**
+             * @type {string | null}
+             */
+            let activeDelusionalEffect = null;
+            if (considerDelusional) {
+                activeDelusionalEffect = "Keep in mind that the character is currently delusional, and their actions may not reflect reality.";
+
+                const specificBehaviour = character.schizophrenia?.objectiveEffect || "";
+                if (specificBehaviour) {
+                    activeDelusionalEffect += ` Specifically, ${typeof specificBehaviour === "string" ? specificBehaviour : await specificBehaviour({ char: character })}`;
                 }
             }
-        } finally {
-            await session.next(null);
+            if (type === "dialogue") {
+                await generateFragment({
+                    type,
+                    followingAction,
+                    availableModes: baseVoice?.modes.map(mode => mode.label) || [],
+                    voice: baseVoice,
+                    availableSounds: baseVoice?.sounds.map(sound => sound.label) || [],
+                    ...selectForcedVoiceEffects(reweightedVoice),
+                    thirdPersonBeatChance: baseVoice?.narrationStyle?.dialogueNarrativeBeatsBias ?? engine.deObject.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5,
+                    soundsOnlyChance: baseVoice?.narrationStyle?.dialogueSoundOnlyBias ?? engine.deObject.narrationStyle?.dialogueSoundOnlyBias ?? 0.0,
+                    delusionEffect: activeDelusionalEffect,
+                    voiceDescription,
+                    mute: muteConsideration,
+                    muteReasoning,
+                    willNotGenerateDialogue: !willGenerateDialogue,
+                });
+            } else {
+                await generateFragment({
+                    type,
+                    followingAction,
+                    delusionEffect: activeDelusionalEffect,
+                    mute: muteConsideration,
+                    muteReasoning,
+                    willNotGenerateDialogue: !willGenerateDialogue,
+                });
+            }
+
+            if (narrativeAction) {
+                await generateFragment({
+                    type: "narration",
+                    followingAction: narrativeAction,
+                    delusionEffect: activeDelusionalEffect,
+                    mute: muteConsideration,
+                    muteReasoning,
+                    willNotGenerateDialogue: !willGenerateDialogue,
+                });
+            }
         }
+    } finally {
+        await session.next(null);
     }
 
-    let lyricism = baseVoice?.narrationStyle?.lyricism ?? engine.deObject.narrationStyle?.lyricism ?? "none";
+    let lyricism = baseVoice.narrationStyle?.lyricism ?? engine.deObject.narrationStyle?.lyricism ?? "none";
     if (lyricism === "auto") {
         lyricism = engine.deObject.narrationStyle?.lyricism || "none";
     }
@@ -607,7 +691,7 @@ export async function talk(engine, character, options) {
         metadata: {},
     }, {
         lyricism: lyricism,
-        lyricalEffects: [...(baseVoice?.narrationStyle?.lyricalEffects || []), ...(engine.deObject.narrationStyle?.lyricalEffects || [])],
+        lyricalEffects: [...(baseVoice.narrationStyle?.lyricalEffects || []), ...(engine.deObject.narrationStyle?.lyricalEffects || [])],
         delusionalCharacters: {
             effect: "auto-add",
             // this will force a perception rewrite for the delusional characters, so that they will see the world as they perceive it, and not as it actually is

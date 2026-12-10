@@ -646,7 +646,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 });
                 const lookup = { ...payload };
                 this.addExtraOptions(lookup, options);
-                const { id } = await this.requestStepInstruction(lookup, modelEntry, history, step.tools ?? {});
+                const { id } = await this.requestStepInstruction(lookup, modelEntry, history, step.tools ?? {}, null, null);
                 history.push({ role: "tool", tool_call_id: id, content: step.instruction });
             }
 
@@ -705,29 +705,40 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {OpenAIModelEntry} modelEntry
      * @param {ChatMessage[]} history
      * @param {DEInferenceTools} tools
-     * @param {string[]} [availableEmotions] - Collect emotions during character priming.
+     * @param {string[] | null} availableEmotions - Collect emotions during character priming.
+     * @param {Array<{ label: string, description: string }> | null} availableVoices - Collect voice modes during character priming.
      */
-    async requestStepInstruction(lookup, modelEntry, history, tools, availableEmotions) {
+    async requestStepInstruction(lookup, modelEntry, history, tools, availableEmotions, availableVoices) {
         lookup.tools = Object.entries(tools).map(([name, tool]) => ({
             type: "function",
             function: {
-                name, description: tool.description, parameters: {
-                    type: "object", properties: tool.parameters, required: tool.requiredParameters,
+                name,
+                description: tool.description,
+                parameters: {
+                    type: "object",
+                    properties: tool.parameters,
+                    required: tool.requiredParameters,
                     additionalProperties: false,
                 }
             },
         }));
         const emotion = { type: "string", enum: availableEmotions };
-        const stepTool = availableEmotions ? {
-            ...nextStepTool,
-            description: "After reviewing all discovery results, submit the character's primary and secondary emotions to receive the first writing instruction.",
-            parameters: {
-                type: "object",
-                properties: { primaryEmotion: emotion, emotionalRange: { type: "array", items: emotion } },
-                required: ["primaryEmotion", "emotionalRange"],
-                additionalProperties: false,
-            },
-        } : nextStepTool;
+
+        let stepTool = nextStepTool;
+        if (availableEmotions || availableVoices) {
+            stepTool = {
+                ...nextStepTool,
+                description: "After reviewing all discovery results, submit the character's primary and secondary emotions to receive the first writing instruction.",
+                parameters: {
+                    type: "object",
+                    properties: { primaryEmotion: emotion, emotionalRange: { type: "array", items: emotion } },
+                    required: ["primaryEmotion", "emotionalRange"],
+                    additionalProperties: false,
+                },
+            };
+        }
+        
+
         lookup.tools.push({ type: "function", function: stepTool });
         lookup.tool_choice = "required";
         lookup.parallel_tool_calls = false;
@@ -1310,6 +1321,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
         const unavailable = Object.entries(character.emotions).filter(([, definition]) => definition.unable).map(([name]) => name);
         const availableEmotions = emotions.filter(emotion => !unavailable.includes(emotion));
+
+        const availableVoices = options.availableVoices;
+
         if (!availableEmotions.length) throw new Error(`No available emotions for ${character.id}.`);
         const actions = options.actionsExpected.flatMap(({ action, narrativeAction }) =>
             [action, narrativeAction].filter(Boolean).map(text => `- ${text}`)
@@ -1348,7 +1362,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 narrativeEffects: options.narrativeEffects,
                 mute: options.mute,
                 muteReasoning: options.muteReasoning,
-                willNotGenerateDialogue: options.willNotGenerateDialogue,
                 additionalInjections: options.additionalInjections,
                 perspective: options.perspective,
             });
@@ -1386,16 +1399,19 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         });
         const fragmentOptions = { ...inferenceOptions, reasoningEffort: lowerEffort[inferenceOptions.reasoningEffort ?? "medium"] };
         const perspectiveTools = getToolsForPerspective(DE, options.perspective);
-        /** @param {string[]} [emotionChoices] */
-        const requestInstruction = async (emotionChoices) => {
+        /**
+         * @param {string[] | null} emotionChoices
+         * @param {Array<{ label: string, description: string }> | null} voiceChoices
+         */
+        const requestInstruction = async (emotionChoices, voiceChoices) => {
             const { modelEntry, payload } = this.buildInferenceRequest(model, inferenceOptions);
             this.addExtraOptions(payload, inferenceOptions);
-            return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools, emotionChoices);
+            return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools, emotionChoices, voiceChoices);
         };
 
         // The priming request stops at the assistant's tool call. Its tool result
         // will be the instruction built from the first step the caller sends.
-        const primed = await requestInstruction(availableEmotions);
+        const primed = await requestInstruction(availableEmotions, availableVoices);
 
         const { system: secondSystemPrompt, user: secondUserPrompt } = await buildPromptWithMessages(options.objectiveMessages);
 
@@ -1453,7 +1469,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             if (step?.followingAction != null && step.followingAction !== previousAction) {
                 const lookupInstruction = "Use any perspective tools you need, then call get_next_step once for the next fragment.";
                 chatMessages.push({ role: "user", content: lookupInstruction + "\n\nUpcoming action: " + step.followingAction });
-                pendingId = (await requestInstruction()).id;
+                pendingId = (await requestInstruction(null, null)).id;
             }
         }
     }
@@ -2022,9 +2038,8 @@ Two characters or items can have the same name, but have different identifiers.`
      *   messages: Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>,
      *   nextMessageInstructions: string,
      *   narrativeEffects: Array<string>,
-     *   mute: "physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now",
+     *   mute: "physically-always" | "socially-always" | "socially-sometimes" | "no",
      *   muteReasoning: string,
-     *   willNotGenerateDialogue: boolean,
      *   additionalInjections: Array<string>,
      *   perspective: DEPerspective,
      * }} options
@@ -2150,47 +2165,13 @@ Two characters or items can have the same name, but have different identifiers.`
         if (options.mute !== "no") {
             if (options.mute === "physically-always") {
                 user += `\n- ${nameFormatted} is mute and cannot speak.`;
-                if (!options.willNotGenerateDialogue) {
-                    console.warn(`Warning: ${nameFormatted} is physically mute, but will still generate dialogue. This may be unintended.`);
-                    user += `. Yet somehow ${nameFormatted} will still generate dialogue in this turn.`;
-                }
-            } else if (options.mute === "physically-now") {
-                user += `\n- ${nameFormatted} is currently mute and cannot speak.`;
-                if (!options.willNotGenerateDialogue) {
-                    console.warn(`Warning: ${nameFormatted} is physically mute, but will still generate dialogue. This may be unintended.`);
-                    user += `. Yet somehow ${nameFormatted} will still generate dialogue in this turn.`;
-                }
             } else if (options.mute === "socially-always") {
                 user += `\n- ${nameFormatted} does not speak${reason}.`;
-                if (!options.willNotGenerateDialogue) {
-                    console.warn(`Warning: ${nameFormatted} is socially mute, but will still generate dialogue. This may be unintended.`);
-                    user += `. Yet somehow ${nameFormatted} will still generate dialogue in this turn.`;
-                }
-            } else if (options.mute === "socially-now") {
-                user += `\n- ${nameFormatted} will not speak${reason}.`;
-                if (!options.willNotGenerateDialogue) {
-                    console.warn(`Warning: ${nameFormatted} is socially mute, but will still generate dialogue. This may be unintended.`);
-                    user += `. Yet somehow ${nameFormatted} will still generate dialogue in this turn.`;
-                }
-            } else if (options.mute === "physically-usually-not-now") {
-                if (options.willNotGenerateDialogue) {
-                    console.warn(`Warning: ${nameFormatted} is not mute currently, but is marked as physically-usually-not-now muteness, this may be unintended.`);
-                    user += `\n- ${nameFormatted} usually cannot speak${reason}, but is able to speak now, but they will not speak anyway.`;
-                } else {
-                    user += `\n- ${nameFormatted} usually cannot speak${reason}, but is able to speak now.`;
-                }
-            } else if (options.mute === "socially-usually-not-now") {
-                if (options.willNotGenerateDialogue) {
-                    console.warn(`Warning: ${nameFormatted} is not mute currently, but is marked as socially-usually-not-now muteness, this may be unintended.`);
-                    user += `\n- ${nameFormatted} usually does not speak${reason}, but may be able to speak now, but they will not speak anyway.`;
-                } else {
-                    user += `\n- ${nameFormatted} usually does not speak${reason}, but may be able to speak now.`;
-                }
+            } else if (options.mute === "socially-sometimes") {
+                user += `\n- ${nameFormatted} sometimes does not speak${reason}, but is able to speak now.`;
             } else {
                 console.error(`Unknown mute option: ${options.mute}`);
             }
-        } else if (options.willNotGenerateDialogue) {
-            user += `\n- ${nameFormatted} is able to speak, but will not generate dialogue in this turn${reason}.`;
         }
 
         if (character.blindness === "full") {
