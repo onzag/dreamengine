@@ -151,10 +151,10 @@
     z-index: 99999;
 }
 
-[data-de-aria-group]:focus > [data-de-aria-group-enter-indicator="top-start"],
-[data-de-aria-group]:focus > [data-de-aria-group-enter-indicator="top-end"],
-[data-de-aria-group]:focus > [data-de-aria-group-enter-indicator="bottom-start"],
-[data-de-aria-group]:focus > [data-de-aria-group-enter-indicator="bottom-end"] {
+[data-de-aria-group]:focus-visible > [data-de-aria-group-enter-indicator="top-start"],
+[data-de-aria-group]:focus-visible > [data-de-aria-group-enter-indicator="top-end"],
+[data-de-aria-group]:focus-visible > [data-de-aria-group-enter-indicator="bottom-start"],
+[data-de-aria-group]:focus-visible > [data-de-aria-group-enter-indicator="bottom-end"] {
     display: flex;
 }
 
