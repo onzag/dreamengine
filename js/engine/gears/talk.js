@@ -573,7 +573,7 @@ export async function talk(engine, character, options) {
                         availableSounds: baseVoice?.sounds.map(sound => sound.label) || [],
                         ...selectForcedVoiceEffects(reweightedVoice),
                         thirdPersonBeatChance: baseVoice?.narrationStyle?.dialogueNarrativeBeatsBias ?? engine.deObject.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5,
-                        soundsOnlyChance: baseVoice?.narrationStyle?.dialogueSoundOnlyBias ?? engine.deObject.narrationStyle?.dialogueSoundOnlyBias ?? 0.5,
+                        soundsOnlyChance: baseVoice?.narrationStyle?.dialogueSoundOnlyBias ?? engine.deObject.narrationStyle?.dialogueSoundOnlyBias ?? 0.0,
                         delusionEffect: activeDelusionalEffect,
                         voiceDescription,
                     });
