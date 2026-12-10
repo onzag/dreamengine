@@ -68,9 +68,13 @@ export function mergeVoicesFrom(a, b) {
         newOne.soundsDominance = b.soundsDominance;
     } else if ((newOne.soundsDominance || 0) === (b.soundsDominance || 0)) {
         // delete duplicates and combine their likelihoods
+        newOne.sounds = a.sounds.map(sound => ({ ...sound }));
         for (const sound of b.sounds) {
             const existing = newOne.sounds.find(s => s.label === sound.label);
             if (existing) {
+                if (sound.alternatives?.length) {
+                    existing.alternatives = [...new Set([...(existing.alternatives ?? []), ...sound.alternatives])];
+                }
                 existing.forcedLikelihood = (existing.forcedLikelihood || 0) + (sound.forcedLikelihood || 0);
                 if (!existing.relatedToEmotion) existing.relatedToEmotion = {};
                 for (const key of Object.keys(sound.relatedToEmotion || {})) {
@@ -96,9 +100,13 @@ export function mergeVoicesFrom(a, b) {
         newOne.modes = b.modes;
         newOne.modesDominance = b.modesDominance;
     } else if ((newOne.modesDominance || 0) === (b.modesDominance || 0)) {
+        newOne.modes = a.modes.map(mode => ({ ...mode }));
         for (const mode of b.modes) {
             const existing = newOne.modes.find(m => m.label === mode.label);
             if (existing) {
+                if (mode.alternatives?.length) {
+                    existing.alternatives = [...new Set([...(existing.alternatives ?? []), ...mode.alternatives])];
+                }
                 existing.forcedLikelihood = (existing.forcedLikelihood || 0) + (mode.forcedLikelihood || 0);
                 if (!existing.relatedToEmotion) existing.relatedToEmotion = {};
                 for (const key of Object.keys(mode.relatedToEmotion || {})) {

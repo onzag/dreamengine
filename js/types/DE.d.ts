@@ -835,6 +835,8 @@ declare interface DEVoiceSoundMin {
 }
 
 declare interface DEVoiceSound extends DEVoiceSoundMin {
+    /** Additional labels recognized when parsing a dialogue tag. */
+    alternatives?: string[];
     /**
      * How likely is the sound to be used by the character, a number between 0 and 1
      * do not use 1 as it will be used all the time, prefer low values such as 0.1
@@ -881,6 +883,8 @@ declare interface DEVoiceModeMin {
 }
 
 declare interface DEVoiceMode extends DEVoiceModeMin {
+    /** Additional labels recognized when parsing a dialogue tag. */
+    alternatives?: string[];
     /**
      * How likely is the mode to be used by the character, a number between 0 and 1
      * do not use 1 as it will be used all the time, prefer low values such as 0.1

@@ -1114,6 +1114,11 @@ export const deEngineUtilsFn = (DE, engine) => ({
             };
         },
         createVoice(description) {
+            if (description.sounds) {
+                description = { ...description, sounds: description.sounds.map(sound => ({
+                    ...sound, label: sound.label.trim().toLowerCase(),
+                })) };
+            }
             const reservedNames = [...emotions, "normal", "none"];
             /** @type {Array<string>} */
             const usedInSounds = [];

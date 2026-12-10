@@ -1,5 +1,17 @@
 
 /**
+ * @param {string} text
+ */
+export function* matchIdentifierMarkers(text) {
+    for (const match of text.matchAll(/<([^<>:\s,|]+(?:[ \t]*[,|][ \t]*[^<>:\s,|]+)*)(?::([^<>]*))?>/gu)) {
+        const ids = match[1].replace(/[ \t]*([,|])[ \t]*/g, "$1");
+        const name = match[2]?.trim() ? match[2] : "";
+        if (!name && !ids.split(/[,|]/).every(id => /^(?:character|location|item)-.+$/i.test(id))) continue;
+        yield { ids, name, index: match.index, length: match[0].length };
+    }
+}
+
+/**
  * @param {DEObject} DE
  * @param {Array<string>} ids
  * @param {string} name
@@ -152,27 +164,23 @@ function findACharacterWithTheName(DE, nameLower, characterIdThatEmittedTheIdent
     if (characterIdThatEmittedTheIdentifier) {
         const bondsOfEmitter = DE.bonds[characterIdThatEmittedTheIdentifier];
         if (bondsOfEmitter) {
-            const tryWith = ["active", "ex"];
-            for (const bondType of tryWith) {
-                const actualBondType = bondType === "active" ? "active" : "ex";
-                const bondWithName = bondsOfEmitter[actualBondType].find(bond => {
-                    const otherCharacterId = bond.towards;
-                    const otherCharacter = DE.characters[otherCharacterId];
-                    if (otherCharacter && otherCharacter.name.toLowerCase().trim() === nameLower) {
-                        return true;
-                    }
-                    const knownAsOne = bond.knowsAs.find(knownAs => knownAs.name.toLowerCase().trim() === nameLower);
-                    if (knownAsOne) {
-                        return true;
-                    }
-                    return false;
-                });
-                if (bondWithName) {
-                    const otherCharacterId = bondWithName.towards;
-                    const otherCharacter = DE.characters[otherCharacterId];
-                    if (otherCharacter) {
-                        return otherCharacter;
-                    }
+            const bondWithName = bondsOfEmitter.list.find(bond => {
+                const otherCharacterId = bond.towards;
+                const otherCharacter = DE.characters[otherCharacterId];
+                if (otherCharacter && otherCharacter.name.toLowerCase().trim() === nameLower) {
+                    return true;
+                }
+                const knownAsOne = bond.knowsAs.find(knownAs => knownAs.name.toLowerCase().trim() === nameLower);
+                if (knownAsOne) {
+                    return true;
+                }
+                return false;
+            });
+            if (bondWithName) {
+                const otherCharacterId = bondWithName.towards;
+                const otherCharacter = DE.characters[otherCharacterId];
+                if (otherCharacter) {
+                    return otherCharacter;
                 }
             }
         }
@@ -231,17 +239,30 @@ async function findALocationWithTheName(DE, name, characterIdThatEmittedTheIdent
 export async function findBestIdentifier(DE, ids, name, characterIdThatEmittedTheIdentifier) {
     const nameLower = name.toLowerCase().trim();
     const idsLower = ids.toLowerCase().trim();
-    const idsLowerSplit = idsLower.split(/,|\|/g);
+    const idsLowerSplit = idsLower.split(/\s*[,|]\s*/);
+    const needsLabel = !nameLower && idsLowerSplit.every(startsWithBasicPrefix);
+    if (needsLabel) {
+        const labels = idsLowerSplit.map(id => {
+            if (id.startsWith("character-")) {
+                return DE.utils.templates.formatCharacterName(id, characterIdThatEmittedTheIdentifier, {
+                    type: "definite", justName: true,
+                });
+            }
+            if (id.startsWith("item-")) return DE.utils.items.getItemById(id)?.name || "Unknown Item";
+            return DE.world.locations[id]?.name || DE.utils.world.getLocationSlotById(id)?.name || "Unknown Location";
+        });
+        name = DE.utils.templates.formatAnd(labels);
+    }
     const shouldReverse = nameLower.startsWith("character-") || nameLower.startsWith("item-") || nameLower.startsWith("location-");
 
-    const actualIds1 = (shouldReverse ? nameLower : idsLower).split(/,|\|/g);
+    const actualIds1 = shouldReverse ? nameLower.split(/\s*[,|]\s*/) : idsLowerSplit;
     const actualName1 = shouldReverse ? ids : name;
 
-    const naiveResult = findIdentifierNaive(DE, actualIds1, actualName1, false);
+    const naiveResult = findIdentifierNaive(DE, actualIds1, actualName1, needsLabel);
     if (naiveResult) {
         return naiveResult;
     }
-    
+
     if (shouldReverse) {
         const naiveResult2 = findIdentifierNaive(DE, idsLowerSplit, name, false);
         if (naiveResult2) {

@@ -125,32 +125,39 @@ engine.exports = {
                     modes: [
                         {
                             label: "whispering",
+                            alternatives: ["whisper", "whispers"],
                             instructions: "Soft Hushed Voice",
                         },
                     ],
                     sounds: [
                         {
                             label: "sigh",
+                            alternatives: ["sighs"],
                             replacement: `{{char}} sighs softly`,
                         },
                         {
                             label: "laugh",
+                            alternatives: ["laughs"],
                             replacement: ["Hahaha!", "Hehehe!", "Bahaha!", "Hohoho!"],
                         },
                         {
                             label: "moan",
+                            alternatives: ["moans"],
                             replacement: `{{char}} moans softly`,
                         },
                         {
                             label: "groan",
+                            alternatives: ["groans"],
                             replacement: `{{char}} groans softly`,
                         },
                         {
                             label: "grunt",
+                            alternatives: ["grunts"],
                             replacement: `{{char}} grunts`,
                         },
                         {
                             label: "whimper",
+                            alternatives: ["whimpers"],
                             replacement: `{{char}} whimpers`,
                         }
                     ],

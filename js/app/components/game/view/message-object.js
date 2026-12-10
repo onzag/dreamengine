@@ -97,8 +97,8 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
                 : [fragment.text, fragment.identifiers, fragment.foundAs]);
         const renderedFragments = content.type !== 'dialogue' ? narrationKey(content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments)
             : (content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments).map(fragment => [fragment.type,
-                fragment.type === 'sound' ? fragment.text : narrationKey(fragment.fragments)]);
-        const key = JSON.stringify([selectionKey, content.type, renderedFragments]);
+                fragment.type === 'sound' ? [fragment.text, fragment.soundInfo?.sound?.replacement] : narrationKey(fragment.fragments)]);
+        const key = JSON.stringify([selectionKey, message.id, speaker.name, content.type, renderedFragments]);
         if (key === this.contentKey) { this.resume(); return; }
         this.contentKey = key;
         this.pause();
@@ -152,9 +152,9 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
                             } else {
                                 replacementToUse = fragment.text;
                             }
-                            span.textContent = replacementToUse;
+                            span.textContent = replacementToUse.replaceAll('{{char}}', () => speaker.name);
                         } else {
-                            span.textContent = fragment.text;
+                            span.textContent = label;
                         }
                     }
                 } else {

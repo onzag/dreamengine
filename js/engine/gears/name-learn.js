@@ -119,20 +119,11 @@ export default async function learnNames(engine) {
             if (!bonds) {
                 continue;
             }
-            let bond = bonds.active.find(b => b.towards === characterId) || bonds.ex.find(b => b.towards === characterId);
-            if (!bond) {
-                bond = {
-                    towards: characterId,
-                    bond: 0,
-                    bond2: 0,
-                    createdAt: deObject.currentTime,
-                    knowsAs: [],
-                    seesAs: null,
-                    stranger: true,
-                    believesDead: false,
-                    undoableShifts: {},
-                };
-                bonds.active.push(bond);
+            
+            const existingBondFromSource = deObject.bonds[learnerId].list.find(b => b.towards === characterId);
+            const bond = existingBondFromSource || deObject.utils.bonds.getBondTowards(learnerId, characterId);
+            if (!existingBondFromSource) {
+                deObject.bonds[learnerId].list.push(bond);
             }
             const name = reportedName.trim();
             const knownNames = bond.knowsAs ??= [];

@@ -5,7 +5,6 @@ import { emotions } from "../util/emotions.js";
 import { createGrammarFromList, generateGrammarForVoice, parseListFromGrammarResponse } from "../util/grammar.js";
 import { convertMessagesToSimpleList, getStoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
 import { getPerspective } from "../util/perspective.js";
-import { minimizeSoundDescription, minimizeModeDescription } from "../util/voice.js";
 import { mergeVoicesFrom, reweightVoiceForEmotion, selectForcedVoiceEffects } from "../util/voice.js";
 import { markCharacterAsDeadEnded } from "../utils.js";
 
@@ -570,6 +569,7 @@ export async function talk(engine, character, options) {
                         type,
                         followingAction,
                         availableModes: baseVoice?.modes.map(mode => mode.label) || [],
+                        voice: baseVoice,
                         availableSounds: baseVoice?.sounds.map(sound => sound.label) || [],
                         ...selectForcedVoiceEffects(reweightedVoice),
                         thirdPersonBeatChance: baseVoice?.narrationStyle?.dialogueNarrativeBeatsBias ?? engine.deObject.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5,

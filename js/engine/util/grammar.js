@@ -199,12 +199,10 @@ export function generateGrammarForVoice(charNameFormatted, forcedMode) {
     const anyRule = `ANY ::= [^\\n] | "\\n"`;
 
     let forcedModeValid = false;
-    let forcedModeLen = 0;
     if (forcedMode) {
         // ensure a-zA-Z characters only in forcedMode
         if (/^[a-zA-Z]+$/.test(forcedMode)) {
             forcedModeValid = true;
-            forcedModeLen = forcedMode.length;
         } else {
             console.warn(`Invalid forcedMode "${forcedMode}" for character "${charNameFormatted}". Forced mode must contain only letters a-z or A-Z.`);
         }
@@ -217,7 +215,7 @@ export function generateGrammarForVoice(charNameFormatted, forcedMode) {
             : `root ::= ${JSON.stringify(charNameFormatted + ": ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
         thought: `root ::= ${JSON.stringify(charNameFormatted + " (thought): ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
         extraCharsNarrative: 0,
-        extraCharsDialogue: forcedModeValid ? charNameFormatted.length + 4 + forcedModeLen : charNameFormatted.length + 2,
+        extraCharsDialogue: charNameFormatted.length + 2,
         extraCharsThought: charNameFormatted.length + " (thought): ".length,
     };
 }

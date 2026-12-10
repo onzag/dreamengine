@@ -59,6 +59,7 @@ import { DEngine } from "../index.js";
 /**
  * @typedef {object} DialogueStep
  * @property {"dialogue"} type
+ * @property {DEVoiceDescription} [voice]
  * @property {string[]} availableModes
  * @property {string[]} availableSounds
  * @property {string | null} forcedMode

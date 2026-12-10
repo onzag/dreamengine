@@ -1,4 +1,5 @@
-import { findBestIdentifier } from "./identifiers.js";
+import { findBestIdentifier, matchIdentifierMarkers } from "./identifiers.js";
+import { minimizeModeDescription, minimizeSoundDescription } from "./voice.js";
 
 /**
  * @param {DEObject} DE
@@ -238,17 +239,14 @@ async function parseIdentifierFragments(DE, text, resolvedId) {
 
     let lastIndex = 0;
 
-    for (const match of text.matchAll(/<([^<>:\s]+):([^<>]+)>/g)) {
-        const identifier = match[1];
-        const name = match[2];
-
+    for (const match of matchIdentifierMarkers(text)) {
         if (match.index > lastIndex) {
             fragments.push(text.slice(lastIndex, match.index));
         }
 
-        const result = await findBestIdentifier(DE, identifier, name, resolvedId);
+        const result = await findBestIdentifier(DE, match.ids, match.name, resolvedId);
         fragments.push(result);
-        lastIndex = match.index + match[0].length;
+        lastIndex = match.index + match.length;
     }
 
     if (lastIndex < text.length) {
@@ -272,9 +270,10 @@ async function parseIdentifierFragments(DE, text, resolvedId) {
  * @param {DEObject} DE 
  * @param {string} message 
  * @param {DECompleteCharacterReference | null} resolvedEmitterAndPerspective
+ * @param {DEVoiceDescription} [voice] The effective voice for this turn, including action and state overrides.
  * @returns {Promise<Array<DEConversationMessageDialogueFragment>>}
  */
-export async function parseDialogue(DE, message, resolvedEmitterAndPerspective) {
+export async function parseDialogue(DE, message, resolvedEmitterAndPerspective, voice = resolvedEmitterAndPerspective?.voices?.base) {
     const resolvedId = resolvedEmitterAndPerspective?.id || null;
 
     // First pass: a character-by-character state machine splits the line into
@@ -347,7 +346,18 @@ export async function parseDialogue(DE, message, resolvedEmitterAndPerspective) 
 
     for (const segment of segments) {
         if (segment.type === "sound") {
-            fragments.push({ type: "sound", text: segment.text, soundInfo: {} });
+            const label = segment.text.trim().toLowerCase();
+            let sound = voice?.sounds.find(sound => sound.label.toLowerCase() === label);
+            let mode = voice?.modes.find(mode => mode.label.toLowerCase() === label);
+            if (voice && label && !sound && !mode) {
+                const matches = (/** @type {string} */ alternative) => alternative.trim().toLowerCase() === label;
+                sound = voice.sounds.find(sound => sound.alternatives?.some(matches));
+                if (!sound) mode = voice.modes.find(mode => mode.alternatives?.some(matches));
+            }
+            fragments.push({ type: "sound", text: (sound?.label ?? mode?.label ?? label).toLowerCase(), soundInfo: {
+                sound: minimizeSoundDescription(sound),
+                mode: minimizeModeDescription(mode),
+            } });
         } else {
             const innerFragments = await parseIdentifierFragments(DE, segment.text, resolvedId);
             fragments.push({ type: segment.type, fragments: innerFragments });
@@ -373,8 +383,6 @@ export async function parseNarration(DE, rawMessage, resolvedEmitterAndPerspecti
         message = message.slice(0, -1).trim();
     }
 
-    // Match entity identifiers paired with their readable names.
-    // Leave incomplete markers and other angle-bracketed text untouched.
     return parseIdentifierFragments(DE, message, resolvedEmitterAndPerspective?.id || null);
 }
 

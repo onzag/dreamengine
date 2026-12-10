@@ -11,7 +11,7 @@ import { BaseInferenceAdapter } from './base.js';
 import { emotions, mergeEmotionSuggestions } from '../util/emotions.js';
 import { generateGrammarForVoice, generateNarrativeGrammar } from '../util/grammar.js';
 import { parseDialogue, parseNarration } from '../util/narration-and-dialogue.js';
-import { findBestIdentifier } from '../util/identifiers.js';
+import { findBestIdentifier, matchIdentifierMarkers } from '../util/identifiers.js';
 import { whatIsWeatherLikeForCharacter } from '../util/character-info.js';
 import { makeTimestamp } from '../util/messages.js';
 import { getWeatherSystemForLocationAndWeather } from '../util/world.js';
@@ -37,6 +37,8 @@ function referenceDirections(paragraph, referAs) {
 
 const referenceOnlyInstruction = "Rewrite only the character references and grammar needed to follow the naming directions. Preserve the wording and meaning elsewhere.";
 
+const identifierLabelInstruction = 'Every marker must include a colon followed by the words the reader should see. Write "Meet me in <location-common-area-1:Common Area>" or "Meet me <location-common-area-1:here>". For grouped IDs, put one shared phrase after the colon. Never emit a bare ID.';
+
 /**
  * Restore the original identifier objects, including grouped IDs and their display metadata.
  * @param {string} text
@@ -48,15 +50,15 @@ async function restoreRewriteIdentifiers(text, identifiers, resolvePerceivedMark
     /** @type {DEConversationMessageNarrationFragment[]} */
     const fragments = [];
     let offset = 0;
-    for (const match of text.matchAll(/<([^<>:\s]+):([^<>]+)>/gu)) {
-        const [marker, ids, name] = match;
+    for (const match of matchIdentifierMarkers(text)) {
+        const { ids, name } = match;
         const original = identifiers.get(ids)?.shift();
-        const identifier = original && original.text !== name ? { ...original, text: name }
+        const identifier = original && name && original.text !== name ? { ...original, text: name }
             : original ?? await resolvePerceivedMarker?.(ids, name);
         if (!identifier) return null;
         if (match.index > offset) fragments.push(text.slice(offset, match.index));
         fragments.push(identifier);
-        offset = match.index + marker.length;
+        offset = match.index + match.length;
     }
     if (!resolvePerceivedMarker && [...identifiers.values()].some(matches => matches.length > 0)) return null;
     if (offset < text.length) fragments.push(text.slice(offset));
@@ -85,7 +87,7 @@ function* rewriteParagraph(paragraph, instruction, resolvePerceivedMarker) {
     let display = paragraph;
     const maxSafetyCharacters = Math.max(1000, source.length * 4);
     yield {
-        userMessage: instruction + "\n\n" + source,
+        userMessage: instruction + "\n" + identifierLabelInstruction + "\n\n" + source,
         maxParagraphs: 1,
         maxSafetyCharacters,
         continueOnError: true,
@@ -1404,7 +1406,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             const content = reply.content.slice(padding[step.type]);
             const previousAction = step.followingAction ?? null;
             if (step.type === "dialogue") {
-                const parsed = await parseDialogue(DE, content, character);
+                const parsed = await parseDialogue(DE, content, character, step.voice);
                 step = yield { type: "dialogue", objectiveFragments: parsed };
             } else {
                 const parsed = await parseNarration(DE, content, character);
@@ -1899,7 +1901,7 @@ ${options.worldRules.map(rule => `RULE: ${rule}`).join("\n")}
 
 # IMPORTANT: Always use identifiers for characters, locations and objects:
 
-Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. For example, <character-1:John> refers to a character named John.
+Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. ${identifierLabelInstruction}
 
 Each sentence must identify its character, location, and object references without relying on earlier sentences or the speaker prefix. Use identifiers in narration, dialogue, and thoughts, including for personal pronouns (I, me, you, he, him, she, her, it, we, us, they, them), reflexives (myself, yourself, himself, themselves), and possessives (my, mine, your, yours, his, her, hers, its, our, ours, their, theirs). Resolve each reference to the actual entity intended; a possessive does not necessarily refer to the sentence's subject.
 
@@ -2051,7 +2053,7 @@ ${DE.utils.templates.formatCharacterName(character)} (thought): This is a though
 
 # IMPORTANT: Always use identifiers for characters, locations and objects:
 
-Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. For example, <character-1:John> refers to a character named John.
+Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. ${identifierLabelInstruction}
 
 Each sentence must identify its character, location, and object references without relying on earlier sentences or the speaker prefix. Use identifiers in narration, dialogue, and thoughts, including for personal pronouns (I, me, you, he, him, she, her, it, we, us, they, them), reflexives (myself, yourself, himself, themselves), and possessives (my, mine, your, yours, his, her, hers, its, our, ours, their, theirs). Resolve each reference to the actual entity intended; a possessive does not necessarily refer to the sentence's subject.
 
