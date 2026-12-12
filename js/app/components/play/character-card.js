@@ -47,7 +47,7 @@ export function renderCharacterCard(character, { party = false, self = false } =
             ${(character.exposedCount || 0) > 1 ? '<span class="character-card-mcs">Multiple-character script</span>' : ''}
             ${character.description ? `<span class="character-card-desc">${escapeHTML(character.description)}</span>` : ''}
             ${renderCharacterDetails(character.details)}
-            ${reason || self ? `<span class="character-card-disabled-note" ${reason ? '' : 'hidden'}>${escapeHTML(reason)}</span>` : ''}
+            ${reason ? `<span class="character-card-disabled-note">${escapeHTML(reason)}</span>` : ''}
             ${party ? '<span class="party-selected-badge">✓ In party</span>' : ''}
         </button>`;
 }

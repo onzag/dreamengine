@@ -17,7 +17,7 @@ export class LocationSlotDialog extends IdentifierDetail {
     }
 
     /** @param {DEPerspective} perspective */
-    getDebugSections(perspective) {
+    getStorymasterSections(perspective) {
         const id = this.getAttribute('identifier-id') || '';
         const slot = getPerspectiveIndex(perspective).slots.get(id);
         if (!slot) return [];

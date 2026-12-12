@@ -5,12 +5,10 @@ import { BaseInferenceAdapter } from "./inference/base.js";
 import calculateStateChange from "./gears/state-change.js";
 import calculateBondsChange from "./gears/bond-change.js";
 import learnNames from "./gears/name-learn.js";
-import testWorldRulesOn from "./gears/rules-enforce.js";
-import testMessageFeasibilityForCharacter from "./gears/feasibility-check.js";
 import { getCharacterVolume, getCharacterWeight, getItemVolume, getItemWeight, getWearableFitment, locationPathToMessage } from "./util/weight-and-volume.js";
 import { DEJSEngine } from "../jsengine/index.js";
 import calculatePostureChange from "./gears/posture-change.js";
-import timeForwardsUsingLastMessage, { rerollWorldWeather, timeForwardsToNewTime } from "./gears/time-forwards.js";
+import { rerollWorldWeather, timeForwardsToNewTime } from "./gears/time-forwards.js";
 import { talk } from "./gears/talk.js";
 import { millisecondsToTime } from "./util/time.js";
 import { regenerateDEFromSavedDE, removeUnnecessaryPropertiesFromDE } from "./util/save-de.js";
@@ -211,11 +209,10 @@ export function createCharacterFromUser(user) {
         libido: 0,
         race: null,
         groupBelonging: [],
-        voice: {
-            mute: false,
+        voices: {
+            considerMute: "no",
             description: "",
-            modes: [],
-            sounds: [],
+            base: { mute: false, description: "", modes: [], sounds: [] },
         },
         blindness: user.blindness || "no",
     }
@@ -236,7 +233,7 @@ export class DEngine {
          */
         this.deObjectSafeBackup = null;
 
-        this.executingCycle = false;
+        this.simulating = false;
 
         this.talkingTurnRequested = false;
 
@@ -416,7 +413,7 @@ export class DEngine {
      * @param {Omit<DEMinimalCharacterReference, "id" | "scriptGivenId" | "script"> | null} user
      * @param {EngineInitializeOptions} [options]
      */
-    async initialize(user, { playMode = "player", userMode = "standard", lyricism = "none", lyricalEffects = [], lyricismAppliesTo = "user" } = {}) {
+    async initialize(user, { playMode = "instruct", userMode = "standard", lyricism = "none", lyricalEffects = [], lyricismAppliesTo = "user" } = {}) {
         if (this.initialized) {
             throw new Error("DEngine already initialized");
         }
@@ -466,6 +463,7 @@ export class DEngine {
                 lyricalEffects: [...lyricalEffects],
                 contagion: 0,
             },
+            lastContagiedNarrationStyle: null,
             playMode,
             importantEvents: {},
             interests: {},
@@ -519,7 +517,7 @@ export class DEngine {
         this.deObjectSafeBackup = null;
         this.initialized = false;
         this.disabledWorldRules = false;
-        this.executingCycle = false;
+        this.simulating = false;
         this.talkingTurnRequested = false;
     }
 
@@ -1351,6 +1349,8 @@ export class DEngine {
                 // in that combined action
                 await followup.emotionalUpdate(Array.from(characters));
 
+                throw new Error("TODO: implement combined narrative action execution");
+
                 // TODO make brand new special mode narration talk
                 // TODO run side effects and alter nextFollowup accordingly
                 // TODO run follow up again until exhausted
@@ -1701,6 +1701,12 @@ export class DEngine {
             throw new Error("Data manager not set, cannot start scene");
         }
 
+        let ownsSimulation = false;
+        if (!this.simulating) {
+            ownsSimulation = true;
+            this.simulating = true;
+        }
+
         let ownsBackup = false;
         if (!this.hasActiveBackup()) {
             await this.backupDEObject();
@@ -1715,9 +1721,6 @@ export class DEngine {
             } catch (error) {
                 console.warn("Inference adapter failed to initialize, continuing anyway. Error:", error);
             }
-
-            const randomId = crypto.randomUUID();
-            const sceneId = `${optionName}_${randomId}`;
 
             const isInitialScene = !this.deObject.world.selectedScene;
 
@@ -1851,7 +1854,7 @@ export class DEngine {
             });
 
             scene.sceneStarted && await scene.sceneStarted(scene);
-            await this.callFunctionInScripts(allScripts, (script) => `Running onSceneStarted for script ${script.scriptKey} at the start of scene ${sceneId}`, "onSceneStarted", { untilTrue: false }, this.deObject, scene);
+            await this.callFunctionInScripts(allScripts, (script) => `Running onSceneStarted for script ${script.scriptKey} at the start of scene ${optionName}`, "onSceneStarted", { untilTrue: false }, this.deObject, scene);
 
             await this.informDEObjectUpdated();
 
@@ -1875,7 +1878,7 @@ export class DEngine {
 
             scene.sceneReady && await scene.sceneReady(scene);
 
-            await this.callFunctionInScripts(allScripts, (script) => `Running onSceneReady for script ${script.scriptKey} at the end of scene ${sceneId}`, "onSceneReady", { untilTrue: false }, this.deObject, scene);
+            await this.callFunctionInScripts(allScripts, (script) => `Running onSceneReady for script ${script.scriptKey} at the end of scene ${optionName}`, "onSceneReady", { untilTrue: false }, this.deObject, scene);
 
             if (ownsBackup) {
                 await this.clearBackupDEObject();
@@ -1893,6 +1896,72 @@ export class DEngine {
             throw error;
         } finally {
             this.informThinking(false, null, true);
+
+            if (ownsSimulation) {
+                this.simulating = false;
+            }
+        }
+    }
+
+    async continueSimulating() {
+        if (!this.deObject) {
+            throw new Error("DEngine not initialized");
+        } else if (!this.inferenceAdapter) {
+            throw new Error("Inference adapter not set");
+        } else if (!this.jsEngine) {
+            throw new Error("JS Engine not set, cannot run initialization scripts");
+        } else if (!this.dataManager) {
+            throw new Error("Data manager not set, cannot start scene");
+        }
+
+        let ownsSimulation = false;
+        if (!this.simulating) {
+            ownsSimulation = true;
+            this.simulating = true;
+        }
+
+        let ownsBackup = false;
+        if (!this.hasActiveBackup()) {
+            await this.backupDEObject();
+            ownsBackup = true;
+        }
+
+        try {
+            this.informThinking(true, null, false);
+
+            try {
+                await this.inferenceAdapter.initialize();
+            } catch (error) {
+                console.warn("Inference adapter failed to initialize, continuing anyway. Error:", error);
+            }
+
+            this.inform("info", "Pre-calculating side effects...");
+            const nextFollowUpInfo = await this.calculateSideEffects({
+                moveTimeForwards: true,
+            }, 0, [], null);
+            await this.informDEObjectUpdated();
+            await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], []);
+
+            if (ownsBackup) {
+                await this.clearBackupDEObject();
+            }
+
+            this.informThinking(false, null, true);
+
+            // Game on :)
+        } catch (error) {
+            console.error("Error during scene initialization:", error);
+            if (ownsBackup) {
+                await this.restoreDEObjectFromBackup();
+                await this.informDEObjectUpdated();
+            }
+            throw error;
+        } finally {
+            this.informThinking(false, null, true);
+
+            if (ownsSimulation) {
+                this.simulating = false;
+            }
         }
     }
 
@@ -1934,6 +2003,20 @@ export class DEngine {
                 console.error("Error in thinking listener:", e);
             }
         }
+    }
+
+    /** @param {string} text */
+    async submitTurn(text) {
+        if (!this.deObject) {
+            throw new Error("DEngine not initialized");
+        } else if (this.simulating) {
+            throw new Error("Cannot submit turn while simulating");
+        }
+
+        this.talkingTurnRequested = false;
+
+        const playMode = this.deObject.playMode || "instruct";
+        throw new Error(`Play mode ${playMode} not supported yet`);
     }
 
     async requestTurn() {

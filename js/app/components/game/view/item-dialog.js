@@ -17,7 +17,7 @@ export class ItemDialog extends IdentifierDetail {
     }
 
     /** @param {DEPerspective} perspective */
-    getDebugSections(perspective) {
+    getStorymasterSections(perspective) {
         const id = this.getAttribute('identifier-id') || '';
         const context = getItemTreeContext(perspective);
         const node = loadItemNode(id, context, true);

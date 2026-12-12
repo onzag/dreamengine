@@ -36,7 +36,7 @@ Roadmap
 - [ ] Basic Lunar Station test area finalized
 
 ## Developer tools
-- [ ] Further increase the reach of the debug mode, allowing to load cognitive systems and use commands.
+- [ ] Further increase the reach of Storymaster mode, allowing to load cognitive systems and use commands.
 - [ ] Allow for mods and re-skins of the engine so that standalone games can be shipped with the engine instead of being loaded from the main UI.
 
 ## Extended ideas

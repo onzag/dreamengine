@@ -57,16 +57,10 @@ export async function initializeNewGame(game) {
         }
     }
 
-    const specialMode = game.getAttribute('special-mode') || '';
-    /** @type {"player" | "narrator" | "voice-in-the-head"} */
-    const playMode = game.getAttribute('play-mode') === 'narrator' || specialMode === 'narrator'
-        ? 'narrator'
-        : game.getAttribute('play-mode') === 'voice-in-the-head' || specialMode === 'schizophrenia'
-            ? 'voice-in-the-head'
-            : 'player';
+    const playMode = game.getAttribute('play-mode') === 'suggest' ? 'suggest' : 'instruct';
 
     const simulationType = (await window.API.getConfigValue('simulationType')).toLowerCase();
-    const userMode = simulationType === 'debug' || simulationType === 'disembodied' ? simulationType : 'standard';
+    const userMode = simulationType === 'storymaster' || simulationType === 'disembodied' ? simulationType : 'standard';
     const lyricismAttribute = game.getAttribute('lyricism');
     const lyricism = lyricismAttribute === 'low' || lyricismAttribute === 'medium' || lyricismAttribute === 'high'
         ? lyricismAttribute : 'none';

@@ -210,10 +210,6 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true };
         },
 
-        async enableSchizophreniaModeForUser() {
-            engine.enableSchizophreniaModeForUser();
-            return { ok: true };
-        },
 
         async setupInferenceAdapter({config, adapterName }) {
             const adapter = await INFERENCE_ADAPTERS[adapterName].build(engine, (v) => config[v]);
@@ -277,6 +273,11 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
 
         async executeCommand({ commandText }) {
             await engine.executeCommand(commandText);
+            return { ok: true };
+        },
+
+        async submitTurn({ text }) {
+            await engine.submitTurn(text);
             return { ok: true };
         },
 

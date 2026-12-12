@@ -17,12 +17,12 @@ export function removeUnnecessaryPropertiesFromDE(object) {
         stateFor: object.stateFor,
         internalState: object.internalState,
         bonds: object.bonds,
-        gameOver: object.gameOver,
         importantEvents: object.importantEvents,
         currentTime: object.currentTime,
         initialTime: object.initialTime,
         party: object.party,
         playMode: object.playMode,
+        userMode: object.userMode,
         user: object.user,
         stability: object.stability,
         characters: {},
@@ -35,6 +35,8 @@ export function removeUnnecessaryPropertiesFromDE(object) {
             connections: {},
             name: object.world.name,
         },
+        lyricismAppliesTo: object.lyricismAppliesTo,
+        lastContagiedNarrationStyle: object.lastContagiedNarrationStyle,
     };
     for (const [charId, char] of Object.entries(object.characters)) {
         if (charId === object.user) {
@@ -99,9 +101,10 @@ export function regenerateDEFromSavedDE(engine, savedDE) {
      * @type {DEObject}
      */
     const properDE = {
+        lastContagiedNarrationStyle: savedDE.lastContagiedNarrationStyle,
+        lyricismAppliesTo: savedDE.lyricismAppliesTo,
         bonds: savedDE.bonds,
         currentTime: savedDE.currentTime,
-        gameOver: savedDE.gameOver,
         importantEvents: savedDE.importantEvents,
         initialTime: savedDE.initialTime,
         party: savedDE.party,
@@ -131,6 +134,7 @@ export function regenerateDEFromSavedDE(engine, savedDE) {
             maxParagraphs: 3,
             minParagraphs: 2,
             narrativeBias: 0.2,
+            contagion: 0,
         },
         worldNames: {
             mal: [],

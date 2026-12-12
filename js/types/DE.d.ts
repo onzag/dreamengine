@@ -6014,14 +6014,12 @@ declare interface DEObject {
         };
     };
     /**
-     * The current play mode of the game'
-     * 
-     * TODO implement these
+     * Instruct gives the player control of speech and actions. Suggest lets the character consider player input in their inner monologue.
      */
-    playMode: "player" | "narrator" | "voice-in-the-head";
+    playMode: "instruct" | "suggest";
 
     /**
-     * Debug mode enables the following in the engine
+     * Storymaster mode enables the following in the engine
      * 1. user can read all the thoughts and internal dialogue of the characters
      * 2. user perception is beyond perfect, they can see everything and know everything about the world
      * 3. user can see all the states of the characters, including their internal states and hidden states
@@ -6030,7 +6028,7 @@ declare interface DEObject {
      * Disembodied mode enables the following in the engine
      * 1. Taking over other characters and taking their bodies, leaving the previous body behind to continue by itself
      */
-    userMode: "standard" | "debug" | "disembodied";
+    userMode: "standard" | "storymaster" | "disembodied";
 
 
     /**
@@ -6161,30 +6159,28 @@ declare interface DEScript {
      * @param DE 
      */
     onWorldInitialized?(DE: DEObject): Promise<void> | void;
+
     /**
      * Called after the world is initialized and the first scene has started, allowing for any necessary actions or preparations to be performed at this stage
      * @param DE 
      */
     onWorldClockReady?(DE: DEObject): Promise<void> | void;
+
     /**
      * Called before a character's inference is executed, allowing for any necessary preparations
      * @param DE 
      * @param character 
      */
     onInferencePrepareToExecute?(DE: DEObject, character: DECompleteCharacterReference): Promise<void> | void;
+
     /**
      * Called after a character's inference is executed, allowing for any necessary follow-up actions based on the inference results, the info parameter provides details about the inference results, such as the primary emotion detected, the emotional range, whether the character has died or reached a dead end, and a message describing the inference outcome
      * @param DE 
      * @param character 
      * @param info 
      */
-    onInferenceExecuted?(DE: DEObject, character: DECompleteCharacterReference, info: {
-        primaryEmotion: DEEmotionNames,
-        emotionalRange: DEEmotionNames[],
-        hasDied: boolean,
-        hasDeadEnded: boolean,
-        message: string,
-    }): Promise<void> | void;
+    onInferenceExecuted?(DE: DEObject, character: DECompleteCharacterReference): Promise<void> | void;
+
     /**
      * Called whenever a scene just started, but hasn't set up yet, allowing for any necessary preparations or actions to be performed right at the start of the scene, before the characters interact and before the scene is fully set up
      * 

@@ -292,7 +292,7 @@ export async function* getHistory(engine, character, options) {
             }
         } else {
             for (const message of conversationMessages.reverse()) {
-                const isOmnicientUser = character.id === engine.getDEObject().user && engine.getDEObject().userMode === "debug";
+                const isOmnicientUser = character.id === engine.getDEObject().user && engine.getDEObject().userMode === "storymaster";
                 if (
                     (
                         (

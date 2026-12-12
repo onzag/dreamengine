@@ -517,8 +517,14 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
         );
     }
 
-    /** Placeholder for sending the user's turn to the engine. @param {string} text */
-    onMessageInput(text) { console.log('User message:', text); }
+    /** @param {string} text */
+    async onMessageInput(text) {
+        try {
+            await window.ENGINE_WORKER_CLIENT.submitTurn(text);
+        } catch (error) {
+            this.dispatchEvent(new CustomEvent('game-error', { detail: error }));
+        }
+    }
 
     /**
      * @param {DEPerspective} perspective

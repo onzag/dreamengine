@@ -27,7 +27,7 @@ class PlayOverlay extends HTMLElement {
         /** @type {{name: string, asset: string, scriptKey?: string} | null} */
         this.selectedCharacter = null;
         /** @type {import('./play/identity.js').PlayMode} */
-        this.identityMode = 'player';
+        this.identityMode = 'instruct';
         this.lyricism = normalizePlayLyricism(localStorage.getItem('playLyricism'));
         this.allowPartyLyricism = false;
         /** @type {DEObject['lyricismAppliesTo']} */
@@ -109,7 +109,7 @@ class PlayOverlay extends HTMLElement {
         ]);
         if (!this.isConnected || version !== this.availabilityVersion) return;
         const mode = simulationType.status === 'fulfilled' ? simulationType.value?.toLowerCase() : '';
-        this.allowPartyLyricism = mode === 'debug' || mode === 'disembodied';
+        this.allowPartyLyricism = mode === 'storymaster' || mode === 'disembodied';
         const lyricismStep = /** @type {PlayLyricismStep | null} */ (this.root.querySelector('app-play-lyricism'));
         if (lyricismStep) {
             lyricismStep.allowPartyLyricism = this.allowPartyLyricism;
@@ -163,7 +163,7 @@ class PlayOverlay extends HTMLElement {
                 this.selectedPartyCharacters = [];
                 this.selectedIdentity = null;
                 this.selectedCharacter = null;
-                this.identityMode = 'player';
+                this.identityMode = 'instruct';
                 this.expandedPartyNamespaces.clear();
             }
             this.selectedWorld = world;
@@ -331,7 +331,6 @@ class PlayOverlay extends HTMLElement {
                     ? { name: this.userSelfName, asset: 'profile' }
                     : this.selectedCharacter ? { ...this.selectedCharacter } : null,
                 partyCharacters: [...this.partyScriptGivenIds],
-                voiceName: this.userSelfName,
                 lyricism: this.lyricism,
                 lyricismAppliesTo: this.allowPartyLyricism && this.lyricism !== 'none' ? this.lyricismAppliesTo : 'user',
                 lyricalEffect: this.lyricism === 'none' ? '' : this.lyricalEffect.trim(),

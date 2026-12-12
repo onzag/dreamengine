@@ -13,7 +13,7 @@ export class LocationDialog extends IdentifierDetail {
     }
 
     /** @param {DEPerspective} perspective */
-    getDebugSections(perspective) {
+    getStorymasterSections(perspective) {
         return [{ title: 'Location in perspective (at the time) (User\'s perspective)', value: perspective.ownLocation }];
     }
 }

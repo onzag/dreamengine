@@ -365,15 +365,15 @@ class Settings extends HTMLElement {
                 ></app-overlay-input>
             </app-overlay-section>`;
         } else if (this.currentSectionIndex === 1 && tabsContainer) {
-            const debug_desc = "Debug mode is not meant for playing, allows you to hear the voices of schizophrenic characters, see the system inference reasoning, rolling chances, you get debug commands, and more. Only use this mode for testing and debugging purposes.";
+            const storymaster_desc = "Storymaster mode reveals hidden character states, private thoughts, and details of the simulation.";
             const standard_desc = "Standard mode is the default mode for playing, it provides a balanced experience with normal difficulty and standard features.";
             const disembodied_desc = "Disembodied mode allows you to interact with the simulation by taking over other characters' bodies.";
-            const diff_array = [debug_desc, disembodied_desc, standard_desc];
+            const diff_array = [storymaster_desc, disembodied_desc, standard_desc];
 
             tabsContainer.innerHTML = `<app-overlay-section section-title="Simulation">
                 <app-overlay-select
                     label="Simulation Type"
-                    input-options='["debug", "disembodied", "standard"]'
+                    input-options='["storymaster", "disembodied", "standard"]'
                     input-default-value="standard"
                     input-options-descriptions='${JSON.stringify(diff_array).replace(/&/g, "&amp;").replace(/'/g, "&#39;")}'
                     title="The simulation type will affect how the AI interacts with your character in-game"

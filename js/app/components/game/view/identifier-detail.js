@@ -5,11 +5,11 @@ import { createNarrationNodes } from './narration.js';
 import { parsePerspectiveNarration } from './perspective-data.js';
 
 /** @typedef {{name: string, description: string, portrait?: string, banner?: string, content?: HTMLElement, states?: DECharacterStateInPerspective[];}} IdentifierDetailData */
-/** @typedef {{title: string, value: unknown}} DebugSection */
+/** @typedef {{title: string, value: unknown}} StorymasterSection */
 
 /** JSON stringify that tolerates circular references and functions.
  * @param {unknown} value */
-function debugStringify(value) {
+function storymasterStringify(value) {
     const seen = new WeakSet();
     return JSON.stringify(value, (key, val) => {
         if (typeof val === 'function') return `[Function ${val.name || 'anonymous'}]`;
@@ -31,8 +31,8 @@ export class IdentifierDetail extends HTMLElement {
         this.currentPerspective = null;
         this.kind = 'Details';
         this.layout = 'location';
-        /** @type {boolean | null} Whether the simulation is a debug build (null until resolved). */
-        this.isDebugMode = null;
+        /** @type {boolean | null} Whether the simulation is in Storymaster mode (null until resolved). */
+        this.isStorymasterMode = null;
     }
 
     connectedCallback() {
@@ -70,22 +70,22 @@ app-asset-image::part(asset-image-container) { border-radius: .8vh; }
 .view-tab:hover { background: rgba(255, 255, 255, .12); }
 .view-tab[aria-selected="true"] { color: #ffd6ea; border-color: #ff44aa; background: rgba(255, 30, 100, .14); }
 .detail[hidden] { display: none; }
-.debug-view { min-width: 0; padding: 0 1vh 2vh; }
-.debug-view[hidden] { display: none; }
-.debug-section { margin-bottom: 1vh; border: .15vh solid rgba(255, 68, 170, .3); border-radius: .6vh; overflow: hidden; }
-.debug-section > summary { font-size: 2vh; color: #ff88c0; padding: 1vh 1.5vh; background: rgba(255, 30, 100, .1); cursor: pointer; user-select: none; }
-.debug-section > summary:hover { background: rgba(255, 30, 100, .18); }
-.debug-json { margin: 0; padding: 1.5vh; background: rgba(0, 0, 0, .4); font-family: monospace; font-size: 1.8vh; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.storymaster-view { min-width: 0; padding: 0 1vh 2vh; }
+.storymaster-view[hidden] { display: none; }
+.storymaster-section { margin-bottom: 1vh; border: .15vh solid rgba(255, 68, 170, .3); border-radius: .6vh; overflow: hidden; }
+.storymaster-section > summary { font-size: 2vh; color: #ff88c0; padding: 1vh 1.5vh; background: rgba(255, 30, 100, .1); cursor: pointer; user-select: none; }
+.storymaster-section > summary:hover { background: rgba(255, 30, 100, .18); }
+.storymaster-json { margin: 0; padding: 1.5vh; background: rgba(0, 0, 0, .4); font-family: monospace; font-size: 1.8vh; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
             </style>
             <div class="view-tabs" role="tablist" hidden>
                 <button type="button" class="view-tab" data-view="normal" role="tab" aria-selected="true">Normal view</button>
-                <button type="button" class="view-tab" data-view="debug" role="tab" aria-selected="false">Debug</button>
+                <button type="button" class="view-tab" data-view="storymaster" role="tab" aria-selected="false">Storymaster</button>
             </div>
             <article class="detail" data-blindness="full" aria-busy="true">
                 <div class="hero" hidden></div>
                 <section class="copy"><div class="description" role="status">Loading details…</div></section>
             </article>
-            <div class="debug-view" role="tabpanel" hidden></div>`;
+            <div class="storymaster-view" role="tabpanel" hidden></div>`;
         this.root.querySelector('.detail')?.classList.add(this.layout);
         this.setupTabs();
         void this.load();
@@ -94,13 +94,13 @@ app-asset-image::part(asset-image-container) { border-radius: .8vh; }
     setupTabs() {
         const tabs = this.root.querySelectorAll('.view-tab');
         const detail = /** @type {HTMLElement} */ (this.root.querySelector('.detail'));
-        const debugView = /** @type {HTMLElement} */ (this.root.querySelector('.debug-view'));
+        const storymasterView = /** @type {HTMLElement} */ (this.root.querySelector('.storymaster-view'));
         for (const tab of tabs) {
             tab.addEventListener('click', () => {
-                const isDebug = tab.getAttribute('data-view') === 'debug';
+                const isStorymaster = tab.getAttribute('data-view') === 'storymaster';
                 for (const other of tabs) other.setAttribute('aria-selected', String(other === tab));
-                detail.hidden = isDebug;
-                debugView.hidden = !isDebug;
+                detail.hidden = isStorymaster;
+                storymasterView.hidden = !isStorymaster;
             });
         }
     }
@@ -110,9 +110,9 @@ app-asset-image::part(asset-image-container) { border-radius: .8vh; }
     /** @param {DEPerspective} perspective @returns {IdentifierDetailData} */
     getDisplayData(perspective) { throw new Error('A detail view must provide its display data.'); }
 
-    /** Debug-only sections to inspect the perspective data that produced this view.
-     * @param {DEPerspective} perspective @returns {Promise<DebugSection[]> | DebugSection[]} */
-    getDebugSections(perspective) { return []; }
+    /** Storymaster-only sections to inspect the perspective data that produced this view.
+     * @param {DEPerspective} perspective @returns {Promise<StorymasterSection[]> | StorymasterSection[]} */
+    getStorymasterSections(perspective) { return []; }
 
     async load() {
         const version = ++this.loadVersion;
@@ -121,10 +121,10 @@ app-asset-image::part(asset-image-container) { border-radius: .8vh; }
         try {
             const perspective = this.currentPerspective;
             if (!perspective) throw new Error('No perspective available.');
-            if (this.isDebugMode === null) {
+            if (this.isStorymasterMode === null) {
                 try {
-                    this.isDebugMode = (await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ['userMode'] })) === 'debug';
-                } catch { this.isDebugMode = false; }
+                    this.isStorymasterMode = (await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ['userMode'] })) === 'storymaster';
+                } catch { this.isStorymasterMode = false; }
                 if (!this.isConnected || version !== this.loadVersion) return;
             }
             const data = this.getDisplayData(perspective);
@@ -157,25 +157,25 @@ app-asset-image::part(asset-image-container) { border-radius: .8vh; }
                 article.append(data.content);
             }
             const tabs = /** @type {HTMLElement} */ (this.root.querySelector('.view-tabs'));
-            const debugView = /** @type {HTMLElement} */ (this.root.querySelector('.debug-view'));
-            debugView.replaceChildren();
+            const storymasterView = /** @type {HTMLElement} */ (this.root.querySelector('.storymaster-view'));
+            storymasterView.replaceChildren();
             tabs.hidden = true;
             article.hidden = false;
-            debugView.hidden = true;
+            storymasterView.hidden = true;
             for (const tab of this.root.querySelectorAll('.view-tab')) {
                 tab.setAttribute('aria-selected', String(tab.getAttribute('data-view') === 'normal'));
             }
-            if (this.isDebugMode) {
+            if (this.isStorymasterMode) {
                 try {
-                    const sections = await this.getDebugSections(perspective);
+                    const sections = await this.getStorymasterSections(perspective);
                     if (!this.isConnected || version !== this.loadVersion) return;
                     if (sections.length) {
-                        debugView.append(...sections.map(section => this.createDebugSection(section)));
+                        storymasterView.append(...sections.map(section => this.createStorymasterSection(section)));
                         tabs.hidden = false;
                     }
                 } catch (error) {
                     if (!this.isConnected || version !== this.loadVersion) return;
-                    console.warn('Unable to load debug sections', error);
+                    console.warn('Unable to load storymaster sections', error);
                 }
             }
             if (data.description) {
@@ -216,16 +216,16 @@ app-asset-image::part(asset-image-container) { border-radius: .8vh; }
         return image;
     }
 
-    /** @param {DebugSection} section */
-    createDebugSection(section) {
+    /** @param {StorymasterSection} section */
+    createStorymasterSection(section) {
         const details = document.createElement('details');
-        details.className = 'debug-section';
+        details.className = 'storymaster-section';
         details.open = false;
         const summary = document.createElement('summary');
         summary.textContent = section.title;
         const pre = document.createElement('pre');
-        pre.className = 'debug-json';
-        pre.textContent = debugStringify(section.value);
+        pre.className = 'storymaster-json';
+        pre.textContent = storymasterStringify(section.value);
         details.append(summary, pre);
         return details;
     }

@@ -107,7 +107,7 @@ section[hidden] { display: none; }
                 client.queryDEObject({ path: ['user'] }),
                 client.queryDEObject({ path: ['party'] }),
             ]);
-            const ids = mode === 'debug' || mode === 'disembodied'
+            const ids = mode === 'storymaster' || mode === 'disembodied'
                 ? [...new Set(/** @type {string[]} */ (party || []))].filter(id => id !== userId) : [];
             const characters = await Promise.all(ids.map(id => client.queryDEObject({ path: ['characters', id] })));
             if (!this.isConnected || version !== this.partyVersion) return;

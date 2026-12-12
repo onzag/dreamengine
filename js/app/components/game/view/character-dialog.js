@@ -24,7 +24,7 @@ export class CharacterDialog extends IdentifierDetail {
     }
 
     /** @param {DEPerspective} perspective */
-    async getDebugSections(perspective) {
+    async getStorymasterSections(perspective) {
         const id = this.getAttribute('identifier-id') || '';
         const character = getPerspectiveIndex(perspective).characters.get(id);
         if (!character) return [];

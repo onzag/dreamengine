@@ -1,9 +1,9 @@
-import { playCancelSound, playConfirmSound, playHoverSound } from '../../sound.js';
+import { playConfirmSound, playHoverSound } from '../../sound.js';
 import '../world-image.js';
 import { escapeHTML } from './character-details.js';
 import { collectExposedCharacters, renderCharacterCard } from './character-card.js';
 
-/** @typedef {'player' | 'narrator' | 'voice-in-the-head'} PlayMode */
+/** @typedef {DEObject['playMode']} PlayMode */
 /** @typedef {{mode: PlayMode, scriptGivenId: string | null}} IdentitySelection A null scriptGivenId means self-insert. */
 /** @typedef {import('./party.js').PartyMember & {disabledReason?: string}} IdentityCharacter */
 
@@ -18,7 +18,7 @@ export class PlayIdentityStep extends HTMLElement {
         /** @type {IdentitySelection | null} */
         this.selection = null;
         /** @type {PlayMode} */
-        this.playMode = 'player';
+        this.playMode = 'instruct';
         /** @type {IdentityCharacter[]} */
         this.worldCharacters = [];
         this.selfName = 'Unnamed Dreamer';
@@ -84,39 +84,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
     letter-spacing: 0.04em;
 }
 
-.special-mode-toggle input[type="checkbox"] {
-    appearance: none;
-    -webkit-appearance: none;
+.special-mode-toggle input[type="radio"] {
     width: 2.4vh;
     height: 2.4vh;
-    border: 1px solid rgba(255, 200, 150, 0.45);
-    border-radius: 0.4vh;
-    background: rgba(0, 0, 0, 0.3);
-    cursor: pointer;
-    position: relative;
-    transition: border-color 0.2s ease, background 0.2s ease;
     flex-shrink: 0;
-}
-
-.special-mode-toggle input[type="checkbox"]:hover {
-    border-color: #ffb87a;
-}
-
-.special-mode-toggle input[type="checkbox"]:checked {
-    background: rgba(255, 184, 122, 0.6);
-    border-color: #ffb87a;
-}
-
-.special-mode-toggle input[type="checkbox"]:checked::after {
-    content: '';
-    position: absolute;
-    left: 0.6vh;
-    top: 0.1vh;
-    width: 0.7vh;
-    height: 1.3vh;
-    border: solid #1a0f08;
-    border-width: 0 0.3vh 0.3vh 0;
-    transform: rotate(45deg);
+    accent-color: #ffb87a;
 }
 
 .special-mode-toggle:hover .special-mode-label {
@@ -302,14 +274,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
                     <h2 id="identity-heading">Choose your character</h2>
                     <p class="step-sub">Pick the character you want to play as.</p>
                 </header>
-                <div class="special-modes">
+                <div class="special-modes" role="radiogroup" aria-label="Play mode">
                     <label class="special-mode-toggle">
-                        <input type="checkbox" data-mode="narrator">
-                        <span class="special-mode-label">Use narrator mode</span>
+                        <input type="radio" name="play-mode" data-mode="instruct">
+                        <span class="special-mode-label"><strong>Instruct</strong> &mdash; You are the ghost in the shell. You decide what your character does and says. They have no mind of their own and no inner monologue.</span>
                     </label>
                     <label class="special-mode-toggle">
-                        <input type="checkbox" data-mode="voice-in-the-head">
-                        <span class="special-mode-label">Use schizophrenia mode</span>
+                        <input type="radio" name="play-mode" data-mode="suggest">
+                        <span class="special-mode-label"><strong>Suggest</strong> &mdash; Suggest what your character might do or say. They always consider your suggestion in their inner monologue before deciding how to act.</span>
                     </label>
                     <div class="special-mode-message" hidden aria-live="polite"></div>
                 </div>
@@ -318,8 +290,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
             </section>`;
         this.root.querySelectorAll('input[data-mode]').forEach(input => {
             input.addEventListener('change', () => {
-                const checkbox = /** @type {HTMLInputElement} */ (input);
-                this.setMode(checkbox.checked ? /** @type {PlayMode} */ (checkbox.getAttribute('data-mode')) : 'player');
+                this.setMode(/** @type {PlayMode} */ (input.getAttribute('data-mode')));
             });
         });
         this.renderOptions();
@@ -404,9 +375,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
 
     /** @param {string | null} scriptGivenId */
     selectIdentity(scriptGivenId) {
-        if (scriptGivenId === null) {
-            if (this.playMode !== 'player') return;
-        } else if (!this.availableCharacters().some(c => c.scriptGivenId === scriptGivenId && !c.disabledReason)) {
+        if (scriptGivenId !== null && !this.availableCharacters().some(c => c.scriptGivenId === scriptGivenId && !c.disabledReason)) {
             return;
         }
         this.selection = { mode: this.playMode, scriptGivenId };
@@ -418,12 +387,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
     /** @param {PlayMode} mode */
     setMode(mode) {
         this.playMode = mode;
-        if (this.selection) {
-            this.selection = this.selection.scriptGivenId === null && mode !== 'player'
-                ? null : { ...this.selection, mode };
-        }
-        if (mode === 'player') playCancelSound();
-        else playConfirmSound();
+        if (this.selection) this.selection = { ...this.selection, mode };
+        playConfirmSound();
         this.syncSelection();
         this.notifyChange();
     }
@@ -434,25 +399,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
         });
         const message = /** @type {HTMLElement | null} */ (this.root.querySelector('.special-mode-message'));
         if (message) {
-            message.hidden = this.playMode === 'player';
-            message.textContent = this.playMode === 'narrator'
-                ? "As a narrator you become part of the Story Master, you will not play directly as the character but instead narrate their lives, affecting how they behave. Your words cannot affect other characters and you should write in 3rd person. You will know the mental states of your character and how they feel about things, and ultimately you have the final word about how they live."
-                : this.playMode === 'voice-in-the-head'
-                    ? `You become a voice in the character's head (named "${this.selfName}") that they hear directly, and none else but that character can hear you and may reply back.` : '';
+            const warn = this.playMode === 'suggest' && this.selection?.scriptGivenId === null;
+            message.hidden = !warn;
+            message.textContent = warn
+                ? `${this.selfName} is an empty shell without a simulated mind. They are likely to act confused and never develop a personality.`
+                : '';
         }
         this.root.querySelectorAll('.character-card').forEach(card => {
             const self = card.getAttribute('data-self') === 'true';
-            const disabled = self && this.playMode !== 'player';
-            if (self) {
-                /** @type {HTMLButtonElement} */ (card).disabled = disabled;
-                card.classList.toggle('disabled', disabled);
-                const note = /** @type {HTMLElement | null} */ (card.querySelector('.character-card-disabled-note'));
-                if (note) {
-                    note.hidden = !disabled;
-                    note.textContent = disabled ? 'Not available with this mode' : '';
-                }
-            }
-            const selected = !!this.selection && !disabled && (self
+            const selected = !!this.selection && (self
                 ? this.selection.scriptGivenId === null
                 : this.selection.scriptGivenId === card.getAttribute('data-script-given-id'));
             card.classList.toggle('selected', selected);

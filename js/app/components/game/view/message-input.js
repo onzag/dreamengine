@@ -47,6 +47,13 @@ textarea { display: block; resize: vertical; width: 100%; min-height: 10vh; max-
         });
     }
 
+    async connectedCallback() {
+        const mode = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ['playMode'] });
+        this.textarea.placeholder = mode === 'suggest'
+            ? 'Suggest what your character might do or say.'
+            : 'Tell your character what to do or say.';
+    }
+
     /** @param {DEPerspective | null} perspective @param {string} draftKey */
     updateUser(perspective, draftKey) {
         this.currentPerspective = perspective;

@@ -226,7 +226,6 @@ export class EngineWorkerClient extends EventTarget {
 
     /** @param {{ disabled: boolean }} args */
     setWorldRulesDisabled(args) { return this.#call("setWorldRulesDisabled", args); }
-    enableSchizophreniaModeForUser() { return this.#call("enableSchizophreniaModeForUser"); }
 
     /** @param {{ user: Omit<DEMinimalCharacterReference, "id" | "scriptGivenId" | "script"> | null } & import('../engine/index.js').EngineInitializeOptions} args */
     initialize(args) { return this.#call("initialize", args); }
@@ -247,6 +246,8 @@ export class EngineWorkerClient extends EventTarget {
     initializeFromStoredState(args) { return this.#call("initializeFromStoredState", args); }
     /** @param {{ commandText: string }} args */
     executeCommand(args) { return this.#call("executeCommand", args); }
+    /** @param {string} text */
+    submitTurn(text) { return this.#call("submitTurn", { text }); }
     requestTurn() { return this.#call("requestTurn"); }
 
     // ── DEJSEngine methods ──────────────────────────────────────────

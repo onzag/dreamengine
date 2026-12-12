@@ -6,7 +6,7 @@ export class GameMenu extends HTMLElement {
     async connectedCallback() {
         const root = this.shadowRoot || this.attachShadow({ mode: 'open' });
         const userMode = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ['userMode'] });
-        const isDebug = userMode === 'debug';
+        const isStorymaster = userMode === 'storymaster';
         root.innerHTML = `
             <style>
 ${sharedStyles}
@@ -17,10 +17,10 @@ button { display: flex; align-items: center; justify-content: space-between; gap
 [popover] button { width: 100%; border: 0; border-radius: .5vh; background: transparent; text-align: left; }
 button:hover:not(:disabled) { background-color: rgba(80, 130, 180, .35); }
 .wake-up { color: #f4dada; }
-.debug-label { display: block; font-size: 1.3vh; font-weight: bold; color: #ff44aa; letter-spacing: .08em; padding: .2vh .6vh; background: rgba(255, 30, 100, .18); border-radius: .4vh; position: fixed; top: 0; }
+.storymaster-label { display: block; font-size: 1.3vh; font-weight: bold; color: #ff44aa; letter-spacing: .08em; padding: .2vh .6vh; background: rgba(255, 30, 100, .18); border-radius: .4vh; position: fixed; top: 0; }
 @supports not (top: anchor(bottom)) { [popover] { top: calc(var(--edge) + var(--control-height)); left: var(--edge); } }
             </style>
-            ${isDebug ? '<span class="debug-label" aria-label="Debug build">⚠ DEBUG MODE</span>' : ''}
+            ${isStorymaster ? '<span class="storymaster-label" aria-label="Storymaster mode">⚠ STORYMASTER MODE</span>' : ''}
             <button class="trigger glass" type="button" popovertarget="game-options" aria-expanded="false">Menu <span aria-hidden="true">☰</span></button>
             <div id="game-options" class="glass" popover aria-label="Game options">
                 <button type="button" disabled>Save</button>

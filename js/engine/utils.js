@@ -349,7 +349,7 @@ const CACHED_PERSPECTIVE = new Map();
  * @param {DEPerspective} perspective
  */
 function storeCharacterPerspective(DE, perspective) {
-    const keepPartyHistory = DE.userMode === "disembodied" || DE.userMode === "debug";
+    const keepPartyHistory = DE.userMode === "disembodied" || DE.userMode === "storymaster";
     const deleteAllPrevious = perspective.ownId !== DE.user &&
         !(keepPartyHistory && DE.party.includes(perspective.ownId));
     return DE.database.storePerspective(perspective, deleteAllPrevious);
@@ -1199,7 +1199,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 }
                 currentlyConsideredConversation = previousConversation;
             }
-            const isOmniscientUser = DE.user === resolvedCharacter.id && DE.userMode === "debug";
+            const isOmniscientUser = DE.user === resolvedCharacter.id && DE.userMode === "storymaster";
             return findVisibleConversationMessage(DE, resolvedCharacter.id, currentlyConsideredConversation, 0, 1, isOmniscientUser);
         },
         getLastConversationAndMessageForCharacter: async (character) => {
@@ -1225,7 +1225,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 throw new Error(`Conversation ${charState.conversationId} not found`);
             }
 
-            const isOmniscientUser = DE.user === resolvedCharacter.id && DE.userMode === "debug";
+            const isOmniscientUser = DE.user === resolvedCharacter.id && DE.userMode === "storymaster";
             return findVisibleConversationMessage(DE, resolvedCharacter.id, conversation, conversation.messages.length - 1, -1, isOmniscientUser);
         },
         getPreviousConversationAndMessageForCharacter: async (character, conversation, message) => {
@@ -1245,7 +1245,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             if (currentIndexInConversation === -1) {
                 throw new Error(`Message ${resolvedMessage.id} not found in conversation ${resolvedConversation.id}`);
             }
-            const isOmniscientUser = DE.user === resolvedCharacter.id && DE.userMode === "debug";
+            const isOmniscientUser = DE.user === resolvedCharacter.id && DE.userMode === "storymaster";
             return findVisibleConversationMessage(DE, resolvedCharacter.id, resolvedConversation, currentIndexInConversation - 1, -1, isOmniscientUser);
         },
         getNextConversationAndMessageForCharacter: async (character, conversation, message) => {
@@ -1265,7 +1265,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             if (currentIndexInConversation === -1) {
                 throw new Error(`Message ${resolvedMessage.id} not found in conversation ${resolvedConversation.id}`);
             }
-            const isOmniscientUser = DE.user === resolvedCharacter.id && DE.userMode === "debug";
+            const isOmniscientUser = DE.user === resolvedCharacter.id && DE.userMode === "storymaster";
             return findVisibleConversationMessage(DE, resolvedCharacter.id, resolvedConversation, currentIndexInConversation + 1, 1, isOmniscientUser);
         },
         getConversation: async function (conversationId) {
@@ -1589,7 +1589,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
                 // Yes we want to keep updating the perspective of deadEnded characters
 
-                const isOminicientUser = participantId === DE.user && DE.userMode === "debug";
+                const isOminicientUser = participantId === DE.user && DE.userMode === "storymaster";
                 const canReadThoughts = participantChar.canReadThoughts || false;
 
                 if (newMessage.canOnlyBeSeenByCharacters && newMessage.canOnlyBeSeenByCharacters.includes(participantId) === false && !isOminicientUser) {
@@ -1727,7 +1727,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         continue;
                     }
 
-                    const isOminicientUser = participantId === DE.user && DE.userMode === "debug";
+                    const isOminicientUser = participantId === DE.user && DE.userMode === "storymaster";
                     if (addedMessage.canOnlyBeSeenByCharacters && addedMessage.canOnlyBeSeenByCharacters.includes(participantId) === false && !isOminicientUser) {
                         // do not generate anything for this participant, since they cannot see the message
                         continue;
