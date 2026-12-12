@@ -34,6 +34,25 @@ const INVALID_NAMES = ["system", "assistant", "user", "everyone", "nobody",
     "ooc"];
 
 /**
+
+/**
+ * @typedef {Object} DEngineFollowup
+ * @property {Record<string, {
+ *     microInjections: string[],
+ *     microVoices: DEVoiceDescription[],
+ *     injectedActions: Array<{
+ *       action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
+ *       cycle: number,
+ *     }>,
+ * }>} followup
+ * @property {(omit: string[]) => Promise<void>} emotionalUpdate
+ * @property {Array<{
+ *     characterId: string,
+ *     potential: number,
+ * }>} potentialYappers
+ */
+
+/**
  * @param {Partial<DEMinimalCharacterReference>} character 
  * @return {DEMinimalCharacterReference}
  */
@@ -238,6 +257,16 @@ export class DEngine {
         this.talkingTurnRequested = false;
 
         /**
+         * @type {DEngineFollowup | null}
+         */
+        this.lastInterruptedFollowup = null;
+        this.lastInterruptedCycle = 0;
+        /**
+         * @type {string[][]}
+         */
+        this.lastInterruptedAccumulatedInterrupters = [];
+
+        /**
          * @type {((deObject: DEObject, characters: DECompleteCharacterReference, conversation: DEConversation) => Promise<string>) | null}
          */
         this.pseudoConversationSummaryGenerator = null;
@@ -401,12 +430,29 @@ export class DEngine {
             throw new Error("Cannot save current state. Changes are occurring and the state is not stable.");
         }
 
+        const dirtyReason = this.getDirtyReason();
+        if (dirtyReason) {
+            throw new Error(`Cannot save current state. Reason: ${dirtyReason}`);
+        }
+
         const lastSafe = removeUnnecessaryPropertiesFromDE(this.deObject);
         const scriptOrder = this.jsEngine.scriptOrder;
 
         await this.dataManager.setDEObject(lastSafe);
         await this.dataManager.setScriptOrder(scriptOrder);
         return this.dataManager.saveCurrentDatabase(saveName, metadata);
+    }
+
+    getDirtyReason() {
+        if (!this.deObject) {
+            throw new Error("DEngine not initialized, cannot check dirty reason");
+        }
+
+        if (this.lastInterruptedFollowup) {
+            return "There are actions a character is wanting to take that have not been resolved yet (They have been interrupted). You need to let them complete them or leave the conversation before saving.";
+        }
+
+        return null;
     }
 
     /**
@@ -959,23 +1005,29 @@ export class DEngine {
     }
 
     /**
-     * @param {{
-     *    followup: Record<string, {
-     *       microInjections: string[],
-     *       microVoices: DEVoiceDescription[],
-     *       injectedActions: Array<{
-     *          action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
-     *          cycle: number,
-     *       }>,
-     *    }>,
-     *    emotionalUpdate: (omit: string[]) => Promise<void>
-     * }} followup
+     * Process one cycle of character reactions. A speaking turn can trigger further reactions,
+     * so follow-up continues until no character has a reason or requirement to speak.
+     *
+     * @param {DEngineFollowup} followup
+     *   Pending reactions keyed by character ID. microInjections supply prompt text,
+     *   microVoices supply voice descriptions, and injectedActions pair action templates
+     *   with the cycle they became pending. emotionalUpdate(omit) updates eligible
+     *   participants, skipping the supplied character IDs.
      * @param {Record<string, Array<{action: DEResolvedActionPromptInjection, cycle: number}>>} previousInternalStateActions
+     *   Per-character history of resolved actions seen in internal state during this chain.
+     *   Each entry carries the cycle the action became pending. A recurring action uses
+     *   its earliest matching cycle to account for the wait and intervening actors.
      * @param {Record<string, Array<{action: DEResolvedActionPromptInjection, cycle: number}>>} accumulatedExecutedActions
+     *   Per-character history of resolved actions used in earlier turns of this chain,
+     *   paired with the cycle of execution. Matching action and narrativeAction text is
+     *   suppressed on later turns. A narrativeEffect may apply again in a later cycle.
      * @param {number} currentCycle
+     *   Zero-based index of the cycle being processed in this follow-up chain.
      * @param {string[][]} interrupters
-     * @param {string[]} charactersToForceTalk
+     *   Character IDs that acted in each completed cycle, indexed by cycle number.
+     * 
      * @returns {Promise<void>}
+     *   Resolves when the chain finishes or talk is disabled.
      */
     async runFollowUpInteractions(
         followup,
@@ -983,7 +1035,6 @@ export class DEngine {
         accumulatedExecutedActions,
         currentCycle,
         interrupters,
-        charactersToForceTalk,
     ) {
         if (!this.deObject) {
             throw new Error("DEngine not initialized");
@@ -1001,7 +1052,10 @@ export class DEngine {
         }
 
         /**
+         * Working set for speaker selection. Each character has current internal state
+         * and successfully resolved actions alongside the templates they came from.
          * @type {Record<string, {
+         *     characterStillPresent: boolean,
          *     microInjections: string[],
          *     microVoices: DEVoiceDescription[],
          *     internalState: DEInternalDescriptionOfCharacter,
@@ -1016,6 +1070,8 @@ export class DEngine {
         const cleanedFollowup = {};
 
         /**
+         * Read the current internal state for this character. Its action templates start
+         * at this cycle until resolution identifies one already pending in the history.
          * @param {string} charId
          */
         const getInternalStateActionsForChar = async (charId) => {
@@ -1049,6 +1105,8 @@ export class DEngine {
 
         /**
          * 
+         * Resolve the template using its age and the other actors who have acted since
+         * it became pending. Return null if the template cannot resolve for this character.
          * @param {DECompleteCharacterReference} character 
          * @param {{
          *    action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
@@ -1072,6 +1130,8 @@ export class DEngine {
 
             if (injectedAction.fromInternalState) {
                 const previouslySeenActionsForCharacter = previousInternalStateActions[character.id] || [];
+                // Match by action or narrativeAction text. A shared narrativeEffect alone
+                // does not identify a recurring action.
                 const foundSimilarMatches = previouslySeenActionsForCharacter.filter(prev => {
                     // this can never happen but typescript is wrong
                     if (!resolvedAction) {
@@ -1116,6 +1176,8 @@ export class DEngine {
             const { additionalActions, internalState } = await getInternalStateActionsForChar(charId);
 
             cleanedFollowup[charId] = {
+                // make sure they are still being observed by the user in the same conversation
+                characterStillPresent: this.deObject.stateFor[charId].conversationId === this.deObject.stateFor[this.deObject.user].conversationId,
                 microInjections: charFollowup.microInjections,
                 microVoices: charFollowup.microVoices,
                 internalState,
@@ -1123,34 +1185,16 @@ export class DEngine {
             };
         }
 
-        for (const charId of charactersToForceTalk) {
-            if (cleanedFollowup[charId]) {
-                continue;
-            }
-            const character = this.deObject.characters[charId];
-            if (!character) {
-                console.warn(`Character with id ${charId} not found in DEObject, skipping forced talk.`);
-                continue;
-            }
-
-            const { additionalActions, internalState } = await getInternalStateActionsForChar(charId);
-
-            cleanedFollowup[charId] = {
-                microInjections: [],
-                microVoices: [],
-                internalState,
-                injectedActions: (await Promise.all(additionalActions.map(resolveInjectedAction.bind(this, character)))).filter(action => action !== null),
-            };
-        }
-
         /**
+         * Snapshot resolved internal-state actions before deduplication clears fields.
+         * The next cycle needs the original text to recognize actions that recur.
          * @type {Record<string, Array<{action: DEResolvedActionPromptInjection, cycle: number }>>}
          */
         const internalStateActions = {
             ...previousInternalStateActions,
         };
         for (const charId in cleanedFollowup) {
-            const newInternalStateActions = cleanedFollowup[charId].injectedActions.filter((a) => a.fromInternalState).map((a) => ({ action: {...a.resolvedAction}, cycle: a.cycle }));
+            const newInternalStateActions = cleanedFollowup[charId].injectedActions.filter((a) => a.fromInternalState).map((a) => ({ action: { ...a.resolvedAction }, cycle: a.cycle }));
             internalStateActions[charId] = internalStateActions[charId] ? [...internalStateActions[charId], ...newInternalStateActions] : newInternalStateActions;
         }
 
@@ -1218,14 +1262,16 @@ export class DEngine {
         // initiative is a value from 0 to 1; the fuzz window (-0.1 to +0.3) biases upward slightly while
         // still allowing a lower-initiative character to occasionally overtake a higher one.
         /**
-         * @param {string} characterId
+         * @param {string} characterId 
          * @returns {number}
          */
-        const fuzzInitiative = (characterId) => {
+        const fuzzRealInitiative = (characterId) => {
             const character = this.getDEObject().characters[characterId];
-            const initiative = character?.initiative || 0;
+            const realInitiative = followup.potentialYappers.find(entry => entry.characterId === characterId)?.potential || (
+                character.initiative * 0.5
+            );
             const fuzz = Math.random() * 0.5 - 0.1;
-            return initiative + fuzz;
+            return realInitiative + fuzz;
         };
 
         // Okay so this should all be completed in a single cycle somehow, but we can have actions from
@@ -1242,7 +1288,7 @@ export class DEngine {
         // 2. The character that has something with actions and the highest initiative wins, it takes at least 1 action to be considered for this.
         // 3. The character that has microInjections and the highest initiative wins, it takes at least 1 microInjection to be considered for this.
         // 4. The character that has microVoices and the highest initiative wins, it takes at least 1 microVoice to be considered for this.
-        // 5. Pick a random one from charactersToForceTalk sorting by fuzzed initiative.
+        // 5. Pick a random one from charactersToForceTalk sorting by fuzzed initiative and if they had been mentioned in the last unprocessed cycle
 
         // if no character comes out of this, or we don't get the combination, the follow up is completed and it is the user's turn to talk
         // otherwise we run the talk, we calculate side effects and then run follow up again!... until it is all exhaused
@@ -1263,6 +1309,9 @@ export class DEngine {
         for (const charId in cleanedFollowup) {
             const charFollowup = cleanedFollowup[charId];
             for (let i = 0; i < charFollowup.injectedActions.length; i++) {
+                if (!charFollowup.characterStillPresent) {
+                    continue;
+                }
                 const injectedAction = charFollowup.injectedActions[i];
                 if (
                     // an action that can be delivered through narration
@@ -1286,7 +1335,6 @@ export class DEngine {
                 // we have at least two characters with a combinable narrative action, those now take priority over any other action
 
                 // will be the same because they won't talk in this hybrid action
-                const nextCharactersToForceTalk = charactersToForceTalk;
                 const nextInterrupters = [...interrupters, [...characters]];
                 const nextCycle = currentCycle + 1;
 
@@ -1295,10 +1343,11 @@ export class DEngine {
                 // fields, and the original action objects may be referenced elsewhere in the app/game
                 // state. mutating them in place would corrupt that deep source, so we only ever touch
                 // our own shallow copies here.
-                /** @type {typeof followup} */
+                /** @type {DEngineFollowup} */
                 const nextFollowup = {
                     followup: {},
-                    emotionalUpdate: async (omit) => {},
+                    emotionalUpdate: async (omit) => { },
+                    potentialYappers: followup.potentialYappers,
                 };
                 for (const charId in followup.followup) {
                     const charFollowup = followup.followup[charId];
@@ -1354,47 +1403,95 @@ export class DEngine {
                 // TODO make brand new special mode narration talk
                 // TODO run side effects and alter nextFollowup accordingly
                 // TODO run follow up again until exhausted
-                return await this.runFollowUpInteractions(nextFollowup, internalStateActions, nextExecutedActions, nextCycle, nextInterrupters, nextCharactersToForceTalk);
+                return await this.runFollowUpInteractions(nextFollowup, internalStateActions, nextExecutedActions, nextCycle, nextInterrupters);
             }
         }
 
-        const charactersWithActions = Object.keys(cleanedFollowup).filter(charId => cleanedFollowup[charId].injectedActions.filter((a) => a.resolvedAction.action || a.resolvedAction.narrativeAction).length > 0);
+        // A narrativeEffect can accompany a turn, but on its own it gives no action priority.
+        const charactersWithActions = Object.keys(cleanedFollowup).filter(charId => cleanedFollowup[charId].characterStillPresent && cleanedFollowup[charId].injectedActions.filter((a) => a.resolvedAction.action || a.resolvedAction.narrativeAction).length > 0);
         let winner = "";
 
         if (charactersWithActions.length > 0) {
-            const initiative = charactersWithActions.map(charId => ({ charId, fuzzedInitiative: fuzzInitiative(charId) }));
+            const initiative = charactersWithActions.map(charId => ({ charId, fuzzedInitiative: fuzzRealInitiative(charId) }));
             winner = initiative.sort((a, b) => b.fuzzedInitiative - a.fuzzedInitiative)[0].charId;
         }
 
         if (!winner) {
-            const charactersWithMicroInjections = Object.keys(cleanedFollowup).filter(charId => cleanedFollowup[charId].microInjections.length > 0);
+            const charactersWithMicroInjections = Object.keys(cleanedFollowup).filter(charId => cleanedFollowup[charId].characterStillPresent && cleanedFollowup[charId].microInjections.length > 0);
             if (charactersWithMicroInjections.length > 0) {
-                const initiative = charactersWithMicroInjections.map(charId => ({ charId, fuzzedInitiative: fuzzInitiative(charId) }));
+                const initiative = charactersWithMicroInjections.map(charId => ({ charId, fuzzedInitiative: fuzzRealInitiative(charId) }));
                 winner = initiative.sort((a, b) => b.fuzzedInitiative - a.fuzzedInitiative)[0].charId;
             }
         }
 
         if (!winner) {
-            const charactersWithMicroVoices = Object.keys(cleanedFollowup).filter(charId => cleanedFollowup[charId].microVoices.length > 0);
+            const charactersWithMicroVoices = Object.keys(cleanedFollowup).filter(charId => cleanedFollowup[charId].characterStillPresent && cleanedFollowup[charId].microVoices.length > 0);
             if (charactersWithMicroVoices.length > 0) {
-                const initiative = charactersWithMicroVoices.map(charId => ({ charId, fuzzedInitiative: fuzzInitiative(charId) }));
+                const initiative = charactersWithMicroVoices.map(charId => ({ charId, fuzzedInitiative: fuzzRealInitiative(charId) }));
                 winner = initiative.sort((a, b) => b.fuzzedInitiative - a.fuzzedInitiative)[0].charId;
             }
         }
 
+        let winnerWasYapper = false;
         if (!winner) {
-            const initiative = charactersToForceTalk.map(charId => ({ charId, fuzzedInitiative: fuzzInitiative(charId) }));
+            const initiative = followup.potentialYappers.map(yap => ({ charId: yap.characterId, fuzzedInitiative: fuzzRealInitiative(yap.characterId) }));
             if (initiative.length > 0) {
+                winnerWasYapper = true;
                 winner = initiative.sort((a, b) => b.fuzzedInitiative - a.fuzzedInitiative)[0].charId;
             }
         }
 
-        if (!winner) {
-            await followup.emotionalUpdate([]);
+        // Get rid of any characters that are no longer present in the conversation, so they don't get to act or update their emotions.
+        for (const charId in cleanedFollowup) {
+            if (!cleanedFollowup[charId].characterStillPresent) {
+                // TODO, resolve actions for characters that are no longer present?... how?...
+            }
+        }
+
+        // user's turn
+        if (!winner || winner === this.deObject.user || this.talkingTurnRequested) {
+
+            // With no speaker to handle separately, or the speaker being the user, apply all eligible emotional updates.
+            if (!winner) {
+                // this is a full solve
+                await followup.emotionalUpdate([]);
+                this.lastInterruptedFollowup = null;
+                this.lastInterruptedAccumulatedInterrupters = [];
+                this.lastInterruptedCycle = 0;
+            } else {
+                // whichever mode, we don't want to update the user, so we omit them from the emotional update.
+                await followup.emotionalUpdate([winner]);
+
+                // we can assume there are no unresolved actions if the winner was a yapper, because yappers don't have actions, so we only need to check for unresolved actions if the winner was not a yapper.
+                // realistically it is possible that there are follow up actions in the followup but that did not make it to cleanedFollowup
+                // because they were not resolved, for some reason; so by checking that they were not a yapper we can assume that everything
+                // was resolved before handing it to the user
+                const hasUnresolvedActions = !winnerWasYapper && Object.keys(followup.followup).some(charId => cleanedFollowup[charId].characterStillPresent && followup.followup[charId].injectedActions.length > 0);
+                if (hasUnresolvedActions) {
+                    this.lastInterruptedFollowup = {
+                        ...followup,
+                    };
+                    this.lastInterruptedFollowup.followup = { ...followup.followup };
+
+                    for (const charId of Object.keys(cleanedFollowup)) {
+                        if (!cleanedFollowup[charId].characterStillPresent) {
+                            delete this.lastInterruptedFollowup.followup[charId];
+                        }
+                    }
+
+                    this.lastInterruptedAccumulatedInterrupters = [...interrupters, [winner]];
+                    this.lastInterruptedCycle = currentCycle + 1;
+                } else {
+                    this.lastInterruptedFollowup = null;
+                    this.lastInterruptedAccumulatedInterrupters = [];
+                    this.lastInterruptedCycle = 0;
+                }
+            }
             // we are done
             return;
         }
 
+        // The speaking turn handles the winner separately from the other participants.
         await followup.emotionalUpdate([winner]);
 
         // single character mode...
@@ -1405,7 +1502,7 @@ export class DEngine {
             microVoices: [],
         };
 
-        const nextCharactersToForceTalk = charactersToForceTalk.filter(charId => charId !== winner);
+        // Future action resolutions count this speaker among the actors in this cycle.
         const nextInterrupters = [...interrupters, [winner]];
         const nextCycle = currentCycle + 1;
 
@@ -1416,13 +1513,22 @@ export class DEngine {
             followup: {
                 ...followup.followup
             },
-            emotionalUpdate: async (omit) => {},
+            emotionalUpdate: async (omit) => { },
+            potentialYappers: [],
         };
+
+        // Clear the prompts consumed by this turn. Other characters keep their pending prompts.
         nextFollowup.followup[winner] = {
             injectedActions: [],
             microInjections: [],
             microVoices: [],
         };
+
+        for (const charId of Object.keys(nextFollowup.followup)) {
+            if (!cleanedFollowup[charId].characterStillPresent) {
+                delete nextFollowup.followup[charId];
+            }
+        }
 
         await talk(this, this.deObject.characters[winner], {
             injectedActions: winnerFollowup.injectedActions.map(entry => entry.resolvedAction),
@@ -1430,7 +1536,8 @@ export class DEngine {
             microInjections: winnerFollowup.microInjections,
             microVoices: winnerFollowup.microVoices,
         });
-        
+
+        // Record the resolved fields supplied to talk, tagged with the cycle they were used.
         const nextExecutedActions = {
             ...accumulatedExecutedActions,
             [winner]: [
@@ -1440,7 +1547,8 @@ export class DEngine {
         };
 
         const sideEffectsFollowUp = await this.calculateSideEffects({ moveTimeForwards: true }, nextCycle, nextInterrupters, winner);
-        
+
+        // Append reactions triggered by this turn to any prompts still waiting for that character.
         for (const charId of Object.keys(sideEffectsFollowUp.followup)) {
             if (!sideEffectsFollowUp.followup[charId]) {
                 nextFollowup.followup[charId] = sideEffectsFollowUp.followup[charId];
@@ -1462,9 +1570,11 @@ export class DEngine {
             }
         }
 
+        // The next cycle applies emotional updates for the conversation after this turn.
         nextFollowup.emotionalUpdate = sideEffectsFollowUp.emotionalUpdate;
+        nextFollowup.potentialYappers = sideEffectsFollowUp.potentialYappers;
 
-        return await this.runFollowUpInteractions(nextFollowup, internalStateActions, nextExecutedActions, nextCycle, nextInterrupters, nextCharactersToForceTalk);
+        return await this.runFollowUpInteractions(nextFollowup, internalStateActions, nextExecutedActions, nextCycle, nextInterrupters);
     }
 
     /**
@@ -1563,6 +1673,85 @@ export class DEngine {
         const { destroyedItemIds: destroyedItems } = await calculatePhysicalChanges(this);
 
         /**
+         * @type {Array<{
+         *    potential: number,
+         *    characterId: string,
+         * }>}
+         * 
+         * these will be high initiative characters, either they are just awfully highly social. 0.5 out of their initiative, aka 50%
+         * if they are mentioned in dialogue they get +0.5 yap potential, if they are mentioned in narrative they get +0.25 yap potential
+         */
+        const potentialYappers = [];
+
+        for (const characterId of lastMessages.conversingCharacters) {
+            const character = this.getDEObject().characters[characterId];
+            if (character.id === characterIdThatJustTalked) {
+                continue;
+            }
+
+            const lastMessagesFromThisCharactersPerspective = await getStoryFragment(this, character, {
+                msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
+                perspective: "character",
+            });
+
+            const mentionedCharactersInNarration = new Set();
+            const mentionedCharactersInDialogue = new Set();
+
+            for (const message of lastMessagesFromThisCharactersPerspective.messages) {
+                for (const fragment of message.content) {
+                    if (fragment.type === "narration" || fragment.type === "thought") {
+                        // psychic powers, they are reading other characters' minds, so they can be mentioned in thoughts too
+                        // we treat it as if mentioned in narration, because it is not a direct dialogue, but it is still a mention
+                        const fragmentData = fragment.perceivedFragments ?? fragment.objectiveFragments;
+                        for (const subFragment of fragmentData) {
+                            if (typeof subFragment === "object" && subFragment.identifiers.includes(characterId)) {
+                                mentionedCharactersInNarration.add(characterId);
+                            }
+                        }
+                    } else if (fragment.type === "dialogue" || fragment.type === "auditory-hallucination") {
+                        // psychic powers, they are reading other characters' minds, so they can be mentioned in thoughts because
+                        // a voice mentioned them directly, so we treat it as if mentioned in dialogue, because it is a direct dialogue, but it is still a mention
+                        const fragmentData = fragment.perceivedFragments ?? fragment.objectiveFragments;
+                        for (const subFragment of fragmentData) {
+                            if (subFragment.type === "dialogue") {
+                                for (const subSubFragment of subFragment.fragments) {
+                                    if (typeof subSubFragment === "object" && subSubFragment.identifiers.includes(characterId)) {
+                                        mentionedCharactersInDialogue.add(characterId);
+                                    }
+                                }
+                            } else if (subFragment.type === "narration") {
+                                for (const subSubFragment of subFragment.fragments) {
+                                    if (typeof subSubFragment === "object" && subSubFragment.identifiers.includes(characterId)) {
+                                        mentionedCharactersInNarration.add(characterId);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let yapPotential = 0;
+            if (mentionedCharactersInDialogue.has(characterId)) {
+                yapPotential += 0.5;
+            } else if (mentionedCharactersInNarration.has(characterId)) {
+                yapPotential += 0.25;
+            }
+
+            if (character.id !== this.getDEObject().user && this.getDEObject().playMode === "instruct") {
+                // we don't want to make the user talk more, if they are in the
+                // instruct mode, because their initative will fully depend on request talking
+                // turn button
+                yapPotential += character.initiative * 0.5;
+            }
+
+            potentialYappers.push({
+                potential: yapPotential,
+                characterId,
+            });
+        }
+
+        /**
          * @param {string[]} omit
          */
         const emotionalUpdate = async (omit) => {
@@ -1587,23 +1776,14 @@ export class DEngine {
         }
 
         /**
-         * @type {{
-         *    followup: Record<string, {
-         *       microInjections: string[],
-         *       microVoices: DEVoiceDescription[],
-         *       injectedActions: Array<{
-         *          action: DEActionPromptInjection<DEStringTemplateCharOnlyForAction>,
-         *          cycle: number,
-         *       }>
-         *    }>,
-         *    emotionalUpdate: (omit: string[]) => Promise<void>,
-         * }}
+         * @type {DEngineFollowup}
          */
         const results = {
             followup: {
 
             },
             emotionalUpdate,
+            potentialYappers,
         }
 
         await learnNames(this);
@@ -1858,6 +2038,9 @@ export class DEngine {
 
             await this.informDEObjectUpdated();
 
+
+            const charactersStart = sceneObject.whoStarts === "characters";
+
             this.inform("info", "Pre-calculating side effects...");
             const nextFollowUpInfo = await this.calculateSideEffects({
                 moveTimeForwards: !preselectedTimeAtSceneStart,
@@ -1865,15 +2048,19 @@ export class DEngine {
 
             await this.informDEObjectUpdated();
 
-            const charactersStart = sceneObject.whoStarts === "characters";
+            if (charactersStart) {
+                nextFollowUpInfo.potentialYappers = nextFollowUpInfo.potentialYappers.filter(yapper => yapper.characterId !== this.getDEObject().user);
 
-            if (Object.values(nextFollowUpInfo.followup).some(followup => followup.injectedActions.length) || charactersStart) {
-                await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], expectedParticipants.filter(charId => charId !== this.getDEObject().user));
-            } else if (sceneObject.whoStarts === "user") {
-                // user starts, nothing to do, just wait for user input
-            } else {
-                // natural, none to force to talk, let them talk naturally
-                await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], []);
+                for (const characterId of conversation.participants) {
+                    if (characterId !== this.getDEObject().user && !nextFollowUpInfo.potentialYappers.find(yapper => yapper.characterId === characterId)) {
+                        const character = this.getDEObject().characters[characterId];
+                        nextFollowUpInfo.potentialYappers.push({ characterId, potential: character.initiative * 0.5 });
+                    }
+                }
+            }
+
+            if (sceneObject.whoStarts !== "user") {
+                await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, []);
             }
 
             scene.sceneReady && await scene.sceneReady(scene);
@@ -1903,7 +2090,7 @@ export class DEngine {
         }
     }
 
-    async continueSimulating() {
+    async continueScene() {
         if (!this.deObject) {
             throw new Error("DEngine not initialized");
         } else if (!this.inferenceAdapter) {
@@ -1935,12 +2122,46 @@ export class DEngine {
                 console.warn("Inference adapter failed to initialize, continuing anyway. Error:", error);
             }
 
-            this.inform("info", "Pre-calculating side effects...");
+            this.inform("info", "Calculating side effects...");
+
             const nextFollowUpInfo = await this.calculateSideEffects({
                 moveTimeForwards: true,
-            }, 0, [], null);
+            }, this.lastInterruptedCycle, this.lastInterruptedAccumulatedInterrupters, this.deObject.user);
+
+            if (this.lastInterruptedFollowup) {
+                for (const charId of Object.keys(this.lastInterruptedFollowup)) {
+                    if (!nextFollowUpInfo.followup[charId]) {
+                        nextFollowUpInfo.followup[charId] = this.lastInterruptedFollowup.followup[charId];
+                    } else {
+                        nextFollowUpInfo.followup[charId] = {
+                            injectedActions: [
+                                ...(nextFollowUpInfo.followup[charId]?.injectedActions || []),
+                                ...(this.lastInterruptedFollowup.followup[charId].injectedActions || []),
+                            ],
+                            microInjections: [
+                                ...(nextFollowUpInfo.followup[charId]?.microInjections || []),
+                                ...(this.lastInterruptedFollowup.followup[charId].microInjections || []),
+                            ],
+                            microVoices: [
+                                ...(nextFollowUpInfo.followup[charId]?.microVoices || []),
+                                ...(this.lastInterruptedFollowup.followup[charId].microVoices || []),
+                            ],
+                        }
+                    }
+                }
+            }
+
             await this.informDEObjectUpdated();
-            await this.runFollowUpInteractions(nextFollowUpInfo, {}, {}, 0, [], []);
+            await this.runFollowUpInteractions(
+                nextFollowUpInfo,
+                // we are allowing here for repeat actions
+                // I think it will be fine to let this happen and repeat
+                // after the user has taken their turn.
+                {},
+                {},
+                this.lastInterruptedCycle,
+                this.lastInterruptedAccumulatedInterrupters,
+            );
 
             if (ownsBackup) {
                 await this.clearBackupDEObject();
@@ -2019,8 +2240,12 @@ export class DEngine {
         throw new Error(`Play mode ${playMode} not supported yet`);
     }
 
-    async requestTurn() {
+    requestTurn() {
         this.talkingTurnRequested = true;
+    }
+
+    hasRequestedTurn() {
+        return this.talkingTurnRequested;
     }
 
     /**
