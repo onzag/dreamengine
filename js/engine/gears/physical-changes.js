@@ -103,7 +103,7 @@ export default async function calculatePhysicalChanges(engine) {
         perspective: "story-master",
     });
 
-    const messages = convertMessagesToSimpleList("objective", lastCycleMessagesInfo.messages);
+    const messages = convertMessagesToSimpleList("objective", lastCycleMessagesInfo.messages, null);
 
     // 1. CATACLYSM: ask if there has been a cataclysm, explosion, or any other event that could have destroyed all the items in the story fragment.
     //    1.1. Ask if the items were merely broken/damaged or deleted from existence.

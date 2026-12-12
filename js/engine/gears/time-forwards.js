@@ -198,7 +198,7 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
         {
             system: systemPrompt,
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList("objective", untimedFragements),
+            messages: convertMessagesToSimpleList("objective", untimedFragements, null),
             contextInfoAfter: null,
         }
     );

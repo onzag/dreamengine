@@ -51,7 +51,7 @@ export function mergeVoicesFrom(a, b) {
             const bDesc = (b.description ? typeof b.description === "function" ? await b.description(info) : b.description : "").trim();
 
             if (aDesc && bDesc) {
-                return aDesc + ". " + bDesc;
+                return aDesc + ", " + bDesc;
             }
             return aDesc || bDesc;
         }) : descriptionOfHigherDominance,
@@ -76,6 +76,21 @@ export function mergeVoicesFrom(a, b) {
             probability: Math.max(a.dialogueLikelihood?.probability ?? 1, b.dialogueLikelihood?.probability ?? 1),
             negationReason: (a.dialogueLikelihood?.negationReason && b.dialogueLikelihood?.negationReason) ? `${a.dialogueLikelihood.negationReason}, ${b.dialogueLikelihood.negationReason}` : (a.dialogueLikelihood?.negationReason || b.dialogueLikelihood?.negationReason || ""),
         },
+        hallucinations: {
+            voices: {
+                ...a.hallucinations?.voices,
+                ...b.hallucinations?.voices,
+            },
+        },
+        thinkingEffect: (a.thinkingEffectDominance || 0) === (b.thinkingEffectDominance || 0) ? async (info) => {
+            const aEffect = (a.thinkingEffect ? typeof a.thinkingEffect === "function" ? await a.thinkingEffect(info) : a.thinkingEffect : "").trim();
+            const bEffect = (b.thinkingEffect ? typeof b.thinkingEffect === "function" ? await b.thinkingEffect(info) : b.thinkingEffect : "").trim();
+            if (aEffect && bEffect) {
+                return aEffect + ", " + bEffect;
+            }
+            return aEffect || bEffect;
+        } : (a.thinkingEffectDominance || 0) > (b.thinkingEffectDominance || 0) ? a.thinkingEffect : b.thinkingEffect,
+        thinkingEffectDominance: Math.max(a.thinkingEffectDominance || 0, b.thinkingEffectDominance || 0),
     };
 
     if ((newOne.soundsDominance || 0) < (b.soundsDominance || 0)) {
@@ -222,7 +237,7 @@ export function reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRang
  * three sounds. Each sound roll starts from the beginning of the randomized
  * list, so the same sound can be selected more than once.
  *
- * @param {DEVoiceDescription} voice
+ * @param {DEVoiceDescription | DEVoiceHallucinationDescription} voice
  * @returns {{forcedMode: string | null; forcedSounds: string[]}}
  */
 export function selectForcedVoiceEffects(voice) {

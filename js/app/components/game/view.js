@@ -46,7 +46,7 @@ export class GameView extends HTMLElement {
          */
         this.currentConversationMessage = null;
         /**
-         * @type {DEConversationMessageDialogue | DEConversationMessageNarration | DEConversationMessageThought | null}
+         * @type {DEConversationMessage['content'][number] | null}
          */
         this.currentConversationMessageContent = null;
         /**
@@ -63,7 +63,7 @@ export class GameView extends HTMLElement {
          */
         this.nextConversationMessage = null;
         /**
-         * @type {DEConversationMessageDialogue | DEConversationMessageNarration | DEConversationMessageThought | null}
+         * @type {DEConversationMessage['content'][number] | null}
          */
         this.nextConversationMessageContent = null;
         /**
@@ -80,7 +80,7 @@ export class GameView extends HTMLElement {
          */
         this.prevConversationMessage = null;
         /**
-         * @type {DEConversationMessageDialogue | DEConversationMessageNarration | DEConversationMessageThought | null}
+         * @type {DEConversationMessage['content'][number] | null}
          */
         this.prevConversationMessageContent = null;
         /**

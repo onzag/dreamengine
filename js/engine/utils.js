@@ -497,7 +497,13 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 contextInfoBefore,
                 contextInfoAfter: null,
                 remarkUnprocessedMessagesForAnalysis: false,
-                messages: options.addStory !== "none" ? convertMessagesToSimpleList(options.addStory, messagesToAnalyze ? messagesToAnalyze.messages : []) : [],
+                messages: options.addStory !== "none" ? convertMessagesToSimpleList(
+                    options.addStory,
+                    messagesToAnalyze ? messagesToAnalyze.messages : [],
+                    // if objective the perspective is null so it shows hallucinations as they are
+                    // if not then we use the character's perspective so hallucinations appear as normal dialogue
+                    options.addStory === "objective" ? null : resolvedCharacter.id,
+                ) : [],
             });
 
             return customAgent;
@@ -1623,21 +1629,13 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
                 const lyricalEffectsToUse = options.lyricalEffects ?? DE.narrationStyle.lyricalEffects ?? [];
 
-                // TODO apply the lyricism
-                // const fixedUpResults = await engine.inferenceAdapter.applyLyricism(engine.deObject, participantChar, relevantCharacters, generatedResults, {
-                //     lyricism: lyricism === "auto" ? "none" : lyricism,
-                //     lyricalEffects: [...(baseVoice?.narrationStyle?.lyricalEffects || []), ...(engine.deObject.narrationStyle?.lyricalEffects || [])],
-                //     avoidWords: [],
-                //     useWords: [],
-                // });
-
                 /**
-                 * @type {Array<DEConversationMessageDialogue | DEConversationMessageNarration | DEConversationMessageThought>}
+                 * @type {Array<DEConversationMessageDialogue | DEConversationMessageNarration | DEConversationMessageThought | DEConversationMessageHallucination>}
                  */
                 let perspectiveMessage = [];
 
                 for (const dialogueOrNarration of message.content) {
-                    if (dialogueOrNarration.type === "dialogue") {
+                    if (dialogueOrNarration.type === "dialogue" || (dialogueOrNarration.type === "auditory-hallucination" && (isOminicientUser || canReadThoughts || (emitterChar && emitterChar.id === participantChar.id)))) {
                         const resultOfDialogueInPerspectiveDisplayFragments = dialogueOrNarration.displayFragments ?
                             await putDialogueInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
                         const resultOfDialogueInPerspectivePerceivedFragments = dialogueOrNarration.perceivedFragments ?
@@ -3251,6 +3249,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 null,
                 true,
                 null,
+                null,
             );
             return result[0];
         },
@@ -3270,6 +3269,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 "unknown",
                 null,
                 true,
+                null,
                 null,
             );
             return result[0].replace("Story Master: ", "");

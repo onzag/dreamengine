@@ -916,6 +916,43 @@ declare interface DEVoiceMode extends DEVoiceModeMin {
     }>>;
 }
 
+declare interface DEVoiceHallucinationDescription {
+    /**
+     * Description of the voice and how it behaves, for example, "a deep, menacing voice that whispers threats and insults <character-1:Jonh>" or "a high-pitched, childlike voice that giggles and sings"
+     */
+    description: DEStringTemplateCharOnly;
+
+    /**
+     * The probability of the auditory hallucination occurring, a number between 0 and 1
+     */
+    probability: number;
+
+    /**
+     * The sounds that a character can make
+     */
+    sounds: DEVoiceSound[];
+    /**
+     * voice modes that the voice can take, for example, whispering, screaming, singing, etc... these are used to describe how the character sounds when they are in a specific mode, for example, if the character is whispering, the description template can be "whispering {{char}} says: {{message}}"
+     * do not add normal or natural in this mode and that's assumed these are modifiers that will appear in the LLM created messages from time to time, normal or natural is considered the default
+     * and shouldn't be added to the list of modes
+     */
+    modes: DEVoiceMode[];
+
+    /**
+     * A mumber from 0 to 1 that represents the likelihood of a dialogue to be "sound only" no text, just sounds
+     * 
+     * default 0.0
+     */
+    soundOnlyBias?: number;
+    /**
+     * A number from 0 to 1 that represents the likelihood of a dialogue to contain narrative beats
+     * 0 means no narrative beats ever appear, 1 means narrative beats always appear, and 0.5 means narrative beats appear half the time
+     * 
+     * default 0.5
+     */
+    narrativeBeatsBias?: number;
+};
+
 /**
  * Normally a character voice will work as following:
  * 
@@ -934,6 +971,7 @@ declare interface DEVoiceDescription {
      * true is equivalent to setting dialoguelikelihood to zero as well
      */
     mute: boolean;
+
     /**
      * The likelihood of the character to use dialogue in each turn with this voice a number from 0 to 1, basically 0 is the same as mute
      * but mute is a hard mute (can't talk at all) while this is a decision to use dialogue or not, for example, a character may be very shy and only talk 10% of the time, so this would be 0.1
@@ -963,6 +1001,27 @@ declare interface DEVoiceDescription {
          */
         negationIsNarrativeEffect?: boolean;
     };
+
+    /**
+     * Auditory hallucinations that the character may experience
+     */
+    hallucinations?: {
+        voices: {
+            [voiceName: string]: DEVoiceHallucinationDescription;
+        },
+    };
+
+    /**
+     * The way the character thinks and reasons normally
+     */
+    thinkingEffect?: DEStringTemplateCharOnly;
+
+    /**
+     * The dominance of the thinking effect, if not specified defaults to zero,
+     * meaning it will merge with other thinking effects that are also the same
+     * number, if it is higher than other thinking effects, it will override them, if it is lower, it will be overridden by them
+     */
+    thinkingEffectDominance?: number;
 
     /**
      * A list of words that the character commonly uses.
@@ -1373,14 +1432,10 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
     /**
      * Schizophrenia behaviours, this is an overly simplified representation of schizophrenia that can affect characters
      * and it is used to create perception rewrites, it can also be used to simulate voices and hallucinations
+     * 
+     * Please check the voice for also specifying auditory hallucinations
      */
     schizophrenia: null | {
-        voices: {
-            [voiceName: string]: {
-                description: DEStringTemplateCharOnly;
-                probability: number;
-            }
-        },
         /**
          * The way the character perceives reality altered as, for example
          * they might have objectiveEffect as them being aggressive but might perceive themselves as being calm and friendly, so the perception rewrite is how they perceive themselves, while the objective effect is how they actually are
@@ -1403,10 +1458,6 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
          */
         objectiveEffect: DEStringTemplateCharOnly;
         /**
-         * How likely is the objective effect to happen when a delusional trigger happens, a number between 0 and 1, higher means more likely to happen
-         */
-        objectiveEffectProbability: number;
-        /**
          * The way it affects how the character thinks and prepares for actions
          */
         thinkingEffect: DEStringTemplateCharOnly;
@@ -1415,6 +1466,16 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
          * but a perception rewrite can happen without the objective effect happening, so this is a separate probability that is checked after the objective effect probability
          */
         perceptionRewriteProbability: number;
+        /**
+         * How likely is the objective effect to happen when a delusional trigger happens, a number between 0 and 1, higher means more likely to happen
+         * 
+         * This represents a random chance probability, for triggers use, objectiveEffectTrigger
+         */
+        objectiveEffectProbability: number;
+        /**
+         * The trigger that causes the objective effect to happen, for example, if the character is triggered by a specific word or phrase, or if they are triggered by a specific action or event
+         */
+        objectiveEffectTrigger: DEStringTemplateCharOnly | null;
     };
     /**
      * The crux of the engine, the states that define the character's behaviours
@@ -1638,7 +1699,7 @@ declare type DEStoryFragmentMatchResult<TKey extends "theme" | "statement"> = {
 
 declare interface DEStoryFragment {
     messages: Array<{
-        content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>;
+        content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>;
         name: string;
         characterId: string | null;
         storyMaster: boolean;
@@ -3277,6 +3338,30 @@ declare interface DEConversationMessageThought {
     displayFragments?: Array<DEConversationMessageNarrationFragment>;
 }
 
+declare interface DEConversationMessageHallucination {
+    type: "auditory-hallucination";
+    /**
+     * Name of the voice that emitted this
+     */
+    voiceName: string;
+    /**
+     * The objective fragments of the dialogue, these are the fragments as they actually happened in the world
+     */
+    objectiveFragments: Array<DEConversationMessageDialogueFragment>;
+    /**
+     * The fragments from the perspective of the character that listened to this message, usually these
+     * are not defined unless the character has schizophrenia or other mental condition that alters their
+     * perception of reality
+     */
+    perceivedFragments?: Array<DEConversationMessageDialogueFragment>;
+    /**
+     * Embellished fragments that are displayed in the UI, these are embellished either from
+     * objective or perceived fragments, and are usually embellished to make the dialogue more interesting
+     */
+    displayFragments?: Array<DEConversationMessageDialogueFragment>;
+}
+
+
 declare interface DEConversationMessageDialogue {
     type: "dialogue";
     /**
@@ -3350,7 +3435,7 @@ declare interface DEConversationMessage {
     /**
      * The content of the message
      */
-    content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>;
+    content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>;
     /**
      * Hidden content, metadata, etc...
      */
@@ -3401,7 +3486,7 @@ declare interface DEConversationMessage {
      * Normally it won't have the thoughts of other characters
      */
     perspectiveMessageByCharacterId: {
-        [characterId: string]: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>;
+        [characterId: string]: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>;
     };
 
     /**
@@ -3965,8 +4050,6 @@ declare interface DENarrationStyle {
      * 
      * Contagion is recommended to be used in moments of high drama, where the drama of one character, say it having high lyricism because
      * it is trying to make a epic scene or speech, can affect the other characters so it is kept in the same tone and style
-     * 
-     * TODO implement
      */
     contagion: number;
 }
@@ -5887,6 +5970,16 @@ declare interface DEObject {
      * The narration style of the world
      */
     narrationStyle: DENarrationStyle;
+
+    /**
+     * A narration style that was last contagied during conversation
+     * to another character
+     */
+    lastContagiedNarrationStyle: {
+        byCharacterId: string;
+        narrationStyle: DENarrationStyle;
+    } | null;
+    
     /**
      * The rules that govern the world simulation
      * these are used to guide the world simulation LLM reasoning

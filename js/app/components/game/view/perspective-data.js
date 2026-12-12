@@ -5,12 +5,13 @@ import { emotionsGrouped } from '../../../../engine/util/emotions.js';
 /** Select from snapshot assets, preserving the message portrait's emotion fallback order.
  * @param {Pick<DEPerspectiveCharacter, 'metadata' | 'primaryEmotion'> | null | undefined} character
  * @param {DEEmotionNames | null} [emotion]
+ * @param {string} [voiceName] Hallucination voice whose portraits belong to this character.
  * @returns {string}
  */
-export function getCharacterPortrait(character, emotion = character?.primaryEmotion) {
+export function getCharacterPortrait(character, emotion = character?.primaryEmotion, voiceName) {
     const primaryEmotion = emotion || 'neutral';
     const relatedEmotions = Object.values(emotionsGrouped).find(group => group.includes(primaryEmotion)) || [];
-    const assets = character?.metadata.assets;
+    const assets = voiceName === undefined ? character?.metadata.assets : character?.metadata.hallucinationAssets?.[voiceName];
     return [primaryEmotion, ...relatedEmotions, 'neutral'].map(key => assets?.[key]).find(Boolean) || '';
 }
 

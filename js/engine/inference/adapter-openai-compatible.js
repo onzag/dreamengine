@@ -131,18 +131,38 @@ function formatVoiceTags(tags) {
     return tags.map((tag) => `[${tag}]`).join(", ");
 }
 
+/** @param {string} voiceName */
+function hallucinationSpeaker(voiceName) {
+    return `<null:${voiceName}>`;
+}
+
 /**
  * @param {DEObject} DE
  * @param {DECompleteCharacterReference} character
  * @param {import('./base.js').StoryFragmentStep & {primaryEmotion: string, emotionalRange: string[]}} options
  * @param {boolean} includeThirdPersonBeat
  * @param {boolean} soundOnly - Whether the dialogue should be sound-only
- * @returns {string}
+ * @returns {Promise<string>}
  */
-function buildNextMessageInstructions(DE, character, options, includeThirdPersonBeat, soundOnly) {
+async function buildNextMessageInstructions(DE, character, options, includeThirdPersonBeat, soundOnly) {
     const instructions = [];
 
     const formattedCharacterName = DE.utils.templates.formatCharacterName(character);
+
+    if (options.type === "auditory-hallucination") {
+        const speaker = hallucinationSpeaker(options.voiceName);
+        instructions.push(`Write exactly one line beginning with "${speaker}: ". Only ${formattedCharacterName} hears ${options.voiceName}. Write from the voice's perspective and leave the listener's response for the next fragment.`);
+        instructions.push(`Let this description guide the voice's personality, behavior, and delivery: ${options.voiceDescription}`);
+        instructions.push("The voice has no physical presence. It can comment on the scene or draw attention to a person or object, but it cannot touch anything, change the surroundings, or decide how anyone reacts.");
+        instructions.push(soundOnly
+            ? "Use square-bracketed voice tags for a nonverbal reaction. Omit spoken words and spelled-out sounds."
+            : "Write what the listener hears the voice say.");
+        instructions.push(includeThirdPersonBeat
+            ? "You may insert one brief third-person beat between phrases or tags on the same line, wrapped in asterisks. Describe only a perceived cue, such as a whisper seeming to come from beside someone."
+            : "Omit action beats and asterisks.");
+        instructions.push(buildVoiceTagInstructions({ ...options, primaryEmotion: null }, soundOnly));
+        return `# Write the next message like this\n\n${instructions.join(" ")}`;
+    }
 
     if (options.type === "narration") {
         instructions.push(`Write the next passage as very concise one paragraph of third-person narration wrapped in asterisks (*). Keep everyone, including ${formattedCharacterName}, in the third person, and describe ${formattedCharacterName}'s actions, feelings, and surroundings as an outside observer.`);
@@ -163,8 +183,26 @@ function buildNextMessageInstructions(DE, character, options, includeThirdPerson
             }
         }
         instructions.push(buildVoiceTagInstructions(options, soundOnly));
-        if (options.voiceDescription) {
-            instructions.push(options.voiceDescription);
+        if (options.voice) {
+            /**
+             * @type {string | null}
+             */
+            let voiceDescription = null;
+            if (!options.voice.mute) {
+                if (options.voice.description) {
+                    const description = typeof options.voice.description === "string" ? options.voice.description : await options.voice.description({
+                        char: character,
+                        // @ts-ignore
+                        emotion: options.primaryEmotion,
+                    });
+                    if (description) {
+                        voiceDescription = description;
+                    }
+                }
+            }
+            if (voiceDescription) {
+                instructions.push(voiceDescription);
+            }
         }
     } else if (options.type === "thought") {
         instructions.push(`Write EXACTLY ONE line of ${formattedCharacterName}'s internal thoughts, beginning with "${formattedCharacterName} (thought):".`);
@@ -177,15 +215,15 @@ function buildNextMessageInstructions(DE, character, options, includeThirdPerson
         instructions.push("Advance the scene with new events. Do not repeat, summarize, or paraphrase previous text.");
     }
 
-    const delusionEffect = options.delusionEffect || null;
-    if (delusionEffect) {
-        instructions.push(`IMPORTANT: ${delusionEffect}`);
+    const thinkingEffect = options.thinkingEffect || null;
+    if (thinkingEffect) {
+        instructions.push(`IMPORTANT: ${thinkingEffect}`);
     }
     return `# Write the next message like this\n\n${instructions.join(" ")}`;
 }
 
 /**
- * @param {{availableModes: string[]; availableSounds: string[]; forcedMode: string|null; forcedSounds: string[], primaryEmotion: string, emotionalRange: string[]}} options
+ * @param {{availableModes: string[]; availableSounds: string[]; forcedMode: string|null; forcedSounds: string[], primaryEmotion: string|null, emotionalRange: string[]}} options
  * @param {boolean} [soundOnly]
  * @returns {string}
  */
@@ -198,12 +236,16 @@ export function buildVoiceTagInstructions(options, soundOnly = false) {
         if (options.availableModes.length > 0) {
             instructions.push(`Optionally use one relevant voice mode tag from ${formatVoiceTags(options.availableModes)}.`);
         }
-        instructions.push(`Use the tag [normal] or [${options.primaryEmotion}] to reset or specify the ${options.primaryEmotion} voice (primary emotion of the character).`);
-        if (options.emotionalRange.length) {
-            instructions.push(`Use ${formatVoiceTags(options.emotionalRange)} for the character's secondary emotions when appropriate.`);
+        if (options.primaryEmotion === null) {
+            instructions.push(`Use [normal] to reset the voice, or choose an emotion tag that fits its personality and delivery: ${formatVoiceTags(emotions)}.`);
+        } else {
+            instructions.push(`Use the tag [normal] or [${options.primaryEmotion}] to reset or specify the ${options.primaryEmotion} voice (primary emotion of the character).`);
+            if (options.emotionalRange.length) {
+                instructions.push(`Use ${formatVoiceTags(options.emotionalRange)} for the character's secondary emotions when appropriate.`);
+            }
+            const remainingEmotions = emotions.filter((e) => !options.emotionalRange.includes(e) && e !== options.primaryEmotion);
+            instructions.push(`and you might use ${formatVoiceTags(remainingEmotions)} to indicate other emotions.\n`);
         }
-        const remainingEmotions = emotions.filter((e) => !options.emotionalRange.includes(e) && e !== options.primaryEmotion);
-        instructions.push(`and you might use ${formatVoiceTags(remainingEmotions)} to indicate other emotions.\n`);
     }
 
     const forcedSounds = options.forcedSounds.slice(0, 3);
@@ -707,8 +749,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {DEInferenceTools} tools
      * @param {string[] | null} availableEmotions - Collect emotions during character priming.
      * @param {Array<{ label: string, description: string }> | null} availableVoices - Collect voice modes during character priming.
+     * @param {string | null} [delusionTrigger] - Condition to assess during character priming.
      */
-    async requestStepInstruction(lookup, modelEntry, history, tools, availableEmotions, availableVoices) {
+    async requestStepInstruction(lookup, modelEntry, history, tools, availableEmotions, availableVoices, delusionTrigger) {
         lookup.tools = Object.entries(tools).map(([name, tool]) => ({
             type: "function",
             function: {
@@ -739,6 +782,13 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                     availableVoices.map(voice => `${voice.label}: ${voice.description}`).join("\n"),
             };
         }
+        const trigger = delusionTrigger?.trim();
+        if (trigger) {
+            properties.delusionTriggered = {
+                type: "boolean",
+                description: `Return true if the current situation meets this character's delusion trigger, or false otherwise. Trigger: ${trigger}`,
+            };
+        }
         const required = Object.keys(properties);
         const stepTool = {
             ...nextStepTool,
@@ -759,6 +809,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             let emotionalRange = [];
             let primaryEmotion = availableEmotions?.[0];
             let baseVoiceLabel = availableVoices?.[0]?.label;
+            let delusionTriggered = false;
             for (const call of calls) {
                 const name = call.function.name;
                 if (name === nextStepTool.name) {
@@ -785,6 +836,12 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                         }
                         baseVoiceLabel = args.baseVoiceLabel;
                     }
+                    if (trigger) {
+                        if (typeof args.delusionTriggered !== "boolean") {
+                            throw new Error("Expected a boolean delusionTriggered from get_next_step.");
+                        }
+                        delusionTriggered = args.delusionTriggered;
+                    }
                     pendingStepId = call.id;
                     continue;
                 }
@@ -805,7 +862,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 const content = await tool.fn(args);
                 history.push({ role: "tool", tool_call_id: call.id, content });
             }
-            if (pendingStepId) return { id: pendingStepId, primaryEmotion, emotionalRange, baseVoiceLabel };
+            if (pendingStepId) return { id: pendingStepId, primaryEmotion, emotionalRange, baseVoiceLabel, delusionTriggered };
         }
     }
 
@@ -1417,16 +1474,17 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         /**
          * @param {string[] | null} emotionChoices
          * @param {Array<{ label: string, description: string }> | null} voiceChoices
+         * @param {string | null} [delusionTrigger]
          */
-        const requestInstruction = async (emotionChoices, voiceChoices) => {
+        const requestInstruction = async (emotionChoices, voiceChoices, delusionTrigger) => {
             const { modelEntry, payload } = this.buildInferenceRequest(model, inferenceOptions);
             this.addExtraOptions(payload, inferenceOptions);
-            return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools, emotionChoices, voiceChoices);
+            return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools, emotionChoices, voiceChoices, delusionTrigger);
         };
 
         // The priming request stops at the assistant's tool call. Its tool result
         // will be the instruction built from the first step the caller sends.
-        const primed = await requestInstruction(availableEmotions, availableVoices);
+        const primed = await requestInstruction(availableEmotions, availableVoices, options.delusionTrigger);
 
         const { system: secondSystemPrompt, user: secondUserPrompt } = await buildPromptWithMessages(options.objectiveMessages);
 
@@ -1438,6 +1496,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             primaryEmotion: /** @type {DEEmotionNames} */ (primed.primaryEmotion),
             emotionalRange: primed.emotionalRange,
             baseVoiceLabel: primed.baseVoiceLabel ?? availableVoices[0].label,
+            delusionTriggered: primed.delusionTriggered,
         };
         /** @type {string | undefined} */
         let pendingId = primed.id;
@@ -1446,9 +1505,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const name = DE.utils.templates.formatCharacterName(character);
         while (step !== null) {
             if (!step) throw new Error("Send a fragment step or null after priming.");
-            const includeBeat = step.type === "dialogue" && Math.random() < step.thirdPersonBeatChance;
-            const soundOnly = step.type === "dialogue" && Math.random() < step.soundsOnlyChance;
-            let instruction = buildNextMessageInstructions(DE, character, {
+            const includeBeat = (step.type === "dialogue" || step.type === "auditory-hallucination") && Math.random() < step.thirdPersonBeatChance;
+            const soundOnly = (step.type === "dialogue"  || step.type === "auditory-hallucination") && Math.random() < step.soundsOnlyChance;
+            let instruction = await buildNextMessageInstructions(DE, character, {
                 ...step,
                 ...selection,
             }, includeBeat, soundOnly);
@@ -1463,12 +1522,15 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                     "no": "can speak",
                 }[step.mute];
                 const reason = step.muteReasoning ? ` (${step.muteReasoning})` : "";
-                const dialogue = step.willNotGenerateDialogue ? "There will be no dialogue" : "There will be dialogue";
+                const dialogue = step.type === "auditory-hallucination"
+                    ? `${name} will ${step.willNotGenerateDialogue ? "have no" : "have"} spoken dialogue`
+                    : step.willNotGenerateDialogue ? "There will be no dialogue" : "There will be dialogue";
                 instruction = `With the selected voice "${selection.baseVoiceLabel}", ${name} ${speech}${reason}. ${dialogue} this turn.\n\n${instruction}`;
                 firstFragment = false;
             }
             if (step.followingAction) {
-                const heading = step.type === "thought" ? "IMPORTANT" : "IMPORTANT Advance the scene with this action";
+                const heading = step.type === "auditory-hallucination" ? "Upcoming action for the listener (context only)"
+                    : step.type === "thought" ? "IMPORTANT" : "IMPORTANT Advance the scene with this action";
                 instruction += `\n\n# ${heading}:\n\n${step.followingAction}`;
             }
             if (pendingId) {
@@ -1477,8 +1539,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 chatMessages.push({ role: "user", content: instruction });
             }
 
-            const voice = generateGrammarForVoice(name, step.type === "dialogue" ? step.forcedMode : null);
-            const grammar = step.type === "narration" ? voice.narrative : voice[step.type];
+            const speaker = step.type === "auditory-hallucination" ? hallucinationSpeaker(step.voiceName) : name;
+            const voice = generateGrammarForVoice(speaker,
+                step.type === "dialogue" || step.type === "auditory-hallucination" ? step.forcedMode : null
+            );
+            const grammar = step.type === "narration" ? voice.narrative : voice[step.type === "auditory-hallucination" ? "dialogue" : step.type];
             const padding = { narration: voice.extraCharsNarrative, dialogue: voice.extraCharsDialogue, thought: voice.extraCharsThought };
             const reply = await firstInferenceResult(this.runInference(model, chatMessages, fragmentOptions, [{
                 grammar,
@@ -1488,11 +1553,15 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 stopAt: ["\n"],
             }]));
             chatMessages.push(reply);
-            const content = reply.content.slice(padding[step.type]);
+            const content = reply.content.slice(padding[step.type === "auditory-hallucination" ? "dialogue" : step.type]);
             const previousAction = step.followingAction ?? null;
-            if (step.type === "dialogue") {
+            if (step.type === "dialogue" || step.type === "auditory-hallucination") {
                 const parsed = await parseDialogue(DE, content, character, step.voice);
-                step = yield { type: "dialogue", objectiveFragments: parsed };
+                if (step.type === "auditory-hallucination") {
+                    step = yield { type: "auditory-hallucination", voiceName: step.voiceName, objectiveFragments: parsed };
+                } else {
+                    step = yield { type: "dialogue", objectiveFragments: parsed };
+                }
             } else {
                 const parsed = await parseNarration(DE, content, character);
                 step = yield { type: step.type, objectiveFragments: parsed };
@@ -1511,7 +1580,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {DEObject} DE
      * @param {DECompleteCharacterReference} viewpoint Character receiving this version of the message
      * @param {DECompleteCharacterReference[]} characters Relevant characters, including the viewpoint character
-     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
+     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} fragments
      * @param {import('./base.js').LyricismSettings} options
      */
     async applyLyricism(DE, viewpoint, characters, fragments, { lyricism, lyricalEffects, avoidWords, useWords, referAs = {} }) {
@@ -1564,7 +1633,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         /** @returns {Generator<InferenceStep, void>} */
         function* rewrite() {
             for (const fragment of fragments) {
-                if (fragment.type !== "dialogue") {
+                if (fragment.type !== "dialogue" && fragment.type !== "auditory-hallucination") {
                     const paragraph = fragment.perceivedFragments ?? fragment.objectiveFragments;
                     const directions = referenceDirections(paragraph, referAs);
                     let displayFragments = paragraph;
@@ -1643,7 +1712,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {DEObject} DE
      * @param {DECompleteCharacterReference} viewpoint Character receiving this version of the message
      * @param {DECompleteCharacterReference[]} characters Relevant characters, including the viewpoint character
-     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
+     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} fragments
      * @param {import('./base.js').PerceptionFilterSettings} options
      */
     async applyPerceptionFilter(DE, viewpoint, characters, fragments, { perceptionEffects = [], affectDialogue = false, referAs = {} }) {
@@ -1680,11 +1749,17 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         /** @returns {Generator<InferenceStep, void>} */
         function* rewrite() {
             for (const fragment of fragments) {
-                if (fragment.type !== "dialogue") {
+                if (fragment.type !== "dialogue" && fragment.type !== "auditory-hallucination") {
                     const perceivedFragments = yield* perceive(fragment.objectiveFragments, "Describe this objective narration as perceived.",
                         effects.length > 0 && fragment.type === "narration");
                     result.push(perceivedFragments === fragment.objectiveFragments ? fragment : { ...fragment, perceivedFragments });
                 } else {
+                    // auditory hallucinations are always preserved as-is, since they are already a perception of the character
+                    if (fragment.type === "auditory-hallucination") {
+                        result.push(fragment);
+                        continue;
+                    }
+
                     /** @type {DEConversationMessageDialogueFragment[]} */
                     const perceivedFragments = [];
                     let changed = false;

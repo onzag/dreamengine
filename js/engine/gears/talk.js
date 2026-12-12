@@ -1,8 +1,6 @@
 import { debug } from "../debug.js";
 import { DEngine } from "../index.js";
-import { getExternalDescriptionOfCharacter, getInternalDescriptionOfCharacter } from "../util/character-info.js";
-import { emotions } from "../util/emotions.js";
-import { createGrammarFromList, generateGrammarForVoice, parseListFromGrammarResponse } from "../util/grammar.js";
+import { getInternalDescriptionOfCharacter } from "../util/character-info.js";
 import { convertMessagesToSimpleList, getStoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
 import { getPerspective } from "../util/perspective.js";
 import { mergeVoicesFrom, resolveBaseVoices, reweightVoiceForEmotion, selectForcedVoiceEffects } from "../util/voice.js";
@@ -235,7 +233,7 @@ export async function talk(engine, character, options) {
     }
 
     /**
-     * @type {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>}
+     * @type {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>}
      */
     const generatedResults = [];
     const history = await getStoryFragment(engine, character, {
@@ -245,9 +243,26 @@ export async function talk(engine, character, options) {
         perspective: "character",
     });
 
+    /**
+     * @type {DEVoiceDescription}
+     */
+    let baseVoice;
+    /**
+     * @type {boolean}
+     */
+    let considerDelusional;
+
+    const schizophreniaChance = character.schizophrenia?.objectiveEffectProbability || 0;
+    considerDelusional = Math.random() < schizophreniaChance;
+
+    // we only check the delusion trigger if the character is not already considered delusional, because if they are already delusional by random chance, we don't need to check for it again
+    const delusionTrigger = considerDelusional ? null : ((typeof character.schizophrenia?.objectiveEffectTrigger === "function" ? await character.schizophrenia.objectiveEffectTrigger({
+        char: character,
+    }) : character.schizophrenia?.objectiveEffectTrigger) || null);
+
     const session = engine.inferenceAdapter.inferNextStoryFragmentFor(engine.deObject, character, {
-        objectiveMessages: convertMessagesToSimpleList("objective", history.messages),
-        perceptionMessages: convertMessagesToSimpleList("perception", history.messages),
+        objectiveMessages: convertMessagesToSimpleList("objective", history.messages, null),
+        perceptionMessages: convertMessagesToSimpleList("perception", history.messages, character.id),
         perspective: characterPerspective,
         narrativeEffects,
         mute: character.voices.considerMute,
@@ -261,23 +276,49 @@ export async function talk(engine, character, options) {
         availableVoices: voiceDominance > 0
             ? [{ label: "default", description: "The voice is set by the current action or state." }]
             : await resolveBaseVoices(character),
+        delusionTrigger,
     });
 
     /** @param {import("../inference/base.js").StoryFragmentStep} step */
     const generateFragment = async (step) => {
+        // every time we want to generate a fragment we will check if we have a voice with delusion
+        if (baseVoice.hallucinations && step.type !== "auditory-hallucination") {
+            for (const voice of Object.keys(baseVoice.hallucinations.voices)) {
+                const hallucination = baseVoice.hallucinations.voices[voice];
+                const probabilityToTrigger = hallucination.probability ?? 0;
+                if (Math.random() < probabilityToTrigger) {
+                    const voiceDescription = typeof hallucination.description === "string" ? hallucination.description : await hallucination.description({
+                        char: character,
+                    });
+
+                    const { value: fragment, done } = await session.next({
+                        ...step,
+
+                        // overwrites
+                        type: "auditory-hallucination",
+                        voice: hallucination,
+                        voiceName: voice,
+                        voiceDescription,
+                        availableModes: hallucination.modes.map(mode => mode.label) || [],
+                        availableSounds: hallucination.sounds.map(sound => sound.label) || [],
+                        ...selectForcedVoiceEffects(hallucination),
+                        thirdPersonBeatChance: hallucination.narrativeBeatsBias ?? engine.getDEObject().narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5,
+                        soundsOnlyChance: hallucination.soundOnlyBias ?? engine.getDEObject().narrationStyle?.dialogueSoundOnlyBias ?? 0.0,
+                    });
+
+                    if (done || !fragment || !("objectiveFragments" in fragment)) throw new Error(`Expected a ${step.type} fragment for ${character.id}.`);
+                    generatedResults.push(fragment);
+
+                    // break do not trigger more than one hallucination per fragment generation
+                    break;
+                }
+            }
+        }
+
         const { value: fragment, done } = await session.next(step);
         if (done || !fragment || !("objectiveFragments" in fragment)) throw new Error(`Expected a ${step.type} fragment for ${character.id}.`);
         generatedResults.push(fragment);
     };
-
-    /**
-     * @type {DEVoiceDescription}
-     */
-    let baseVoice;
-    /**
-     * @type {boolean}
-     */
-    let considerDelusional;
 
     try {
         // Prime once. The adapter retains the tool results and each generated fragment.
@@ -286,9 +327,26 @@ export async function talk(engine, character, options) {
         if (done || !value || !("primaryEmotion" in value)) {
             throw new Error(`Expected emotions after priming for ${character.id}.`);
         }
-        const { primaryEmotion, emotionalRange, baseVoiceLabel } = value;
+        const { primaryEmotion, emotionalRange, baseVoiceLabel, delusionTriggered } = value;
         charState.primaryEmotion = primaryEmotion;
         charState.emotionalRange = emotionalRange;
+        if (delusionTriggered) {
+            considerDelusional = true;
+        }
+
+        const conversationObject = await engine.dataManager.getConversation(charState.conversationId);
+
+        let activeContagiedEffect = engine.deObject.lastContagiedNarrationStyle || null;
+        if (activeContagiedEffect && activeContagiedEffect.byCharacterId === character.id) {
+            // the character cannot adquire it from themselves
+            // and we in fact reset the contagion
+            engine.deObject.lastContagiedNarrationStyle = null;
+            activeContagiedEffect = null;
+        } else if (activeContagiedEffect && (!conversationObject || !conversationObject.participants.includes(activeContagiedEffect.byCharacterId))) {
+            // the character causing that effect is gone from the conversation, so we reset the contagion
+            engine.deObject.lastContagiedNarrationStyle = null;
+            activeContagiedEffect = null;
+        }
 
         if (voiceDominance > 0) {
             baseVoice = voicesToMergeWithChosenBase.reduce(mergeVoicesFrom);
@@ -296,6 +354,12 @@ export async function talk(engine, character, options) {
             const selectedVoice = baseVoiceLabel === "default" ? character.voices.base
                 : character.voices.alternatives?.[baseVoiceLabel]?.voice ?? character.voices.base;
             baseVoice = voicesToMergeWithChosenBase.reduce(mergeVoicesFrom, selectedVoice);
+        }
+
+        if (activeContagiedEffect && !baseVoice.narrationStyle ) {
+            baseVoice.narrationStyle = activeContagiedEffect.narrationStyle;
+        } else if (activeContagiedEffect && (baseVoice.narrationStyle?.contagion || 0) < activeContagiedEffect.narrationStyle.contagion) {
+            baseVoice.narrationStyle = activeContagiedEffect.narrationStyle;
         }
 
         const likelihood = baseVoice.dialogueLikelihood;
@@ -335,9 +399,6 @@ export async function talk(engine, character, options) {
          * } | null}
          */
         let lastActionConsumed = null;
-
-        const schizophreniaChance = character.schizophrenia?.objectiveEffectProbability || 0;
-        considerDelusional = Math.random() < schizophreniaChance;
 
         /**
          * @type {() => ({
@@ -411,10 +472,6 @@ export async function talk(engine, character, options) {
         }
 
         /**
-         * TODO this needs the voice in the head generation from the voices of the delusional characters
-         * 
-         * TODO also we should ask if it is going to generate any dialogue or sound only or how it wants to do it to the LLM
-         * 
          * @type {Array<{
          *    type: "narration" | "dialogue",
          *    action: string | null,
@@ -429,8 +486,6 @@ export async function talk(engine, character, options) {
             nextToGenerateResolved.push(nextGenerated);
             nextGenerated = getNextToGenerate();
         }
-
-        const conversationObject = await engine.dataManager.getConversation(charState.conversationId);
 
         const participantsThatJustStartedTalkingTo = [];
         if (conversationObject) {
@@ -516,21 +571,6 @@ export async function talk(engine, character, options) {
             muteReasoning = baseVoice.dialogueLikelihood?.negationReason ?? "";
         }
 
-        /**
-         * @type {string | null}
-         */
-        let voiceDescription = null;
-        if (!baseVoice?.mute && probability !== 0) {
-            if (baseVoice?.description) {
-                const description = typeof baseVoice.description === "string" ? baseVoice.description : await baseVoice.description({
-                    char: character,
-                    emotion: primaryEmotion,
-                });
-                if (description) {
-                    voiceDescription = description;
-                }
-            }
-        }
         const reweightedVoice = reweightVoiceForEmotion(baseVoice, primaryEmotion, emotionalRange, activeStates);
 
         for (const [stepIndex, nextToGenerate] of nextToGenerateResolved.entries()) {
@@ -554,13 +594,19 @@ export async function talk(engine, character, options) {
                 /**
                  * @type {string | null}
                  */
-                let thinkingDelusionalEffect = null;
+                let thinkingEffect = null;
                 if (considerDelusional) {
-                    thinkingDelusionalEffect = "Keep in mind that the character is currently delusional, and their thoughts may not reflect reality.";
+                    thinkingEffect = "Keep in mind that the character is currently delusional, and their thoughts may not reflect reality.";
 
                     const specificBehaviour = character.schizophrenia?.thinkingEffect || "";
                     if (specificBehaviour) {
-                        thinkingDelusionalEffect += ` Specifically, ${typeof specificBehaviour === "string" ? specificBehaviour : await specificBehaviour({ char: character })}`;
+                        thinkingEffect += ` Specifically, ${typeof specificBehaviour === "string" ? specificBehaviour : await specificBehaviour({ char: character })}`;
+                    }
+                } else {
+                    // add standard thinking effects from base voice
+                    const specificWayToReason = baseVoice.thinkingEffect || "";
+                    if (specificWayToReason) {
+                        thinkingEffect = typeof specificWayToReason === "string" ? specificWayToReason : await specificWayToReason({ char: character });
                     }
                 }
 
@@ -574,7 +620,7 @@ export async function talk(engine, character, options) {
                 await generateFragment({
                     type: "thought",
                     followingAction,
-                    delusionEffect: thinkingDelusionalEffect,
+                    thinkingEffect,
                     mute: muteConsideration,
                     muteReasoning,
                     willNotGenerateDialogue: !willGenerateDialogue,
@@ -602,10 +648,9 @@ export async function talk(engine, character, options) {
                     voice: baseVoice,
                     availableSounds: baseVoice?.sounds.map(sound => sound.label) || [],
                     ...selectForcedVoiceEffects(reweightedVoice),
-                    thirdPersonBeatChance: baseVoice?.narrationStyle?.dialogueNarrativeBeatsBias ?? engine.deObject.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5,
-                    soundsOnlyChance: baseVoice?.narrationStyle?.dialogueSoundOnlyBias ?? engine.deObject.narrationStyle?.dialogueSoundOnlyBias ?? 0.0,
-                    delusionEffect: activeDelusionalEffect,
-                    voiceDescription,
+                    thirdPersonBeatChance: baseVoice.narrationStyle?.dialogueNarrativeBeatsBias ?? engine.deObject.narrationStyle?.dialogueNarrativeBeatsBias ?? 0.5,
+                    soundsOnlyChance: baseVoice.narrationStyle?.dialogueSoundOnlyBias ?? engine.deObject.narrationStyle?.dialogueSoundOnlyBias ?? 0.0,
+                    thinkingEffect: activeDelusionalEffect,
                     mute: muteConsideration,
                     muteReasoning,
                     willNotGenerateDialogue: !willGenerateDialogue,
@@ -614,7 +659,7 @@ export async function talk(engine, character, options) {
                 await generateFragment({
                     type,
                     followingAction,
-                    delusionEffect: activeDelusionalEffect,
+                    thinkingEffect: activeDelusionalEffect,
                     mute: muteConsideration,
                     muteReasoning,
                     willNotGenerateDialogue: !willGenerateDialogue,
@@ -625,7 +670,7 @@ export async function talk(engine, character, options) {
                 await generateFragment({
                     type: "narration",
                     followingAction: narrativeAction,
-                    delusionEffect: activeDelusionalEffect,
+                    thinkingEffect: activeDelusionalEffect,
                     mute: muteConsideration,
                     muteReasoning,
                     willNotGenerateDialogue: !willGenerateDialogue,
@@ -665,6 +710,16 @@ export async function talk(engine, character, options) {
     if (deadEndAction) {
         console.log(`Finalizing dead end action for character ${character.id}`);
         markCharacterAsDeadEnded(engine.deObject, character, deadEndAction.action ? "Executing action: " + deadEndAction.action : "Unknown reason", deadEndAction.actionObject.deadEndIsDeath || false);
+    }
+
+    if (baseVoice.narrationStyle?.contagion) {
+        const currentActiveContagiedEffectContagion = engine.deObject.lastContagiedNarrationStyle?.narrationStyle.contagion;
+        if (!currentActiveContagiedEffectContagion || currentActiveContagiedEffectContagion < baseVoice.narrationStyle.contagion) {
+            engine.deObject.lastContagiedNarrationStyle = {
+                byCharacterId: character.id,
+                narrationStyle: baseVoice.narrationStyle,
+            };
+        }
     }
 
     await engine.informDEObjectUpdated();

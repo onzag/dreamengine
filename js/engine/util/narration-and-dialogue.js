@@ -270,7 +270,7 @@ async function parseIdentifierFragments(DE, text, resolvedId) {
  * @param {DEObject} DE 
  * @param {string} message 
  * @param {DECompleteCharacterReference | null} resolvedEmitterAndPerspective
- * @param {DEVoiceDescription} [voice] The effective voice for this turn, including action and state overrides.
+ * @param {DEVoiceDescription | DEVoiceHallucinationDescription} [voice] The effective voice for this turn, including action and state overrides.
  * @returns {Promise<Array<DEConversationMessageDialogueFragment>>}
  */
 export async function parseDialogue(DE, message, resolvedEmitterAndPerspective, voice = resolvedEmitterAndPerspective?.voices?.base) {

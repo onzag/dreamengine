@@ -133,7 +133,7 @@ kbd { opacity: .7; margin-left: 1vh; }
      * @param {DEPerspective | null} perspective
      * @param {DEConversation | null} conversation
      * @param {DEConversationMessage | null} message
-     * @param {DEConversationMessageDialogue | DEConversationMessageNarration | DEConversationMessageThought | null} content
+     * @param {DEConversationMessage['content'][number] | null} content
      * @param {boolean} hasPrev
      * @param {boolean} hasNext
      * @param {number} [contentIndex]

@@ -103,7 +103,11 @@ export default async function calculateBondsChange(engine, character) {
                 "The character might have been referred as its id " + JSON.stringify(character.id) + " in the story to analyze, as the id part of an <id:name> identifier, if the id is the same, the character is the same, make sure to check for that as well.",
             ], null),
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList("perception", allUnprocessedMessages.messages),
+            messages: convertMessagesToSimpleList(
+                "perception",
+                allUnprocessedMessages.messages,
+                character.id
+            ),
             contextInfoAfter: null,
         },
     );

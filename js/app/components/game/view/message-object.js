@@ -20,6 +20,8 @@ ${identifierLinkStyles}
 :host([hidden]), [hidden] { display: none !important; }
 article { display: flex; align-items: flex-start; gap: 2vh; min-height: 14vh; }
 article[data-type="thought"] { --accent: #b9d9ff; background: rgba(105, 160, 210, .09); }
+article[data-type="auditory-hallucination"] { --accent: #e2c6ff; border-radius: .7vh; background: rgba(135, 80, 190, .14); box-shadow: 0 0 1.6vh .3vh rgba(166, 105, 218, .28); }
+.hallucination-label { margin-bottom: .6vh; color: #e2c6ff; font-size: 2vh; }
 .body { flex: 1; min-width: 0; }
 .thought-label { display: inline-block; max-width: 100%; margin-bottom: .6vh; padding: .25vh .8vh; border: 1px solid rgba(150, 195, 235, .35); border-radius: .4vh; background: rgba(105, 160, 210, .14); font-size: 2vh; line-height: 1.4; color: #b9d9ff; overflow-wrap: anywhere; }
 .speaker { width: 14vh; flex: 0 0 14vh; }
@@ -37,7 +39,7 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
 .identifier:empty { display: none; }
 </style><article><div class="speaker" hidden>
 <app-game-tooltip align-with="top"><app-world-image default-image="./images/default-profile.png" aria-hidden="true"></app-world-image></app-game-tooltip>
-<div class="name"></div></div><div class="body"><div class="thought-label" hidden>Thinking...</div><div class="text" aria-label="Message"></div></div></article>`;
+<div class="name"></div></div><div class="body"><div class="thought-label" hidden>Thinking...</div><div class="hallucination-label" hidden></div><div class="text" aria-label="Message"></div></div></article>`;
         this.text = /** @type {HTMLElement} */ (this.root.querySelector('.text'));
         /** @type {DEPerspective | null} */
         this.currentPerspective = null;
@@ -57,19 +59,26 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
     /**
      * @param {DEPerspective | null} perspective
      * @param {DEConversationMessage} message
-     * @param {DEConversationMessageDialogue | DEConversationMessageNarration | DEConversationMessageThought} content
+     * @param {DEConversationMessage['content'][number]} content
      * @param {string} selectionKey
      */
     updateMessage(perspective, message, content, selectionKey) {
         this.currentPerspective = perspective;
-        const character = content.type !== 'narration' && perspective && message.characterId
+        const hallucination = content.type === 'auditory-hallucination';
+        const dialogue = hallucination || content.type === 'dialogue';
+        const character = hallucination && perspective && message.characterId !== perspective.ownId
+            ? perspective.perspectiveCharacters.find(other => other.characterId === message.characterId)
+            : content.type !== 'narration' && perspective && message.characterId
             ? getPerspectiveIndex(perspective).characters.get(message.characterId) : null;
-        // Message portraits use the message emotion; other views use the snapshot emotion.
-        const image = getCharacterPortrait(character, message.emotion || 'neutral');
+        const voiceName = hallucination ? content.voiceName : undefined;
+        const image = getCharacterPortrait(character, message.emotion || 'neutral', voiceName);
+        const psychicView = hallucination && perspective && message.characterId !== perspective.ownId;
+        const label = psychicView ? `Auditory hallucination of ${character?.nameSimple || 'an unknown character'}` : '';
+        const displayType = hallucination && !psychicView ? 'dialogue' : content.type;
         const speaker = {
-            visible: content.type !== 'narration', id: character?.characterId || '',
-            name: character?.nameSimple || 'Unknown speaker',
-            description: character?.externalDescriptionForUser || '',
+            visible: content.type !== 'narration', id: hallucination ? '' : character?.characterId || '',
+            name: voiceName ?? (character?.nameSimple || 'Unknown speaker'),
+            description: hallucination ? '' : character?.externalDescriptionForUser || '',
             image,
         };
         const speakerKey = JSON.stringify(speaker);
@@ -95,24 +104,27 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
         const narrationKey = (/** @type {DEConversationMessageNarrationFragment[]} */ fragments) =>
             fragments.map(fragment => typeof fragment === 'string' ? fragment
                 : [fragment.text, fragment.identifiers, fragment.foundAs]);
-        const renderedFragments = content.type !== 'dialogue' ? narrationKey(content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments)
+        const renderedFragments = !dialogue ? narrationKey(content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments)
             : (content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments).map(fragment => [fragment.type,
                 fragment.type === 'sound' ? [fragment.text, fragment.soundInfo?.sound?.replacement] : narrationKey(fragment.fragments)]);
-        const key = JSON.stringify([selectionKey, message.id, speaker.name, content.type, renderedFragments]);
+        const key = JSON.stringify([selectionKey, message.id, speaker.name, displayType, label, renderedFragments]);
         if (key === this.contentKey) { this.resume(); return; }
         this.contentKey = key;
         this.pause();
         this.text.replaceChildren();
         const article = /** @type {HTMLElement} */ (this.root.querySelector('article'));
-        article.dataset.type = content.type;
+        article.dataset.type = displayType;
+        const hallucinationLabel = /** @type {HTMLElement} */ (this.root.querySelector('.hallucination-label'));
+        hallucinationLabel.textContent = label;
+        hallucinationLabel.hidden = !label;
         const thoughtLabel = /** @type {HTMLElement} */ (this.root.querySelector('.thought-label'));
         thoughtLabel.hidden = content.type !== 'thought';
         this.text.setAttribute('aria-label', content.type === 'thought' ? 'Thought' : 'Message');
-        this.text.dataset.type = content.type;
+        this.text.dataset.type = displayType;
         this.text.scrollTop = 0;
         const onIdentifier = (/** @type {string} */ id, /** @type {DEConversationMessageFragmentIdentifier['foundAs']} */ foundAs) =>
             openIdentifierDialog(id, foundAs, this, this.currentPerspective);
-        if (content.type !== 'dialogue') {
+        if (!dialogue) {
             this.text.append(...createNarrationNodes(content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments, onIdentifier));
         } else {
             let previousText = '';
@@ -152,7 +164,9 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
                             } else {
                                 replacementToUse = fragment.text;
                             }
-                            span.textContent = replacementToUse.replaceAll('{{char}}', () => speaker.name);
+                            span.textContent =
+                                // @ts-ignore
+                                replacementToUse.replaceAll('{{char}}', () => speaker.name);
                         } else {
                             span.textContent = label;
                         }

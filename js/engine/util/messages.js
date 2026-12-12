@@ -138,7 +138,7 @@ export function renderNarrationFragmentsToText(fragments) {
  * @typedef {Object} DEObjectMessageGeneratorResult
  * @property {string} name the name of the character or entity that generated the message as known by the character that was passed in
  * @property {string | null} characterId the id of the character that actually generated the message, if this message belongs to an actual character, otherwise null
- * @property {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} content the message content, can be a narrative or a dialogue
+ * @property {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} content the message content, can be a narrative or a dialogue
  * @property {string | null} conversationId the id of the conversation this message belongs to, if any, otherwise null
  * @property {string[]} conversationParticipants the ids of the characters that participated in this conversation, if any, otherwise an empty array
  * @property {string | null} id the id of the message, if this is a conversation message, otherwise null
@@ -171,7 +171,7 @@ export function renderNarrationFragmentsToText(fragments) {
  *      includeRejectedMessages?: boolean | null,
  *      useExponentialShrinkingSelectiveContextWindowStrategy?: boolean,
  *      enrichedMode?: boolean,
- *      perspective: "character" | "story-master" | "average-observer" | "psychic-observer"
+ *      perspective: "character" | "story-master" | "average-observer"
  * }} options
  * @return {AsyncGenerator<DEObjectMessageGeneratorResult, void, boolean>}
  */
@@ -312,7 +312,7 @@ export async function* getHistory(engine, character, options) {
 
                 let content = message.content;
                 if (isAverageObserver) {
-                    content = content.filter(part => part.type !== "thought");
+                    content = content.filter(part => part.type !== "thought" && part.type !== "auditory-hallucination");
                     if (content.length === 0) {
                         continue;
                     }
@@ -422,11 +422,12 @@ export async function* getHistory(engine, character, options) {
 
 /**
  * @param {"objective" | "perception" | "display"} displayMode
- * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} content
+ * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} content
  * @param {string} name
  * @param {string|null} characterId
  * @param {boolean} storyMaster
  * @param {string[]|null} onlySeenByCharacterIdNames
+ * @param {string | null} inPerspectiveOfCharacterId
  * @returns {Array<string>}
  */
 export function convertContentToSimpleList(
@@ -436,6 +437,7 @@ export function convertContentToSimpleList(
     characterId,
     storyMaster,
     onlySeenByCharacterIdNames,
+    inPerspectiveOfCharacterId,
 ) {
     /**
      * @type {Array<string>}
@@ -461,7 +463,7 @@ export function convertContentToSimpleList(
                 finalList.push((message) + onlyNoticedBy);
             }
 
-        } else if (contentPart.type === "dialogue") {
+        } else if (contentPart.type === "dialogue" || contentPart.type === "auditory-hallucination") {
             // Reconstruct the authored format: spoken words are plain, action-beat narration
             // goes back inside asterisks, and voice/sound tags back inside square brackets.
             // The stored fragments never contain these markers themselves.
@@ -495,9 +497,19 @@ export function convertContentToSimpleList(
                 }
             }
 
+            
             const onlyHeardBy = onlySeenByCharacterIdNames?.length ? " (only heard by " + onlySeenByCharacterIdNames.join(", ") + ")" : "";
-
-            finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<" + characterId + ":" + name + ">: " + pieces.join(" "))) + onlyHeardBy);
+            if (contentPart.type === "auditory-hallucination") {
+                if (inPerspectiveOfCharacterId === characterId) {
+                    // they don't get information it was a hallucination, so we just show it as normal dialogue
+                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + ">: " + pieces.join(" "))) + onlyHeardBy);
+                } else {
+                    // they get information it was a hallucination, so we show it as such, they are most likely a telepathic observer or psychic observer, so they know it was a hallucination
+                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + "> (auditory hallucination by " + name + "): " + pieces.join(" "))) + onlyHeardBy);
+                }
+            } else {
+                finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<" + characterId + ":" + name + ">: " + pieces.join(" "))) + onlyHeardBy);
+            }
         }
     }
     return finalList;
@@ -505,12 +517,13 @@ export function convertContentToSimpleList(
 
 /**
  * @param {"objective" | "perception" | "display"} displayMode
- * @param {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>, name: string, storyMaster: boolean, characterId: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>} messages
+ * @param {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>, name: string, storyMaster: boolean, characterId: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>} messages
+ * @param {string | null} inPerspectiveOfCharacterId
  * @returns {Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>}
  */
-export function convertMessagesToSimpleList(displayMode, messages) {
+export function convertMessagesToSimpleList(displayMode, messages, inPerspectiveOfCharacterId) {
     const accumulatedLists = messages.map(msg => {
-        return convertContentToSimpleList(displayMode, msg.content, msg.name, msg.characterId, msg.storyMaster, msg.onlySeenByCharacterIdNames).map(message => {
+        return convertContentToSimpleList(displayMode, msg.content, msg.name, msg.characterId, msg.storyMaster, msg.onlySeenByCharacterIdNames, inPerspectiveOfCharacterId).map(message => {
             return {
                 message,
                 author: msg.name,
@@ -540,7 +553,7 @@ export function convertMessagesToSimpleList(displayMode, messages) {
  *      "ALL",
  *   useExponentialShrinkingSelectiveContextWindowStrategy?: boolean,
  *   enrichedMode?: boolean,
- *   perspective: "character" | "story-master" | "average-observer" | "psychic-observer"
+ *   perspective: "character" | "story-master" | "average-observer"
  * }} options
  * @returns {Promise<DEStoryFragment>}
  */
@@ -557,7 +570,7 @@ export async function getStoryFragment(engine, character, options) {
     let generator = await allHistory.next();
 
     /**
-     * @type {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>, name: string, characterId: string | null, storyMaster: boolean, id: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>}
+     * @type {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>, name: string, characterId: string | null, storyMaster: boolean, id: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>}
      */
     let messagesToAdd = [];
     /**

@@ -30,6 +30,7 @@ import { DEngine } from "../index.js";
 /**
  * @typedef {object} StoryFragmentContext
  * @property {Array<{label: string, description: string}>} availableVoices
+ * @property {string | null} [delusionTrigger]
  * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} objectiveMessages
  * @property {{message: string, author: string, storyMaster: boolean, unprocessed: boolean}[]} perceptionMessages
  * @property {DEPerspective} perspective
@@ -59,20 +60,33 @@ import { DEngine } from "../index.js";
 /**
  * @typedef {object} DialogueStep
  * @property {"dialogue"} type
- * @property {DEVoiceDescription} [voice]
+ * @property {DEVoiceDescription} voice
  * @property {string[]} availableModes
  * @property {string[]} availableSounds
  * @property {string | null} forcedMode
  * @property {string[]} forcedSounds
  * @property {number} thirdPersonBeatChance
  * @property {number} soundsOnlyChance
- * @property {string | null} voiceDescription
  */
 
 /**
- * @typedef {({type: "narration"} | DialogueStep | {type: "thought"}) & {
+ * @typedef {object} AuditoryHallucinationStep
+ * @property {"auditory-hallucination"} type
+ * @property {DEVoiceHallucinationDescription} voice
+ * @property {string} voiceName
+ * @property {string} voiceDescription
+ * @property {string[]} availableModes
+ * @property {string[]} availableSounds
+ * @property {string | null} forcedMode
+ * @property {string[]} forcedSounds
+ * @property {number} thirdPersonBeatChance
+ * @property {number} soundsOnlyChance
+ */
+
+/**
+ * @typedef {({type: "narration"} | DialogueStep | AuditoryHallucinationStep | {type: "thought"}) & {
  * followingAction?: string | null,
- * delusionEffect?: string | null,
+ * thinkingEffect?: string | null,
  * mute: "physically-always" | "physically-now" | "socially-always" | "socially-now" | "no" | "physically-usually-not-now" | "socially-usually-not-now"
  * muteReasoning: string,
  * willNotGenerateDialogue: boolean,
@@ -80,13 +94,13 @@ import { DEngine } from "../index.js";
  */
 
 /**
- * @typedef {{primaryEmotion: DEEmotionNames, emotionalRange: DEEmotionNames[], baseVoiceLabel: string}} StoryFragmentEmotions
+ * @typedef {{primaryEmotion: DEEmotionNames, emotionalRange: DEEmotionNames[], baseVoiceLabel: string, delusionTriggered: boolean}} StoryFragmentEmotions
  */
 
 /**
  * The first next() yields the emotions selected after discovery, with get_next_step pending.
  * Each next(step) yields its fragment. Send next(null) to close the conversation.
- * @typedef {AsyncGenerator<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | StoryFragmentEmotions, void, StoryFragmentStep | null>} StoryFragmentGenerator
+ * @typedef {AsyncGenerator<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination | StoryFragmentEmotions, void, StoryFragmentStep | null>} StoryFragmentGenerator
  */
 
 /** @typedef {"no" | "only" | "always"} NLIReverseMode */
@@ -187,9 +201,9 @@ export class BaseInferenceAdapter {
      * @param {DEObject} DE
      * @param {DECompleteCharacterReference} viewpoint Character receiving this version of the message
      * @param {DECompleteCharacterReference[]} characters Relevant characters, including the viewpoint character
-     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
+     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} fragments
      * @param {LyricismSettings} options
-     * @returns {Promise<Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>>}
+     * @returns {Promise<Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>>}
      */
     async applyLyricism(
         DE,
@@ -206,9 +220,9 @@ export class BaseInferenceAdapter {
      * @param {DEObject} DE
      * @param {DECompleteCharacterReference} viewpoint Character receiving this version of the message
      * @param {DECompleteCharacterReference[]} characters Relevant characters, including the viewpoint character
-     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>} fragments
+     * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} fragments
      * @param {PerceptionFilterSettings} options
-     * @returns {Promise<Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought>>}
+     * @returns {Promise<Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>>}
      */
     async applyPerceptionFilter(
         DE,
