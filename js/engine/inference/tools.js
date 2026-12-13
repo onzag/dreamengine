@@ -18,6 +18,15 @@ export const nextStepTool = {
 
 /**
  * @param {DEObject} DE
+ * @returns {DEInferenceTools}
+ */
+export function getToolsForObjectiveAgent(DE) {
+    return {
+    };
+}
+
+/**
+ * @param {DEObject} DE
  * @param {DEPerspective} perspective
  * @returns {DEInferenceTools}
  */

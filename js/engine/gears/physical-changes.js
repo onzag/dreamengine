@@ -4,68 +4,13 @@ import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.
 import { getCharacterCarryingCapacity, getCharacterVolume, getCharacterWeight, getItemExcessElements, getItemVolume, getItemWeight, getWearableFitment, locationPathToMessage, locationPathToMessageWithoutItemName, resolvePath } from "../util/weight-and-volume.js";
 import { yesNoGrammar, isYes } from "../util/grammar.js";
 import { debug } from "../debug.js";
-
-/**
- * 
- * @param {string} string 
- * @returns {string}
- */
-function capitalizeFirstLetter(string) {
-    return string.charAt(0).toUpperCase() + string.slice(1);
-}
-
-const nameOptionsBase = [
-    "Bob",
-    "Emma",
-    "Joe",
-]
-
-const nameOptionsExtras = [
-    "Charlie",
-    "David",
-    "Fiona",
-    "George",
-    "Hannah",
-    "Ian",
-    "Jane",
-    "Kevin",
-    "Laura",
-    "Mike",
-    "Nina",
-    "Oscar",
-    "Paula",
-    "Quinn",
-    "Rachel",
-    "Sam",
-    "Tina",
-]
-
-/**
- * @param {string[]} involvedNames 
- * @param {number} index 
- */
-function getCharacterNameForExample(involvedNames, index) {
-    if (!involvedNames.includes(nameOptionsBase[index])) {
-        return nameOptionsBase[index];
-    } else {
-        let matchCount = 0;
-        for (const name of nameOptionsExtras) {
-            if (!involvedNames.includes(name)) {
-                matchCount++;
-            }
-
-            if (matchCount === (index + 1)) {
-                return name;
-            }
-        }
-
-        throw new Error("Not enough name options to assign character names for item changes feasibility check examples. Please add more names to the nameOptionsExtras array.");
-    }
-}
+import { getToolsForObjectiveAgent } from "../inference/tools.js";
 
 /**
  * @param {DEngine} engine
- * @returns {Promise<{destroyedItemIds: string[]}>} destroyedItems
+ * @returns {Promise<{
+ *    destroyedItems: Array<string>,
+ * }>}
  */
 export default async function calculatePhysicalChanges(engine) {
     if (!engine.deObject) {
@@ -77,7 +22,7 @@ export default async function calculatePhysicalChanges(engine) {
     }
 
     if (!debug.ENABLED_PHYSICAL_CHANGE) {
-        return { destroyedItemIds: [] };
+        return { destroyedItems: [] };
     }
 
     const userCharacter = engine.deObject.characters[engine.deObject.user];
@@ -87,11 +32,6 @@ export default async function calculatePhysicalChanges(engine) {
     if (!charState) {
         throw new Error(`Character state for ${engine.deObject.user} not found.`);
     }
-
-    /**
-     * @type {string[]}
-     */
-    const destroyedItems = [];
 
     // we also get the location name for the character state location, since we will need it for the questioning agent context
     const location = engine.deObject.world.locations[charState.location];
@@ -103,35 +43,108 @@ export default async function calculatePhysicalChanges(engine) {
         perspective: "story-master",
     });
 
-    const messages = convertMessagesToSimpleList("objective", lastCycleMessagesInfo.messages, null);
+    const messagesToAnalyze = convertMessagesToSimpleList("objective", lastCycleMessagesInfo.messages, null);
 
-    // 1. CATACLYSM: ask if there has been a cataclysm, explosion, or any other event that could have destroyed all the items in the story fragment.
-    //    1.1. Ask if the items were merely broken/damaged or deleted from existence.
-    //       1.1.1 If they were damaged, ask for "slightly damaged", "moderately damaged", or "heavily damaged" for all the items as a whole.
-    //    1.1. Follow up and ask if some of the items have been realistically spared (been the exception) and if so, which ones, as a list of ids.
-    //    1.2. If in 1.1 they were deleted from existence, ask if the items that were spared remain pristine or if they have been damaged too.
-    //       1.2.1. If they were damaged, ask for "slightly damaged", "moderately damaged", or "heavily damaged" for each item that was spared one by one, as a list of ids and their damage level.
-    //    1.3. If in 1.1 they were not deleted from existence, ask if there was an explosion/implosion that would have moved and scattered everything around.
+    const currentLocation = engine.deObject.world.locations[engine.deObject.world.currentLocation];
 
-    // 2. If NO CATACLYSM.
-    //    2.1. ask what items have been realistically destroyed and deleted from existence, explain that means the item must have been desintegrated or magically erased
-    //    2.2. ask what items have been realistically damaged, explain that means the item must have been physically damaged but not destroyed or changed, and ask for "slightly damaged", "moderately damaged", or "heavily damaged" for each item that was damaged one by one, as a list of ids and their damage level.
-    //         2.2.1. Ask if they broke into pieces, and if so ask for the number of pieces they broke into.
-    //         2.2.2. Request new description of the item.
-    //    2.3. ask what items have been transformed into other items, explain that this means taking one or more items and combining or changing them into one or more items; therefore.
-    //         2.3.1. ask for the original items that were transformed, as a list of ids.
-    //         2.3.2. ask for created items that were transformed into, as a list of ids.
-    //                2.3.2.1. ask for the name of the created item, description, weight, volume, and any other relevant properties; we need to fill DEItem.
-    //    2.4. ask what items have been moved, explain that means the item must have been physically moved to another location, handed to another character, dropped or thrown somewhere.
-    //         2.4.1. ask for thrown item at at whom they were directed at (item or object), if it hit or fell or the ground/hit a wall.
-    //         2.4.2. ask for where each item was moved top, as the character id, carrying, wearing, atop of another item, inside, etc...
+    const currentLocationInfo = "# Current location:\n\n" + currentLocation.name + "\n\n" +
+        "## Current location description:\n\n" + currentLocation.description + "\n\n" +
+        "## Current location fully protects from weathers:\n\n" + (currentLocation.locationFullyBlocksWeather.length ? "None" : currentLocation.locationFullyBlocksWeather.join(", ")) + "\n\n" +
+        "## Current location partially protects from weathers:\n\n" + (currentLocation.locationPartiallyBlocksWeather.length ? "None" : currentLocation.locationPartiallyBlocksWeather.join(", ")) + "\n\n";
 
-    // 3. Ask if a character approached another character by their id
-    // 4. Ask if a character left the location to another location (which one maybe?)
-    // 5. Ask if a character has contacted another using a communicator device, which communicator item id.
-    //    5.1. This will need a feasibility check in here to figure the outcome, will be implemented, eventually.
-    // 6. ask about harmed characters, if they were harmed and how much.
-    //    6.1. Type of harm or injury sustained.
+    // EACH STEP WILL START WITH A CLEAN CONTEXT, and the LLM WILL BE ALLOWED TO DO AS MANY
+    // OF THESE CALLS AS IT WANTS TO, (OR MAYBE WE SHOULD ASK FOR STRUCTURED DATA INSTEAD BECAUSE
+    // IT CAN RETURN A WHOLE ARRAY OR JSON OR SOMETHING, WE WANT TO KNOW A LIST OF THESE CHANGES PER STEP)
 
-    return { destroyedItemIds: destroyedItems };
+    const objectiveAgentTools = getToolsForObjectiveAgent(engine.deObject);
+
+    // LOCATION STEP
+
+    // Whether the whole location took damage, not just their slot
+    // but the entire location, if this is called it is expected that location_slot_took_damage is called to specify
+    // which slots were damaged and how
+    //
+    // current_location_took_damage
+    //    new_description_of_location string
+    //    new_title_of_location string
+    //    does_not_offer_shelter boolean                   // if true, then the location is no longer providing shelter, if false, then it still offers shelter even in the damaged state
+    //    prompt_for_asset_location_update string          // Normally applied to an image, this is a prompt that should apply to every single slot, every single damaged item as well as the location itself, it can be vague
+    //    optional_narrative_message                       // An optional narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe
+
+    // current_location_changed
+    //    new_description_of_location string
+    //    new_title_of_location string
+    //    prompt_for_asset_location_update string          // Normally applied to an image, this is a prompt that should apply to every single slot, every single damaged item as well as the location itself, it can be vague
+    //    optional_narrative_message                       // An optional narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe the changes that occurred to the location, this is useful if it's not clear or concise in the story fragment, and the LLM can provide a narrative message that can be used to describe
+
+    const agentForLocationStep = engine.inferenceAdapter.runQuestioningCustomAgentOn("physical-changes", {
+        system: "You are a story analyst that checks for changes that occur to a location in a story fragment provided by the user. You will be provided tools to help you analyze the story fragment and determine any relevant changes, you might call submit_changes once you are done.",
+        contextInfoAfter: null,
+        contextInfoBefore: currentLocationInfo,
+        messages: messagesToAnalyze,
+    });
+
+    // Whether a localized slot in the location has been damaged or not, not the entire location, but just a specific slot
+    //
+    // location_slot_took_damage
+    //    items_were_damaged "no", "slightly damaged", "moderately damaged", or "heavily damaged"
+    //    damaged_items "all" | "none" | Array<string of id> // basically guesses of what took damage
+    //    destroyed_items "all" | "none" | Array<string of id> // basically guesses of what was destroyed, destroyed it special, the item must have been vaporized or completely gone
+    //    spared_items "all" | "none" | Array<string of id> // basically guesses of what was spared from damage or destruction
+    //    slot_id string
+    //    new_description_of_location_slot string
+    //    new_title_of_location_slot string
+    //    prompt_for_asset_location_slot_update string   // Normally applied to an image, this is a prompt that should apply to the slot and every single damaged item, it can be vague
+
+    // Whether the entire location has changed, not just a specific slot, but the entire location has changed
+    // description somehow
+    //
+    // location_changed
+    //    new_description_of_location string
+
+    // Whether a specific slot in the location has changed, not the entire location, but just a specific slot
+    // has changed description somehow
+    //
+    // location_slot_changed
+    //    slot_id string
+    //    new_description_of_location_slot string
+
+    // CHARACTER STEP
+
+    // whether it is believed that a character has taken damage, each character should have their tier
+    // so the LLM knows exactly what can even inflict damage on them
+
+    // character_took_damage
+    //    character_id string
+    //    hp_loss number
+    //    description_of_damage string
+    //    effect_of_damage string
+    //    recovery_time_in_hours number        // 0 if permanent damage, otherwise how long it will take to recover from the damage, if it is a permanent damage, then this should be 0
+    //    update_damage_id string | null       // update an already inflicted damage, if this is null, then it is a new damage, if it is a string, then it is an update to an existing damage
+
+    // character_moved_to_location_slot
+    // character_left_location
+    // character_left_conversation_group
+    // character_joined_conversation_group
+    // character_died
+
+    // ITEM STEP (positional changes)
+
+    // character_got_inside_item
+    // character_got_ontop_of_item
+    // character_took_item
+    // character_dropped_item
+    // character_wore_item
+
+    // ITEM STEP (damage and other changes)
+
+    // item_was_taken_apart
+    // item_was_crafted_from_other_items
+    // item_was_damaged
+    // item_was_destroyed
+    // item_broke_into_pieces
+    // item_was_repaired
+    // item_was_modified
+
+    return { destroyedItems: [] };
 }

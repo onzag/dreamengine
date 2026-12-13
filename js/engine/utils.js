@@ -903,9 +903,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
         currentLocation() {
             return DE.world.currentLocation;
         },
-        currentLocationIsInVehicle() {
-            return !!DE.world.locations[DE.world.currentLocation]?.vehicleType || false;
-        },
         currentLocationIsSafe() {
             return DE.world.locations[DE.world.currentLocation]?.isSafe || false;
         },
@@ -920,9 +917,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 }
             }
             return result;
-        },
-        locationIsVehicle(locationId) {
-            return !!resolveLocation(DE, locationId)?.vehicleType || false;
         },
         locationIsSafe(locationId) {
             return resolveLocation(DE, locationId)?.isSafe || false;

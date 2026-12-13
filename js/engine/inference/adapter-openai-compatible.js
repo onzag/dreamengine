@@ -37,7 +37,13 @@ function referenceDirections(paragraph, referAs) {
 
 const referenceOnlyInstruction = "Rewrite only the character references and grammar needed to follow the naming directions. Preserve the wording and meaning elsewhere.";
 
-const identifierLabelInstruction = 'Every marker must include a colon followed by the words the reader should see. Write "Meet me in <location-common-area-1:Common Area>" or "Meet me <location-common-area-1:here>". For grouped IDs, put one shared phrase after the colon. Never emit a bare ID.';
+const identifierInstruction = `Mark every occurrence of a reference to a story character, object, or location in narration, dialogue, and thoughts, even after a speaker prefix or an earlier marker. Write <id:name> using the exact story ID and the words the reader should see after the colon. Characters see only those words. Entities with the same name can have different IDs.
+
+Mark names, descriptions, personal pronouns, reflexives, and possessives. Give the possessor and the possession separate markers, as in "<character-1:She> picked up <character-2:his> <item-wallet-32:wallet>." Use the actual owner's ID even when someone else performs the action.
+
+For a group, write <id,id,...:name> with every intended member's ID exactly once and one shared phrase. Resolve the membership for each mention. "Everyone" includes everyone meant in that exchange. Plural "you" includes every addressee, "we" includes the speaker and the others meant, and "their" identifies the owners. For example, when one member of a group of three addresses the other two: "<character-1,character-2,character-3:Everyone> is ready. Are <character-2,character-3:you> bringing <character-2,character-3:your> <item-wallet-32,item-keys-7:things>?"
+
+Mark indirect references even when the speaker uses vague words. For example, "<character-2:Someone> left <item-wallet-32:something> <location-common-area-1:here>." Apply the same rule to "this", "that", "those", "there", and "home". Use the ID when the story establishes the referent, even if the speaker does not know its name. Leave genuinely unspecified references unmarked. Never guess an ID or list possible candidates as a group.`;
 
 /**
  * Restore the original identifier objects, including grouped IDs and their display metadata.
@@ -87,7 +93,7 @@ function* rewriteParagraph(paragraph, instruction, resolvePerceivedMarker) {
     let display = paragraph;
     const maxSafetyCharacters = Math.max(1000, source.length * 4);
     yield {
-        userMessage: instruction + "\n" + identifierLabelInstruction + "\n\n" + source,
+        userMessage: instruction + "\n" + identifierInstruction + "\n\n" + source,
         maxParagraphs: 1,
         maxSafetyCharacters,
         continueOnError: true,
@@ -430,6 +436,61 @@ function responseCutoff(text, step, maxSafetyCharacters) {
     return Number.isFinite(cutoff) ? cutoff : null;
 }
 
+/** @param {DEInferenceTools} tools */
+function inferenceToolDefinitions(tools) {
+    return Object.entries(tools).map(([name, tool]) => ({
+        type: "function",
+        function: {
+            name,
+            description: tool.description,
+            parameters: {
+                type: "object",
+                properties: tool.parameters,
+                required: tool.requiredParameters,
+                additionalProperties: false,
+            }
+        },
+    }));
+}
+
+/**
+ * @param {DEInferenceTools} tools
+ * @param {ToolCall} call
+ * @param {AssistantReply} assistant
+ * @param {ChatMessage[]} history
+ */
+async function executeInferenceTool(tools, call, assistant, history) {
+    const name = call.function.name;
+    if (!Object.prototype.hasOwnProperty.call(tools, name)) throw new Error("Unknown inference tool: " + name);
+    const args = JSON.parse(call.function.arguments);
+    const tool = tools[name];
+    if (!args || typeof args !== "object" || Array.isArray(args) ||
+        tool.requiredParameters.some(key => !Object.prototype.hasOwnProperty.call(args, key))) {
+        throw new Error("Invalid arguments for inference tool: " + name);
+    }
+    for (const [key, value] of Object.entries(args)) {
+        const parameter = tool.parameters[key];
+        const valid = parameter?.type === "array"
+            ? Array.isArray(value) && value.every(item => typeof item === parameter.items.type)
+            : typeof value === parameter?.type;
+        if (!valid) throw new Error("Invalid argument " + key + " for inference tool: " + name);
+    }
+    const result = await tool.fn(args);
+    const content = typeof result === "string" ? result : result.response;
+    history.push({ role: "tool", tool_call_id: call.id, content });
+    const interrupt = typeof result !== "string" && result.interrupt;
+    if (interrupt) {
+        // A resumed session can replay only calls that have matching tool results.
+        const completedIds = new Set(history.slice(history.lastIndexOf(assistant) + 1)
+            .flatMap(message => message.role === "tool" ? [message.tool_call_id] : []));
+        assistant.tool_calls = assistant.tool_calls?.filter(call => completedIds.has(call.id));
+    }
+    return {
+        interrupt,
+        toolCall: { name, args, response: content, thoughts: assistant.thoughts, warnings: [] },
+    };
+}
+
 /** @template T @param {AsyncIterable<T>} results @returns {Promise<T>} */
 export async function firstInferenceResult(results) {
     for await (const result of results) return result;
@@ -508,8 +569,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         this.embeddingModelIds = [];
         /** @type {string[]} */
         this.nliModelIds = [];
-        /** @type {string | null} */
-        this.lastQuestioningGear = null;
 
         /**
          * The model that was selected after initialization.
@@ -593,7 +652,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             "Analysis and questioning gears": {
                 Model: this.analysisModel?.id ?? null,
                 Server: this.baseUrl,
-                "Last questioning gear": this.lastQuestioningGear ?? "None yet",
                 Sampling: this._analysisOpenAIOptions(),
             },
             Embeddings: { Model: this.selectedEmbeddingModel?.id ?? null, Server: this.embeddingBaseUrl },
@@ -688,8 +746,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 });
                 const lookup = { ...payload };
                 this.addExtraOptions(lookup, options);
-                const { id } = await this.requestStepInstruction(lookup, modelEntry, history, step.tools ?? {}, null, null);
-                history.push({ role: "tool", tool_call_id: id, content: step.instruction });
+                const pending = await this.requestStepInstruction(lookup, modelEntry, history, step.tools ?? {}, null, null);
+                if (!pending) throw new Error("Inference steps do not support tool interruption.");
+                history.push({ role: "tool", tool_call_id: pending.id, content: step.instruction });
             }
 
             // Inline reasoning shares the content stream with the answer, so its tags
@@ -750,21 +809,10 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {string[] | null} availableEmotions - Collect emotions during character priming.
      * @param {Array<{ label: string, description: string }> | null} availableVoices - Collect voice modes during character priming.
      * @param {string | null} [delusionTrigger] - Condition to assess during character priming.
+     * @param {DEInferenceResponse["toolCalls"]} [toolCalls]
      */
-    async requestStepInstruction(lookup, modelEntry, history, tools, availableEmotions, availableVoices, delusionTrigger) {
-        lookup.tools = Object.entries(tools).map(([name, tool]) => ({
-            type: "function",
-            function: {
-                name,
-                description: tool.description,
-                parameters: {
-                    type: "object",
-                    properties: tool.parameters,
-                    required: tool.requiredParameters,
-                    additionalProperties: false,
-                }
-            },
-        }));
+    async requestStepInstruction(lookup, modelEntry, history, tools, availableEmotions, availableVoices, delusionTrigger, toolCalls) {
+        lookup.tools = inferenceToolDefinitions(tools);
         const chooseEmotions = availableEmotions && availableEmotions.length > 1;
         const chooseVoice = availableVoices && availableVoices.length > 1;
         /** @type {Record<string, object>} */
@@ -795,6 +843,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             parameters: { ...nextStepTool.parameters, properties, required },
         };
 
+        while (Object.prototype.hasOwnProperty.call(tools, stepTool.name)) stepTool.name += "_";
         lookup.tools.push({ type: "function", function: stepTool });
         lookup.tool_choice = "required";
         lookup.parallel_tool_calls = false;
@@ -812,7 +861,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             let delusionTriggered = false;
             for (const call of calls) {
                 const name = call.function.name;
-                if (name === nextStepTool.name) {
+                if (name === stepTool.name) {
                     if (pendingStepId) throw new Error("Duplicate get_next_step call.");
                     const args = JSON.parse(call.function.arguments);
                     if ((availableEmotions || availableVoices) && calls.length > 1) {
@@ -845,22 +894,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                     pendingStepId = call.id;
                     continue;
                 }
-                if (!Object.prototype.hasOwnProperty.call(tools, name)) throw new Error("Unknown inference tool: " + name);
-                const args = JSON.parse(call.function.arguments);
-                const tool = tools[name];
-                if (!args || typeof args !== "object" || Array.isArray(args) ||
-                    tool.requiredParameters.some(key => !Object.prototype.hasOwnProperty.call(args, key))) {
-                    throw new Error("Invalid arguments for inference tool: " + name);
-                }
-                for (const [key, value] of Object.entries(args)) {
-                    const parameter = tool.parameters[key];
-                    const valid = parameter?.type === "array"
-                        ? Array.isArray(value) && value.every(item => typeof item === parameter.items.type)
-                        : typeof value === parameter?.type;
-                    if (!valid) throw new Error("Invalid argument " + key + " for inference tool: " + name);
-                }
-                const content = await tool.fn(args);
-                history.push({ role: "tool", tool_call_id: call.id, content });
+                const result = await executeInferenceTool(tools, call, assistant, history);
+                toolCalls?.push(result.toolCall);
+                if (result.interrupt) return null;
             }
             if (pendingStepId) return { id: pendingStepId, primaryEmotion, emotionalRange, baseVoiceLabel, delusionTriggered };
         }
@@ -1479,7 +1515,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const requestInstruction = async (emotionChoices, voiceChoices, delusionTrigger) => {
             const { modelEntry, payload } = this.buildInferenceRequest(model, inferenceOptions);
             this.addExtraOptions(payload, inferenceOptions);
-            return this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools, emotionChoices, voiceChoices, delusionTrigger);
+            const pending = await this.requestStepInstruction(payload, modelEntry, chatMessages, perspectiveTools, emotionChoices, voiceChoices, delusionTrigger);
+            if (!pending) throw new Error("inferNextStoryFragmentFor does not support tool interruption.");
+            return pending;
         };
 
         // The priming request stops at the assistant's tool call. Its tool result
@@ -1897,6 +1935,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      *   messages: Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>,
      *   contextInfoAfter: string|null,
      *   remarkUnprocessedMessagesForAnalysis?: boolean,
+     *   tools?: DEInferenceTools,
      * }} options
      * @returns {DEQuestionAgentGeneratorResponse}
      */
@@ -1947,11 +1986,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const conversation = [{ role: "system", content: system }];
         const preparedContext = userTrail.trimEnd();
 
-        let nextQuestion = yield { text: "ready", thoughts: [], warnings: [] };
+        let nextQuestion = yield { text: "ready", thoughts: [], warnings: [], toolCalls: [], interrupted: false };
         while (nextQuestion !== null) {
             if (typeof nextQuestion === "undefined") {
                 console.error("Questioning agent received undefined, treating an invalid ready signal");
-                nextQuestion = yield { text: "ready", thoughts: [], warnings: [] };
+                nextQuestion = yield { text: "ready", thoughts: [], warnings: [], toolCalls: [], interrupted: false };
                 continue;
             }
 
@@ -1988,18 +2027,67 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
 
             console.log("Asking question :", nextQuestion.nextQuestion);
 
-            this.lastQuestioningGear = gear;
-            const answer = await firstInferenceResult(this.runInference(model, chatMessages, inferenceOptions, [step]));
+            /** @type {DEInferenceResponse["toolCalls"]} */
+            const toolCalls = [];
+            const tools = options.tools;
+            let answer;
+            let interrupted = false;
+            if (tools && Object.keys(tools).length) {
+                const { payload, modelEntry } = this.buildInferenceRequest(model, inferenceOptions);
+                this.addExtraOptions(payload, inferenceOptions);
+                if (step.grammar) {
+                    // Constrained decoding applies only after the model finishes its lookups.
+                    const pending = await this.requestStepInstruction(payload, modelEntry, chatMessages, tools, null, null, null, toolCalls);
+                    if (pending) {
+                        chatMessages.push({ role: "tool", tool_call_id: pending.id, content: "Answer the question using the requested format." });
+                    } else {
+                        interrupted = true;
+                    }
+                } else {
+                    payload.tools = inferenceToolDefinitions(tools);
+                    while (!interrupted) {
+                        payload.messages = this.processMessagesByModel(chatMessages, modelEntry);
+                        const reply = await this._chatCompletion(payload, modelEntry);
+                        if (!reply.tool_calls?.length) {
+                            // A tool-call turn can also contain text. Apply cutoffs only to the final answer.
+                            const cutoff = responseCutoff(reply.content, step, inferenceOptions.maxSafetyCharacters ?? 0);
+                            if (cutoff !== null) {
+                                reply.content = reply.content.slice(0, cutoff);
+                                delete reply._raw;
+                            }
+                            answer = reply;
+                            break;
+                        }
+                        chatMessages.push(reply);
+                        for (const call of reply.tool_calls) {
+                            const result = await executeInferenceTool(tools, call, reply, chatMessages);
+                            toolCalls.push(result.toolCall);
+                            if (result.interrupt) {
+                                interrupted = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (interrupted) {
+                conversation.push(...chatMessages.slice(conversation.length));
+                nextQuestion = yield { text: "", thoughts: [], warnings: [], interrupted: true, toolCalls };
+                continue;
+            }
+            answer ??= await firstInferenceResult(this.runInference(model, chatMessages, inferenceOptions, [step]));
 
             console.log("Answer received :", answer.content);
 
             // Retain the completed exchange for the next question in this session.
-            conversation.push(chatMessages[chatMessages.length - 1], answer);
+            conversation.push(...chatMessages.slice(conversation.length), answer);
 
             const asResponse = {
                 text: answer.content,
+                interrupted: false,
                 thoughts: answer.thoughts || [],
                 warnings: [],
+                toolCalls,
             };
 
             nextQuestion = yield asResponse;
@@ -2062,19 +2150,7 @@ ${options.worldRules.map(rule => `RULE: ${rule}`).join("\n")}
 
 # IMPORTANT: Always use identifiers for characters, locations and objects:
 
-Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. ${identifierLabelInstruction}
-
-Each sentence must identify its character, location, and object references without relying on earlier sentences or the speaker prefix. Use identifiers in narration, dialogue, and thoughts, including for personal pronouns (I, me, you, he, him, she, her, it, we, us, they, them), reflexives (myself, yourself, himself, themselves), and possessives (my, mine, your, yours, his, her, hers, its, our, ours, their, theirs). Resolve each reference to the actual entity intended; a possessive does not necessarily refer to the sentence's subject.
-
-Tag possessors separately from their possessions: "<character-1:He> picked up <character-2:her> <item-wallet-32:wallet>." A marker such as <item-wallet-32:her wallet> identifies the wallet but does not identify who "her" means. Do not nest markers or combine an owner and an item into one marker.
-
-For example, dialogue may say "Do <character-1:you> like <character-2:him>?" or "Pick up <character-2:his> <item-keys-7:things>." Likewise, tag context-dependent references such as "this", "that", "those", "here", "there", and "home" when they refer to identifiable entities: "Put <item-wallet-32:that> <location-common-area-1:there>." Use only identifiers supplied by the story context; do not invent identities, ownership, or identifiers when a reference is genuinely unknown or unspecified.
-
-You can combine multiple identifiers by comma separating them when the phrase refers to the entities as a group, for example: "<character-1:He> grabbed all <character-1:his> <item-wallet-32,item-keys-7,item-hat-5:things> and went <location-house-32:home> to see <character-1:his> <character-4,character-11:children>."
-
-Keep in mind that characters in the story are not aware of the identifiers, they are only used for the AI to keep track of characters, locations and objects in the story.
-
-Two characters or items can have the same name, but have different identifiers.`);
+${identifierInstruction}`);
 
         if (options.relevantCharacters.length > 0) {
             system += `\n\n# Relevant Characters:\n\n`;
@@ -2213,19 +2289,7 @@ ${DE.utils.templates.formatCharacterName(character)} (thought): This is a though
 
 # IMPORTANT: Always use identifiers for characters, locations and objects:
 
-Identifiers are created with the format <id:name> and are used to refer to characters, locations, and objects in the story. ${identifierLabelInstruction}
-
-Each sentence must identify its character, location, and object references without relying on earlier sentences or the speaker prefix. Use identifiers in narration, dialogue, and thoughts, including for personal pronouns (I, me, you, he, him, she, her, it, we, us, they, them), reflexives (myself, yourself, himself, themselves), and possessives (my, mine, your, yours, his, her, hers, its, our, ours, their, theirs). Resolve each reference to the actual entity intended; a possessive does not necessarily refer to the sentence's subject.
-
-Tag possessors separately from their possessions: "<character-1:He> picked up <character-2:her> <item-wallet-32:wallet>." A marker such as <item-wallet-32:her wallet> identifies the wallet but does not identify who "her" means. Do not nest markers or combine an owner and an item into one marker.
-
-For example, dialogue may say "Do <character-1:you> like <character-2:him>?" or "Pick up <character-2:his> <item-keys-7:things>." Likewise, tag context-dependent references such as "this", "that", "those", "here", "there", and "home" when they refer to identifiable entities: "Put <item-wallet-32:that> <location-common-area-1:there>." Use only identifiers supplied by the story context; do not invent identities, ownership, or identifiers when a reference is genuinely unknown or unspecified.
-
-You can combine multiple identifiers by comma separating them when the phrase refers to the entities as a group, for example: "<character-1:He> grabbed all <character-1:his> <item-wallet-32,item-keys-7,item-hat-5:things> and went <location-house-32:home> to see <character-1:his> <character-4,character-11:children>."
-
-Keep in mind that characters in the story are not aware of the identifiers, they are only used for the AI to keep track of characters, locations and objects in the story.
-
-Two characters or items can have the same name, but have different identifiers.`);
+${identifierInstruction}`);
 
         if (externalDescription && externalDescription.trim().length > 0) {
             system += `\n\n# ${nameFormatted}'s External Description:\n\n${externalDescription}`;

@@ -1444,7 +1444,8 @@ export class DEngine {
         // Get rid of any characters that are no longer present in the conversation, so they don't get to act or update their emotions.
         for (const charId in cleanedFollowup) {
             if (!cleanedFollowup[charId].characterStillPresent) {
-                // TODO, resolve actions for characters that are no longer present?... how?...
+                // TODO, feed unresolved actions to wander to see what it wants to do about them, or maybe just drop them, but for now we will just drop them
+                // we are thinking about potential broadcasts and message broadcasts on unobserved characters
             }
         }
 

@@ -273,6 +273,7 @@ export class BaseInferenceAdapter {
      *   messages: Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>,
      *   contextInfoAfter: string|null,
      *   remarkUnprocessedMessagesForAnalysis?: boolean,
+     *   tools?: DEInferenceTools,
      * }} options
      * @returns {DEQuestionAgentGeneratorResponse}
      */
