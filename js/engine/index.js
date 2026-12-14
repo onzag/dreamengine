@@ -526,9 +526,8 @@ export class DEngine {
         userValue.scriptGivenId = "@engine-" + actualUserId;
         userValue.script = "@engine";
 
-        const userCharacter = user ? createCharacterFromUser(userValue) : null;
-        if (userCharacter) {
-            this.deObject.characters[userCharacter.id] = userCharacter;
+        if (user) {
+            await this.addCharacter(createCharacterFromUser(userValue));
         }
 
         if (!this.jsEngine) {
@@ -782,12 +781,6 @@ export class DEngine {
         } else if (!this.jsEngine) {
             throw new Error("JS Engine not set, cannot run initialization scripts");
         }
-        const db = this.deObject.database;
-        const savedCharacters = new Set(isNewGame ? [] : Object.keys(this.deObject.characters));
-        if (isNewGame && this.deObject.characters[this.deObject.user]) {
-            await db.moveCharacterToUnplaced(this.deObject.user);
-        }
-
         const orderOfExecution = [
             "world",
             "characters",
@@ -830,12 +823,13 @@ export class DEngine {
             }
         }
 
-        // Only newly created, still unplaced roots need a starting slot.
-        // Leave saved characters and explicit script placements alone.
-        for (const id of await db.getUnplacedCharacters()) {
-            if (savedCharacters.has(id)) continue;
-            const { location, locationSlot } = await this.pickRandomLocationForCharacter(this.deObject.characters[id]);
-            await db.moveCharacterToLocationSlot(id, location, locationSlot);
+        // On load, assign a random slot to each character still unplaced after scripts run.
+        if (!isNewGame) {
+            const db = this.deObject.database;
+            for (const id of await db.getUnplacedCharacters()) {
+                const { location, locationSlot } = await this.pickRandomLocationForCharacter(this.deObject.characters[id]);
+                await db.moveCharacterToLocationSlot(id, location, locationSlot);
+            }
         }
 
         // delete invalid characters that have not been owned by a script
