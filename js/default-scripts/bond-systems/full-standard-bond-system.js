@@ -698,7 +698,35 @@ function setup(DE, character, options) {
                         }
                         return bond;
                     }
-                }
+                },
+                {
+                    shift: (bond, char, other) => {
+                        if (other.id === DE.user && char.state["FSS_default_bond_towards_user"]) {
+                            const baseBond = char.state["FSS_default_bond_towards_user"];
+                            const allStrangerBonds = RANGES.stranger.map(([key]) => key);
+                            const isStrangerBondBase = allStrangerBonds.includes(baseBond);
+                            if (isStrangerBondBase) {
+                                // stranger bonds are too broad, so we will shift manually
+                                if (baseBond === "strangerGood_5_100") {
+                                    bond.stranger = 10;
+                                } else if (baseBond === "strangerNeutral_n5_5") {
+                                    bond.stranger = 0;
+                                } else if (baseBond === "strangerBad_n100_n5") {
+                                    bond.stranger = -10;
+                                }
+                                bond.isStranger = 1;
+                            } else {
+                                const range = RANGES.bond.find(([key]) => key === baseBond);
+                                if (range) {
+                                    const [, min, max] = range;
+                                    bond.bond = (min + max) / 2;
+                                }
+                                bond.isStranger = 0;
+                            }
+                        }
+                        return bond;
+                    }
+                },
             ],
         },
         takesNotice: (bond, char, other) => {
@@ -1020,7 +1048,86 @@ function setup(DE, character, options) {
 engine.exports = {
     type: "misc",
     description: "A complex 10 dimensional bond system with a lot of fine tuning.",
-    exposeProperties: {},
+    exposeProperties: {
+        "FSS_default_bond_towards_user": {
+            description: "The default bond value towards the user for new characters.",
+            type: "string",
+            displayDefault: "strangerNeutral_n5_5",
+            label: "Default bond towards user",
+            propertyLocation: "characters",
+            affectOnlyCharactersRequiresExposeMetadataTruthyValue: [
+                "@bond-systems/full-standard-bond-system/uses",
+            ],
+            affectOnlyCharactersDeniesUser: true,
+            options: [
+                {
+                    "value": "foe_n100_n50",
+                    "label": "Foe",
+                    "description": "The character sees the user as a serious enemy.",
+                },
+                {
+                    "value": "hostile_n75_n25",
+                    "label": "Hostile",
+                    "description": "The character and the user have a hostile relationship.",
+                },
+                {
+                    "value": "antagonistic_n50_n10",
+                    "label": "Antagonistic",
+                    "description": "The character and the user have an antagonistic relationship.",
+                },
+                {
+                    "value": "unfriendly_n25_n5",
+                    "label": "Unfriendly",
+                    "description": "The character and the user have an unfriendly relationship.",
+                },
+                {
+                    "value": "unpleasant_n10_n0",
+                    "label": "Unpleasant",
+                    "description": "The character and the user have an unpleasant relationship.",
+                },
+                {
+                    "value": "acquaintance_n0_n0",
+                    "label": "Acquaintance",
+                    "description": "The character and the user are acquaintances.",
+                },
+                {
+                    "value": "friendly_n5_5",
+                    "label": "Friendly",
+                    "description": "The character and the user have a friendly relationship.",
+                },
+                {
+                    "value": "good_friend_n15_10",
+                    "label": "Good Friend",
+                    "description": "The character and the user have a good friendship.",
+                },
+                {
+                    "value": "close_friend_n25_15",
+                    "label": "Close Friend",
+                    "description": "The character and the user have a close friendship.",
+                },
+                {
+                    "value": "best_friend_n50_25",
+                    "label": "Best Friend",
+                    "description": "The character and the user are best friends.",
+                },
+                {
+                    "value": "strangerBad_n100_n5",
+                    "label": "Stranger (Bad)",
+                    "description": "The character sees the user as a bad stranger.",
+                },
+                {
+                    "value": "strangerNeutral_n5_5",
+                    "label": "Stranger (Neutral)",
+                    "description": "The character sees the user as a neutral stranger.",
+                },
+                {
+                    "value": "strangerGood_n5_100",
+                    "label": "Stranger (Good)",
+                    "description": "The character sees the user as a good stranger.",
+                },
+            ]
+        },
+    },
     language: "en",
 
     onWorldInitialized(DE) {

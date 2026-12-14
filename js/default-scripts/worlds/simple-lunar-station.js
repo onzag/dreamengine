@@ -13,11 +13,24 @@ engine.exports = {
         ],
     },
     exposeProperties: {
-        "IS_ROBOT": {
+        "@worlds/simple-lunar-station/is-robot": {
             propertyLocation: "characters",
             type: "boolean",
-            description: "Whether the character is a robot or not. Robots are impervious to the vaccuum of space weather system",
-        }
+            description: "Whether the character is a robot or not. Robots are impervious to the vacuum of space weather system",
+            displayDefault: false,
+            affectOnlyCharactersRequiresExposeMetadataFalsyValue: [
+                "@worlds/simple-lunar-station/belongs-to",
+            ],
+            label: "Is Robot",
+        },
+        "@worlds/simple-lunar-station/has-laser-gun": {
+            // TODO implement this
+            propertyLocation: "characters",
+            type: "boolean",
+            description: "Give a character a laser gun as part of their inventory, this can be used to shoot and test the other characters to see their reactions and how they behave when injured; this can also be used to damage the lunar station itself",
+            displayDefault: false,
+            label: "Has Laser Gun",
+        },
     },
     async onSceneStarted(DE, scene) {
         // TODO remove this testing stuff

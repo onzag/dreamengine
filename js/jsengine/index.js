@@ -41,7 +41,7 @@ export class DEJSEngine {
     scriptCache = {};
     /**
      * Previews of scripts, used for UI display and other purposes
-     * @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any> }>}
+     * @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any>, imports: string[] }>}
      */
     scriptPreviews = {};
     /**
@@ -50,10 +50,16 @@ export class DEJSEngine {
     scriptOrder = [];
 
     /**
+     * A graph representing script dependencies, used to determine execution order and detect circular dependencies.
+     * @type {Record<string, Set<string>>}
+     */
+    dependencyGraph = {};
+
+    /**
      * @param {DEngine} engine
      * @param {{ resolver: (namespace: string, id: string) => Promise<{src: string, srcUrl: string}>, listResolver: () => Promise<Array<{namespace: string, id: string}>>, previewMode?: boolean }} options
      */
-    constructor(engine, { resolver, listResolver, previewMode } ) {
+    constructor(engine, { resolver, listResolver, previewMode }) {
         this.engine = engine;
         this.resolver = resolver;
         this.listResolver = listResolver;
@@ -68,6 +74,7 @@ export class DEJSEngine {
 
     /**
      * @overload
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
      * @param {string} namespace
      * @param {string} id
      * @param {{ optional: true }} options
@@ -75,19 +82,24 @@ export class DEJSEngine {
      */
     /**
      * @overload
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
      * @param {string} namespace
      * @param {string} id
      * @param {{ optional?: false }} [options]
      * @returns {Promise<DEScript>}
      */
     /**
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
      * @param {string} namespace 
      * @param {string} id
      * @param {{ optional?: boolean }} [options]
      * @returns {Promise<DEScript | null>}
      */
-    async importScript(namespace, id, options) {
+    async importScript(importer, namespace, id, options) {
         const key = `${namespace}/${id}`;
+
+        this.dependencyGraph[importer] = this.dependencyGraph[importer] || new Set();
+        this.dependencyGraph[importer].add(key);
 
         if (this.scriptCache[key]) {
             if (!this.scriptOrder.includes(key) && !this.previewMode) {
@@ -97,7 +109,7 @@ export class DEJSEngine {
             return this.scriptCache[key];
         }
 
-        console.log(`Importing script: ${key}`);
+        console.log(`Importing script: ${key}, by importer: ${importer}, previewMode: ${this.previewMode}`);
 
         /**
          * @type {{src: string, srcUrl: string}}
@@ -133,13 +145,12 @@ export class DEJSEngine {
         };
 
         /**
-         * 
-         * @param {*} ns 
-         * @param {*} scriptId 
-         * @param {*} opts 
+         * @param {string} ns - The namespace of the script being imported
+         * @param {string} scriptId - The ID of the script being imported
+         * @param {*} [opts] - Import options
          */
         const importScriptOverride = async (ns, scriptId, opts) => {
-            const result = await this.importScript(ns, scriptId, opts);
+            const result = await this.importScript(key, ns, scriptId, opts);
             return result;
         }
 
@@ -208,7 +219,7 @@ export class DEJSEngine {
      */
     async importScripts(scripts) {
         for (const { namespace, id } of scripts) {
-            await this.importScript(namespace, id);
+            await this.importScript("@ROOT", namespace, id);
         }
     }
 
@@ -269,11 +280,14 @@ export class DEJSEngine {
         }
 
         if (options?.deleted || options?.moved) {
-            
+            if (options?.deleted) {
+                console.log(`Script ${key} was deleted. Removing from preview.`);
+                delete this.scriptPreviews[key];
+            }
         } else {
             // Re-import scripts that depend on this script, since they may have changed
             const previewEngine = options.previewJSEngine || new DEJSEngine(this.engine, { resolver: this.resolver, listResolver: this.listResolver, previewMode: true });
-            const imported = await previewEngine.importScript(namespace, id);
+            const imported = await previewEngine.importScript("@ROOT", namespace, id);
             this.scriptPreviews[key] = {
                 id,
                 namespace,
@@ -283,6 +297,7 @@ export class DEJSEngine {
                 exposeProperties: imported.exposeProperties || {},
                 language: imported.language || "en",
                 metadata: imported.metadata || {},
+                imports: Array.from(previewEngine.dependencyGraph[key] || []),
             }
         }
     }
@@ -305,27 +320,86 @@ export class DEJSEngine {
     }
 
     /**
-     * @returns {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any> }>} An object mapping script keys to their description, type, and exposeProperties, used for UI display and other purposes
+     * @param {string} importer
+     * @param {string} imported
+     * @param {Set<string>} [visited]
+     * @returns {boolean}
      */
-    getInfoMap() {
-        /**
-         * @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any> }>}
-         */
-        const infoMap = {};
-        for (const key in this.scriptCache) {
-            const script = this.scriptCache[key];
-            infoMap[key] = {
-                id: key.split('/')[1],
-                namespace: key.split('/')[0],
-                language: script.language || "en",
-                description: script.description || "No description available.",
-                type: script.type || "No type specified.",
-                exposeProperties: script.exposeProperties || {},
-                exposeCharacters: script.exposeCharacters || {},
-                metadata: script.metadata || {},
-            };
+    isImportedBy(importer, imported, visited = new Set()) {
+        if (importer === imported) {
+            return true;
         }
-        return infoMap;
+        if (visited.has(importer)) return false;
+        visited.add(importer);
+        const dependencies = this.scriptPreviews[importer]?.imports ?? Array.from(this.dependencyGraph[importer] || []);
+        return dependencies.some(dep => this.isImportedBy(dep, imported, visited));
+    }
+
+    /**
+     * @param {string[]} expectedToImport - An array of script keys that are expected to be imported
+     */
+    getRealExposeCharacters(expectedToImport) {
+        /**
+         * @type {Array<{scriptKey: string, type: string, language: string, metadata?: Record<string, any>, exposeCharacters: DEScriptExposeCharacters}>}
+         */
+        const exposeCharacters = [];
+
+        /**
+         * @type {typeof exposeCharacters}
+         */
+        const exposedCharactersAlready = [];
+
+        for (const [previewImportKey, script] of Object.entries(this.scriptPreviews)) {
+            if (!Object.keys(script.exposeCharacters).length) continue;
+            const list = expectedToImport.some(k => this.isImportedBy(k, previewImportKey))
+                ? exposedCharactersAlready : exposeCharacters;
+            list.push({
+                scriptKey: previewImportKey,
+                type: script.type,
+                language: script.language,
+                metadata: script.metadata,
+                exposeCharacters: script.exposeCharacters,
+            });
+        }
+
+        return { exposeCharacters, exposedCharactersAlready };
+    }
+
+    /**
+     * @param {string[]} expectedToImport - An array of script keys that are expected to be imported
+     */
+    getRealExposeProperties(expectedToImport) {
+        /**
+         * @type {Array<{scriptKey: string, exposeProperties: DEScriptExposeProperties}>}
+         */
+        const exposeProperties = [];
+
+        const alreadyGathered = new Set();
+
+        /**
+         * @param {string[]} fromTheseScripts 
+         */
+        const gatherExposeProperties = (fromTheseScripts) => {
+            // check if already gathered, if so skip
+            for (const expectedToImportKey of fromTheseScripts) {
+                
+                if (alreadyGathered.has(expectedToImportKey)) {
+                    continue;
+                }
+                alreadyGathered.add(expectedToImportKey);
+
+                const script = this.scriptPreviews[expectedToImportKey];
+                if (script && script.exposeProperties) {
+                    exposeProperties.push({ scriptKey: expectedToImportKey, exposeProperties: script.exposeProperties });
+                }
+
+                if (script && script.imports) {
+                    gatherExposeProperties(script.imports);
+                }
+            }
+        };
+        gatherExposeProperties(expectedToImport);
+        return exposeProperties;
     }
 
     /**

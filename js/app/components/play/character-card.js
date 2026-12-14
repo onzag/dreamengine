@@ -1,17 +1,32 @@
 import { escapeHTML, formatName, renderCharacterDetails } from './character-details.js';
 
-/** @typedef {{namespace: string, id: string, type: string, language?: string, metadata?: Record<string, any>, exposeCharacters?: DEScriptExposeCharacters}} CharacterScript */
-/** @typedef {import('./party.js').PartyMember & {exposedCount: number, disabledReason: string}} CharacterOption */
+/** @typedef {import('./party.js').PartyMember & {exposedCount: number, disabledReason: string, metadata?: DEScriptExposeCharacter['metadata']}} CharacterOption */
 
-/** @param {CharacterScript[]} scripts @returns {CharacterOption[]} */
-export function collectExposedCharacters(scripts) {
+/** @param {{namespace: string, id: string}} world @returns {Promise<CharacterOption[]>} */
+export async function loadPlayCharacters(world) {
+    const { exposedCharactersAlready, exposeCharacters } = await window.ENGINE_WORKER_CLIENT.jsEngineGetRealExposeCharacters({
+        expectedToImport: [`${world.namespace}/${world.id}`],
+    });
+    return collectPlayCharacters(exposedCharactersAlready, exposeCharacters);
+}
+
+/** @typedef {ReturnType<import('../../../jsengine/index.js').DEJSEngine['getRealExposeCharacters']>['exposeCharacters']} CharacterScripts */
+/** @param {CharacterScripts} exposedCharactersAlready @param {CharacterScripts} [exposeCharacters] @returns {CharacterOption[]} */
+export function collectPlayCharacters(exposedCharactersAlready, exposeCharacters = []) {
+    const scripts = [
+        ...exposedCharactersAlready.map(script => ({ ...script, addedByWorld: true })),
+        ...exposeCharacters.filter(script => script.type === 'characters').map(script => ({ ...script, addedByWorld: false })),
+    ];
     /** @type {CharacterOption[]} */
     const characters = [];
     const seen = new Set();
     for (const script of scripts) {
         const exposed = Object.entries(script.exposeCharacters || {});
-        const system = script.namespace.startsWith('@');
-        const fallback = `${system ? '@' : ''}assets/${system ? script.namespace.slice(1) : script.namespace}/${script.id}/profile`;
+        const separator = script.scriptKey.indexOf('/');
+        const namespace = script.scriptKey.slice(0, separator);
+        const id = script.scriptKey.slice(separator + 1);
+        const system = namespace.startsWith('@');
+        const fallback = `${system ? '@' : ''}assets/${system ? namespace.slice(1) : namespace}/${id}/profile`;
         const language = script.language || 'en';
         const engineLanguage = window.DREAMENGINE_LANGUAGE || 'en';
         const disabledReason = script.metadata?.__placeholder ? 'Not ready — no content in the file.'
@@ -23,7 +38,8 @@ export function collectExposedCharacters(scripts) {
             if (typeof scriptGivenId !== 'string' || !scriptGivenId.trim() || seen.has(scriptGivenId)) continue;
             seen.add(scriptGivenId);
             characters.push({
-                namespace: script.namespace, id: script.id, scriptGivenId, name,
+                namespace, id, scriptGivenId, name, addedByWorld: script.addedByWorld,
+                metadata: definition.metadata,
                 asset: definition.asset || fallback, description: definition.description || '',
                 details: definition.details || {}, exposedCount: exposed.length, disabledReason,
             });
@@ -44,6 +60,7 @@ export function renderCharacterCard(character, { party = false, self = false } =
             aria-pressed="false" ${reason ? 'disabled' : ''}>
             <span class="character-card-image"><app-asset-image image-url="${escapeHTML(character.asset)}" default-image="./images/default-profile.png"></app-asset-image></span>
             <span class="character-card-name">${formatName(escapeHTML(character.name))}</span>
+            ${character.addedByWorld ? '<span class="character-card-desc">Added by the world</span>' : ''}
             ${(character.exposedCount || 0) > 1 ? '<span class="character-card-mcs">Multiple-character script</span>' : ''}
             ${character.description ? `<span class="character-card-desc">${escapeHTML(character.description)}</span>` : ''}
             ${renderCharacterDetails(character.details)}

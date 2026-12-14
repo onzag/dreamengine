@@ -1,3 +1,5 @@
+import { loadPlayCharacters } from '../play/character-card.js';
+
 /** Restore the saved engine state, including its script order and player settings.
  * @param {HTMLElement} game
  * @returns {Promise<{userId: string, lastConversationAndMessageInfo: { conversation: DEConversation | null, message: DEConversationMessage | null }}>}
@@ -28,32 +30,24 @@ export async function initializeNewGame(game) {
     const partyCharacters = JSON.parse(game.getAttribute('party-characters') || '[]');
     const isSelfInsert = game.getAttribute('is-self-insert') === 'true';
     await window.ENGINE_WORKER_CLIENT.jsEngineRecreate();
-    await window.ENGINE_WORKER_CLIENT.jsEngineImportScript({
+    const world = {
         namespace: game.getAttribute('world-namespace') || '',
         id: game.getAttribute('world-id') || '',
-    });
+    };
+    await window.ENGINE_WORKER_CLIENT.jsEngineImportScript(world);
 
     if (partyCharacters.length > 0) {
-        const infoMap = await window.ENGINE_WORKER_CLIENT.jsEngineGetInfoMap();
+        const characters = await loadPlayCharacters(world);
+        const sources = new Map(characters.map(character => [character.scriptGivenId, character]));
         const selectedIds = new Set(partyCharacters);
-        /** @type {Map<string, {namespace: string, id: string}>} */
-        const sources = new Map();
-        for (const info of Object.values(infoMap)) {
-            if (info.type !== 'characters') continue;
-            for (const exposed of Object.values(info.exposeCharacters || {})) {
-                if (selectedIds.has(exposed.scriptGivenId) && !sources.has(exposed.scriptGivenId)) {
-                    sources.set(exposed.scriptGivenId, { namespace: info.namespace, id: info.id });
-                }
-            }
-        }
-        const imported = new Set([game.getAttribute('world-namespace') + '/' + game.getAttribute('world-id')]);
+        const imported = new Set([`${world.namespace}/${world.id}`]);
         for (const scriptGivenId of selectedIds) {
             const source = sources.get(scriptGivenId);
             if (!source) throw new Error('Selected party character ' + scriptGivenId + ' is not exposed.');
             const key = source.namespace + '/' + source.id;
             if (imported.has(key)) continue;
             imported.add(key);
-            await window.ENGINE_WORKER_CLIENT.jsEngineImportScript(source);
+            await window.ENGINE_WORKER_CLIENT.jsEngineImportScript({ namespace: source.namespace, id: source.id });
         }
     }
 
@@ -186,6 +180,8 @@ export async function initializeNewGame(game) {
     const userId = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ["user"]});
     // add ourselves to the party
     await window.ENGINE_WORKER_CLIENT.addCharacterToParty({ charId: userId });
+    const overrides = game.getAttribute('exposed-properties');
+    if (overrides) await window.ENGINE_WORKER_CLIENT.applyExposedProperties(JSON.parse(overrides));
     const lastConversationAndMessageInfo = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ["utils", "conversations", "getLastConversationAndMessageForCharacter"], call: [userId]});
 
     return {

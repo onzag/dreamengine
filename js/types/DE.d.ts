@@ -6083,10 +6083,59 @@ declare interface DEDatabase extends DEDatabaseConversationFns, DEDatabasePerspe
 
 declare type DE = DEObject;
 
+declare interface DEScriptExposedStateInjection {
+    world: Record<string, any>;
+    characters: Record<string, Record<string, any>>;
+    user: Record<string, any>;
+}
+
 declare type DEScriptExposeProperties = Record<string, {
-    type: "template" | "string" | "number" | "boolean" | "json";
-    description?: string;
-    propertyLocation: "world" | "characters" | "items";
+    /**
+     * Type of the property, this is used to validate the value of the property when it is set
+     */
+    type: "string" | "integer-positive" | "integer-positive-nonzero" | "integer" | "number-positive" | "number-positive-nonzero" | "number" | "boolean";
+    /**
+     * Optional options for the property, this will turn it into a selector
+     */
+    options?: Array<{
+        label: string;
+        value: string | number | boolean;
+        description?: string;
+    }>;
+    /**
+     * Human readable label for the property, this is used to display the property in the UI
+     */
+    label: string;
+    /**
+     * Description of the exposed property, this is used to explain to the user what the property does and how it affects the world
+     */
+    description: string;
+    /**
+     * Display default for the property, this value is not guaranteed to be passed or set, this is merely
+     * for display purposes, it might or might not be passed to the state
+     */
+    displayDefault: string | number | boolean;
+    /**
+     * Where the property that is set will reside
+     * DE.world.state for world properties, DE.characters[charId].state for character properties
+     */
+    propertyLocation: "world" | "characters";
+    /**
+     * If the property is a character property, this is the list of character scriptGivenIds that this property will affect, if not provided it will affect all characters
+     */
+    affectOnlyCharactersWithScriptGivenId?: string[];
+    /**
+     * Whether this property cannot affect the user character
+     */
+    affectOnlyCharactersDeniesUser?: boolean;
+    /**
+     * Whether this property can only affect characters that that have a metadata value in their expose set to a truthy value
+     */
+    affectOnlyCharactersRequiresExposeMetadataTruthyValue?: string[];
+    /**
+     * Every listed key must be absent or falsy in the character's exposed metadata.
+     */
+    affectOnlyCharactersRequiresExposeMetadataFalsyValue?: string[];
 }>;
 
 declare type DEScriptExposeCharacter = {
@@ -6095,6 +6144,9 @@ declare type DEScriptExposeCharacter = {
     description?: string;
     details: {
         [key: string]: string | number | boolean;
+    };
+    metadata?: {
+        [key: string]: any;
     };
 }
 
@@ -6114,7 +6166,7 @@ declare interface DEScript {
     description?: string;
 
     /**
-     * Arbitrary meetadata
+     * Arbitrary metadata
      */
     metadata?: {
         [key: string]: any;

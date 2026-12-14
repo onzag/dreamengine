@@ -1,7 +1,7 @@
 import { playConfirmSound, playHoverSound } from '../../sound.js';
 import '../world-image.js';
 import { escapeHTML } from './character-details.js';
-import { collectExposedCharacters, renderCharacterCard } from './character-card.js';
+import { loadPlayCharacters, renderCharacterCard } from './character-card.js';
 
 /** @typedef {DEObject['playMode']} PlayMode */
 /** @typedef {{mode: PlayMode, scriptGivenId: string | null}} IdentitySelection A null scriptGivenId means self-insert. */
@@ -308,20 +308,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
         if (error) error.textContent = '';
         const [userResult, worldResult] = await Promise.allSettled([
             window.API.getConfigValue('user.name'),
-            world ? window.ENGINE_WORKER_CLIENT.jsEngineGetInfoMapForScripts({ scripts: [world] }) : Promise.resolve({}),
+            world ? loadPlayCharacters(world) : [],
         ]);
         if (!this.isConnected || version !== this.loadVersion) return;
         if (userResult.status === 'fulfilled' && typeof userResult.value === 'string' && userResult.value.trim()) {
             this.selfName = userResult.value;
         }
         if (worldResult.status === 'fulfilled') {
-            // This category belongs to the selected world itself, not its dependencies.
-            /** @type {Record<string, import('./character-card.js').CharacterScript>} */
-            const infoMap = worldResult.value;
-            const script = world ? infoMap[`${world.namespace}/${world.id}`] : undefined;
             const partyIds = new Set(this.partyCharacters.map(c => c.scriptGivenId));
-            this.worldCharacters = collectExposedCharacters(script ? [script] : [])
-                .filter(c => !partyIds.has(c.scriptGivenId));
+            this.worldCharacters = worldResult.value.filter(c => c.addedByWorld && !partyIds.has(c.scriptGivenId));
         } else {
             this.worldCharacters = [];
             console.error('Failed to load world identities:', worldResult.reason);

@@ -137,6 +137,7 @@ playBtn?.addEventListener('click', async () => {
         game.setAttribute('mode', detail.mode || '');
         game.setAttribute('save-id', detail.saveId || '');
         game.setAttribute('party-characters', JSON.stringify(detail.partyCharacters || []));
+        if (detail.exposedProperties) game.setAttribute('exposed-properties', JSON.stringify(detail.exposedProperties));
         game.setAttribute('dream-stability', detail.dreamStability || 'stable');
         game.setAttribute('lyricism', detail.lyricism || 'none');
         game.setAttribute('lyricism-applies-to', detail.lyricismAppliesTo || 'user');

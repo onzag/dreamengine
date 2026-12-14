@@ -6,6 +6,7 @@ import { PlayPartyStep } from './play/party.js';
 import { PlayIdentityStep } from './play/identity.js';
 import { PlayLyricismStep, normalizePlayLyricism } from './play/lyricism.js';
 import { PlayNarrationStep } from './play/narration.js';
+import { PlayAdvancedStep } from './play/advanced.js';
 
 /** Hosts the play setup steps and their shared state. */
 class PlayOverlay extends HTMLElement {
@@ -35,6 +36,8 @@ class PlayOverlay extends HTMLElement {
         this.lyricalEffect = localStorage.getItem('playLyricalEffect') ?? '';
         /** @type {Set<string>} */
         this.expandedPartyNamespaces = new Set();
+        /** @type {Map<string, string | number | boolean>} */
+        this.propertyEdits = new Map();
         // Rendering and navigation use this list; adding a step needs no index branches.
         /** @type {Array<{id: string, label: string, create: () => HTMLElement, canContinue: () => boolean}>} */
         this.steps = [
@@ -42,10 +45,13 @@ class PlayOverlay extends HTMLElement {
             { id: 'mode', label: 'Mode', create: () => this.createModeStep(), canContinue: () => this.selectedMode === 'new' && !!this.selectedDreamStability },
             { id: 'party', label: 'Party', create: () => this.createPartyStep(), canContinue: () => true },
             { id: 'identity', label: 'Identity', create: () => this.createIdentityStep(), canContinue: () => !!this.selectedIdentity },
-            { id: 'lyricism', label: 'Lyricism', create: () => this.createLyricismStep(), canContinue: () => true },
+            { id: 'lyricism', label: 'Lyricism', create: () => this.createLyricismStep(), canContinue: () => this.narrationReady },
+            { id: 'advanced', label: 'Advanced', create: () => this.createAdvancedStep(), canContinue: () => !!this.advancedStep?.valid },
         ];
         this.startedGame = false;
         this.narrationReady = false;
+        /** @type {PlayAdvancedStep | null} */
+        this.advancedStep = null;
         this.availabilityVersion = 0;
         this.ambienceLowered = false;
         this.userSelfName = 'Unnamed Dreamer';
@@ -118,7 +124,7 @@ class PlayOverlay extends HTMLElement {
         const adapterName = adapter.status === 'fulfilled' ? adapter.value || 'Vocalizer' : 'Vocalizer';
         this.steps = this.steps.filter(step => step.id !== 'narration');
         if (enabled.status === 'fulfilled' && enabled.value && VOICE_ADAPTERS[adapterName] && typeof window.API.listNarrators === 'function') {
-            this.steps.push({ id: 'narration', label: 'Narration', create: () => this.createNarrationStep(), canContinue: () => true });
+            this.steps.splice(this.steps.length - 1, 0, { id: 'narration', label: 'Narration', create: () => this.createNarrationStep(), canContinue: () => true });
         }
         if (name.status === 'fulfilled' && typeof name.value === 'string' && name.value.trim()) this.userSelfName = name.value;
         this.narrationReady = true;
@@ -165,6 +171,7 @@ class PlayOverlay extends HTMLElement {
                 this.selectedCharacter = null;
                 this.identityMode = 'instruct';
                 this.expandedPartyNamespaces.clear();
+                this.propertyEdits.clear();
             }
             this.selectedWorld = world;
             this.updateFooter();
@@ -196,12 +203,13 @@ class PlayOverlay extends HTMLElement {
 
     createPartyStep() {
         const step = new PlayPartyStep();
+        step.world = this.selectedWorld;
         step.selectedPartyCharacters = this.selectedPartyCharacters.map(c => ({ ...c, details: { ...c.details } }));
         step.expandedNamespaces = this.expandedPartyNamespaces;
         step.addEventListener('party-change', event => {
             const party = /** @type {CustomEvent<import('./play/party.js').PartyMember[]>} */ (event).detail;
             const chosenId = this.selectedIdentity?.scriptGivenId;
-            if (chosenId && this.selectedPartyCharacters.some(c => c.scriptGivenId === chosenId) &&
+            if (chosenId && this.selectedPartyCharacters.some(c => c.scriptGivenId === chosenId && !c.addedByWorld) &&
                 !party.some(c => c.scriptGivenId === chosenId)) {
                 this.selectedIdentity = null;
                 this.selectedCharacter = null;
@@ -254,8 +262,18 @@ class PlayOverlay extends HTMLElement {
         step.addEventListener('narration-change', event => {
             this.narrationChoice = /** @type {CustomEvent<import('./play/narration.js').NarrationChoice>} */ (event).detail;
         });
-        // Until voices load, keep the world's own narrator settings.
-        this.narrationChoice = null;
+        return step;
+    }
+
+    createAdvancedStep() {
+        const step = new PlayAdvancedStep();
+        const world = this.selectedWorld;
+        if (world) step.imports = [`${world.namespace}/${world.id}`, ...this.selectedPartyCharacters.map(c => `${c.namespace}/${c.id}`)];
+        const id = this.selectedIdentity?.scriptGivenId ?? null;
+        step.player = { id, name: (id && this.selectedCharacter?.name) || this.userSelfName, asset: (id && this.selectedCharacter?.asset) || 'profile' };
+        step.edits = this.propertyEdits;
+        step.addEventListener('advanced-change', () => this.updateFooter());
+        this.advancedStep = step;
         return step;
     }
 
@@ -331,6 +349,7 @@ class PlayOverlay extends HTMLElement {
                     ? { name: this.userSelfName, asset: 'profile' }
                     : this.selectedCharacter ? { ...this.selectedCharacter } : null,
                 partyCharacters: [...this.partyScriptGivenIds],
+                ...(this.selectedMode === 'new' && this.propertyEdits.size ? { exposedProperties: this.advancedStep?.values() } : {}),
                 lyricism: this.lyricism,
                 lyricismAppliesTo: this.allowPartyLyricism && this.lyricism !== 'none' ? this.lyricismAppliesTo : 'user',
                 lyricalEffect: this.lyricism === 'none' ? '' : this.lyricalEffect.trim(),

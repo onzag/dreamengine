@@ -1,7 +1,7 @@
 import { playCancelSound, playConfirmSound, playHoverSound } from '../../sound.js';
 import '../world-image.js';
 import { escapeHTML, namespaceLabel } from './character-details.js';
-import { collectExposedCharacters, renderCharacterCard } from './character-card.js';
+import { loadPlayCharacters, renderCharacterCard } from './character-card.js';
 
 /**
  * @typedef {Object} PartyMember
@@ -10,18 +10,20 @@ import { collectExposedCharacters, renderCharacterCard } from './character-card.
  * @property {string} scriptGivenId Stable identity of the exposed character.
  * @property {string} name Display name only.
  * @property {string} asset
+ * @property {boolean} [addedByWorld]
  * @property {number} [exposedCount] Number of characters exposed by this script.
  * @property {string} description
  * @property {Record<string, string | number | boolean>} details
  */
 /** @typedef {PartyMember & { exposedCount: number, disabledReason: string }} PartyOption */
-/** @typedef {{ namespace: string, id: string, type: string, language?: string, metadata?: Record<string, any>, exposeCharacters?: DEScriptExposeCharacters }} PartyScript */
 
 /** One party selector per exposed character, grouped by its script namespace. */
 export class PlayPartyStep extends HTMLElement {
     constructor() {
         super();
         this.root = this.attachShadow({ mode: 'open' });
+        /** @type {{namespace: string, id: string} | null} */
+        this.world = null;
         /** @type {PartyMember[]} */
         this.selectedPartyCharacters = [];
         /** @type {PartyOption[]} */
@@ -377,13 +379,13 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
     async loadCharacters() {
         const version = ++this.loadVersion;
         const groups = this.root.querySelector('.world-groups');
-        if (!groups) return;
+        if (!groups || !this.world) return;
         groups.textContent = 'Loading characters…';
         groups.setAttribute('aria-busy', 'true');
         try {
-            const infoMap = await window.ENGINE_WORKER_CLIENT.jsEngineGetInfoMap();
+            const characters = await loadPlayCharacters(this.world);
             if (!this.isConnected || version !== this.loadVersion) return;
-            this.characters = this.collectCharacters(Object.values(infoMap));
+            this.characters = characters;
             // Refresh display metadata while retaining only still-exposed, usable IDs.
             this.selectedPartyCharacters = this.characters
                 .filter(c => !c.disabledReason && this.isSelected(c.scriptGivenId))
@@ -403,11 +405,6 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
         } finally {
             if (version === this.loadVersion) groups.removeAttribute('aria-busy');
         }
-    }
-
-    /** @param {PartyScript[]} scripts @returns {PartyOption[]} */
-    collectCharacters(scripts) {
-        return collectExposedCharacters(scripts.filter(script => script.type === 'characters'));
     }
 
     /** @param {Element} groups */
@@ -483,8 +480,8 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
 
     /** @param {PartyOption} character @returns {PartyMember} */
     memberReference(character) {
-        const { namespace, id, scriptGivenId, name, asset, description, details, exposedCount } = character;
-        return { namespace, id, scriptGivenId, name, asset, description, details: { ...details }, exposedCount };
+        const { namespace, id, scriptGivenId, name, asset, description, details, exposedCount, addedByWorld } = character;
+        return { namespace, id, scriptGivenId, name, asset, description, details: { ...details }, exposedCount, addedByWorld };
     }
 
     updateSelection() {

@@ -17,6 +17,10 @@ engine.exports = {
                 speciesType: "humanoid",
             },
             scriptGivenId: "@characters/dema-basic/Dema",
+            metadata: {
+                "@worlds/simple-lunar-station/belongs-to": true,
+                "@bond-systems/full-standard-bond-system/uses": true,
+            },
         },
     }),
     initialize(DE) {
@@ -107,7 +111,7 @@ engine.exports = {
             charisma: 0.3,
             heroism: 1,
             state: {
-                IS_ROBOT: true,
+                "@worlds/simple-lunar-station/is-robot": true,
             },
             attractions: [],
             species: "robot",

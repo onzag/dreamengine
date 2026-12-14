@@ -38,7 +38,7 @@ declare type WorldMetadata = WorldMetadataFields & Record<string, any>;
 declare type LocationMetadata = LocationMetadataFields & Record<string, any>;
 declare type ItemMetadata = ItemMetadataFields & Record<string, any>;
 declare type CharacterExposeDetails = { age: number; gender: "male" | "female" | "ambiguous"; sex: "male" | "female" | "intersex" | "none"; species: string; speciesType: "humanoid" | "feral" | "animal"; height: number; weight: number; };
-declare type CharacterExpose = { details: CharacterExposeDetails; scriptGivenId: string; asset?: string | undefined; displayName?: string | undefined; description?: string | undefined; };
+declare type CharacterExpose = { details: CharacterExposeDetails; scriptGivenId: string; asset?: string | undefined; description?: string | undefined; metadata?: Record<string, any> | undefined; };
 
 declare interface DEScriptRegistry {
     "@bond-systems/full-standard-bond-system": DEScript & {

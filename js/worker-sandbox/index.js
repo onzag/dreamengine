@@ -292,7 +292,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             // onInferenceExecuted, etc.) which are not structured-cloneable
             // and therefore cannot cross the worker boundary. Callers on the
             // main thread only need to know whether the import succeeded.
-            await jsEngine.importScript(namespace, id, options);
+            await jsEngine.importScript("@ROOT", namespace, id, options);
             return { ok: true };
         },
 
@@ -333,6 +333,19 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
 
         async jsEngineGetInfoMap() {
             return previewEngine.scriptPreviews;
+        },
+
+        async jsEngineGetRealExposeCharacters({ expectedToImport }) {
+            return previewEngine.getRealExposeCharacters(expectedToImport);
+        },
+
+        async jsEngineGetRealExposeProperties({ expectedToImport }) {
+            return previewEngine.getRealExposeProperties(expectedToImport);
+        },
+
+        async applyExposedProperties(values) {
+            engine.applyExposedProperties(values);
+            return { ok: true };
         },
 
         async jsEngineGetInfoMapForScripts({ scripts }) {

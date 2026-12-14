@@ -393,7 +393,7 @@ export class DEngine {
         const scriptOrder = await this.dataManager.getScriptOrder();
 
         for (const script of scriptOrder || []) {
-            await this.jsEngine.importScript(script.split("/")[0] || '', script.split("/")[1] || '');
+            await this.jsEngine.importScript("@ROOT", script.split("/")[0] || '', script.split("/")[1] || '');
         }
 
         await this.runInitializationScripts();
@@ -687,6 +687,48 @@ export class DEngine {
         }
 
         this.addCharacterToParty(characterId);
+    }
+
+    /**
+     * @param {DEScriptExposedStateInjection} values
+     */
+    applyExposedProperties(values) {
+        if (!this.deObject) {
+            throw new Error("DEngine not initialized");
+        }
+
+        const { world, characters, user } = values;
+        if (world) {
+            this.deObject.world.state = {
+                ...this.deObject.world.state,
+
+                ...world,
+            };
+        }
+
+        if (characters) {
+            for (const charScriptGivenId in characters) {
+                const charState = characters[charScriptGivenId];
+                for (const charId in this.deObject.characters) {
+                    if (this.deObject.characters[charId].scriptGivenId === charScriptGivenId) {
+                        this.deObject.characters[charId].state = {
+                            ...this.deObject.characters[charId].state,
+                            ...charState,
+                        };
+                    }
+                }
+            }
+        }
+
+        if (user) {
+            const userCharacter = this.deObject.characters[this.deObject.user];
+            if (userCharacter) {
+                userCharacter.state = {
+                    ...userCharacter.state,
+                    ...user,
+                };
+            }
+        }
     }
 
     /**
@@ -1671,7 +1713,7 @@ export class DEngine {
             perspective: "story-master",
         });
 
-        const { destroyedItemIds: destroyedItems } = await calculatePhysicalChanges(this);
+        const { destroyedItems } = await calculatePhysicalChanges(this);
 
         /**
          * @type {Array<{

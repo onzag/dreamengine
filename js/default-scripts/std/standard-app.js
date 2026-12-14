@@ -171,9 +171,9 @@
  * @typedef {Object} CharacterExpose
  * @property {CharacterExposeDetails} details - The details of the character.
  * @property {string} scriptGivenId - The script-given ID of the character, used to identify the character in the script.
- * @property {string} [asset] - The script-given name of the character, used to identify the character in the script.
- * @property {string} [displayName] - The display name of the character, used to display the character in the UI.
+ * @property {string} [asset] - The script-given asset of the character, used to identify the character in the script.
  * @property {string} [description] - The description of the character, used to display the character in the UI.
+ * @property {Record<string, *>} [metadata] - Further metadata of the character, used for various purposes
  */
 
 engine.exports = {

@@ -294,6 +294,22 @@ export class EngineWorkerClient extends EventTarget {
         return this.#call("jsEngineGetInfoMap");
     }
     /**
+     * @param {{expectedToImport: string[]}} args
+     * @returns {Promise<ReturnType<import('../jsengine/index.js').DEJSEngine['getRealExposeCharacters']>>}
+     */
+    jsEngineGetRealExposeCharacters(args) {
+        return this.#call("jsEngineGetRealExposeCharacters", args);
+    }
+    /** @param {{expectedToImport: string[]}} args
+     * @returns {Promise<ReturnType<import('../jsengine/index.js').DEJSEngine['getRealExposeProperties']>>} */
+    jsEngineGetRealExposeProperties(args) {
+        return this.#call("jsEngineGetRealExposeProperties", args);
+    }
+    /** @param {DEScriptExposedStateInjection} values */
+    applyExposedProperties(values) {
+        return this.#call("applyExposedProperties", values);
+    }
+    /**
      * @param {{ scripts: Array<{namespace: string, id: string}> }} args
      * @returns {Promise<Record<string, { id: string, namespace: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any> }>>} An object mapping script keys to their description, type, and exposeProperties/Characters, used for UI display and other purposes
      */
