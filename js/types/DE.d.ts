@@ -6101,6 +6101,10 @@ declare type DEScriptExposeProperties = Record<string, {
         label: string;
         value: string | number | boolean;
         description?: string;
+        /**
+         * Optional warning to show for modified values, this is used to warn the user that the value they are setting might have unintended consequences
+         */
+        warning?: string;
     }>;
     /**
      * Human readable label for the property, this is used to display the property in the UI
@@ -6109,12 +6113,14 @@ declare type DEScriptExposeProperties = Record<string, {
     /**
      * Description of the exposed property, this is used to explain to the user what the property does and how it affects the world
      */
-    description: string;
+    description?: string;
     /**
      * Display default for the property, this value is not guaranteed to be passed or set, this is merely
      * for display purposes, it might or might not be passed to the state
      */
     displayDefault: string | number | boolean;
+    /** Warning shown when this property differs from its display default. */
+    warning?: string;
     /**
      * Where the property that is set will reside
      * DE.world.state for world properties, DE.characters[charId].state for character properties

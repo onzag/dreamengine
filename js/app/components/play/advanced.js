@@ -175,9 +175,11 @@ export class PlayAdvancedStep extends HTMLElement {
     createField({ path, key, property }) {
         const label = document.createElement('label');
         label.textContent = property.label || key;
-        const description = document.createElement('span');
-        description.textContent = property.description || '';
-        label.append(description);
+        if (property.description?.trim()) {
+            const description = document.createElement('span');
+            description.textContent = property.description;
+            label.append(description);
+        }
         const displayDefault = property.displayDefault ?? (property.type === 'boolean' ? false : '');
         const initial = this.edits.get(path) ?? displayDefault;
         let control;
@@ -217,8 +219,18 @@ export class PlayAdvancedStep extends HTMLElement {
         const error = document.createElement('span');
         error.className = 'error';
         error.setAttribute('aria-live', 'polite');
+        const warning = document.createElement('span');
+        warning.className = 'property-warning';
+        warning.setAttribute('aria-live', 'polite');
+        /** @param {Value} value */
+        const updateWarning = value => {
+            warning.textContent = value === displayDefault ? ''
+                : property.options?.find(option => option.value === value)?.warning || property.warning || '';
+        };
+        updateWarning(initial);
         control.addEventListener('input', () => {
             const value = read();
+            updateWarning(value);
             const modified = value !== displayDefault;
             const valid = !modified || accepts(property, value);
             control.setCustomValidity(valid ? '' : 'Enter a value allowed by this property.');
@@ -232,7 +244,7 @@ export class PlayAdvancedStep extends HTMLElement {
             script?.classList.toggle('edited', !!script.querySelector('details.edited'));
             this.dispatchEvent(new Event('advanced-change'));
         });
-        label.append(control, error);
+        label.append(control, warning, error);
         return label;
     }
 

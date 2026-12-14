@@ -28,7 +28,8 @@ app-asset-image { display: inline-block; width: 4vh; height: 4vh; margin-inline-
 label { display: grid; gap: .6vh; padding: 1.2vh; border-inline-start: 3px solid transparent; }
 label span { color: #dbc5b3; font-size: .9em; }
 .error { color: #ffab99; }
-.error:empty { display: none; }
+.property-warning { color: #ffce85; }
+.error:empty, .property-warning:empty { display: none; }
 input, select, button { font: inherit; color: inherit; color-scheme: dark; }
 input:not([type=checkbox]), select {
     box-sizing: border-box;

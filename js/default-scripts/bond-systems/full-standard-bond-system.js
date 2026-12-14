@@ -701,8 +701,8 @@ function setup(DE, character, options) {
                 },
                 {
                     shift: (bond, char, other) => {
-                        if (other.id === DE.user && char.state["FSS_default_bond_towards_user"]) {
-                            const baseBond = char.state["FSS_default_bond_towards_user"];
+                        if (other.id === DE.user && char.state["@bond-systems/full-standard-bond-system/bond"]) {
+                            const baseBond = char.state["@bond-systems/full-standard-bond-system/bond"];
                             const allStrangerBonds = RANGES.stranger.map(([key]) => key);
                             const isStrangerBondBase = allStrangerBonds.includes(baseBond);
                             if (isStrangerBondBase) {
@@ -720,9 +720,33 @@ function setup(DE, character, options) {
                                 if (range) {
                                     const [, min, max] = range;
                                     bond.bond = (min + max) / 2;
+                                    bond.isStranger = 0;
                                 }
-                                bond.isStranger = 0;
                             }
+                        }
+                        if (other.id === DE.user && char.state["@bond-systems/full-standard-bond-system/competence"]) {
+                            const range = RANGES.competence.find(([key]) => key === char.state["@bond-systems/full-standard-bond-system/competence"]);
+                            if (range) bond.competence = (range[1] + range[2]) / 2;
+                        }
+                        if (other.id === DE.user && char.state["@bond-systems/full-standard-bond-system/creep"]) {
+                            const range = RANGES.creep.find(([key]) => key === char.state["@bond-systems/full-standard-bond-system/creep"]);
+                            if (range) bond.creep = (range[1] + range[2]) / 2;
+                        }
+                        if (other.id === DE.user && char.state["@bond-systems/full-standard-bond-system/maliciousness"]) {
+                            const range = RANGES.maliciousness.find(([key]) => key === char.state["@bond-systems/full-standard-bond-system/maliciousness"]);
+                            if (range) bond.maliciousness = (range[1] + range[2]) / 2;
+                        }
+                        if (other.id === DE.user && char.state["@bond-systems/full-standard-bond-system/romance"]) {
+                            const range = RANGES.romance.find(([key]) => key === char.state["@bond-systems/full-standard-bond-system/romance"]);
+                            if (range) bond.romance = (range[1] + range[2]) / 2;
+                        }
+                        if (other.id === DE.user && char.state["@bond-systems/full-standard-bond-system/trust"]) {
+                            const range = RANGES.trust.find(([key]) => key === char.state["@bond-systems/full-standard-bond-system/trust"]);
+                            if (range) bond.trust = (range[1] + range[2]) / 2;
+                        }
+                        if (other.id === DE.user && char.state["@bond-systems/full-standard-bond-system/caretaker"]) {
+                            const range = RANGES.caretaker.find(([key]) => key === char.state["@bond-systems/full-standard-bond-system/caretaker"]);
+                            if (range) bond.caretaker = (range[1] + range[2]) / 2;
                         }
                         return bond;
                     }
@@ -1049,16 +1073,16 @@ engine.exports = {
     type: "misc",
     description: "A complex 10 dimensional bond system with a lot of fine tuning.",
     exposeProperties: {
-        "FSS_default_bond_towards_user": {
-            description: "The default bond value towards the user for new characters.",
+        "@bond-systems/full-standard-bond-system/bond": {
             type: "string",
-            displayDefault: "strangerNeutral_n5_5",
+            displayDefault: "auto",
             label: "Default bond towards user",
             propertyLocation: "characters",
             affectOnlyCharactersRequiresExposeMetadataTruthyValue: [
                 "@bond-systems/full-standard-bond-system/uses",
             ],
             affectOnlyCharactersDeniesUser: true,
+            warning: "This doesn't mean you have shared any life experiences together which can be confusing for some characters. The bond system is meant so they meet you as strangers and build a relationship over time, without this, the character cannot even reason `why` they have a bond with you; you should add false memories in the character's advanced settings to make it more cohesive.",
             options: [
                 {
                     "value": "foe_n100_n50",
@@ -1066,47 +1090,47 @@ engine.exports = {
                     "description": "The character sees the user as a serious enemy.",
                 },
                 {
-                    "value": "hostile_n75_n25",
+                    "value": "hostile_n50_n35",
                     "label": "Hostile",
                     "description": "The character and the user have a hostile relationship.",
                 },
                 {
-                    "value": "antagonistic_n50_n10",
+                    "value": "antagonistic_n35_n20",
                     "label": "Antagonistic",
                     "description": "The character and the user have an antagonistic relationship.",
                 },
                 {
-                    "value": "unfriendly_n25_n5",
+                    "value": "unfriendly_n20_n10",
                     "label": "Unfriendly",
                     "description": "The character and the user have an unfriendly relationship.",
                 },
                 {
-                    "value": "unpleasant_n10_n0",
+                    "value": "unpleasant_n10_0",
                     "label": "Unpleasant",
                     "description": "The character and the user have an unpleasant relationship.",
                 },
                 {
-                    "value": "acquaintance_n0_n0",
+                    "value": "acquaintance_0_10",
                     "label": "Acquaintance",
                     "description": "The character and the user are acquaintances.",
                 },
                 {
-                    "value": "friendly_n5_5",
+                    "value": "friendly_10_20",
                     "label": "Friendly",
                     "description": "The character and the user have a friendly relationship.",
                 },
                 {
-                    "value": "good_friend_n15_10",
+                    "value": "goodFriend_20_35",
                     "label": "Good Friend",
                     "description": "The character and the user have a good friendship.",
                 },
                 {
-                    "value": "close_friend_n25_15",
+                    "value": "closeFriend_35_50",
                     "label": "Close Friend",
                     "description": "The character and the user have a close friendship.",
                 },
                 {
-                    "value": "best_friend_n50_25",
+                    "value": "bestFriend_50_100",
                     "label": "Best Friend",
                     "description": "The character and the user are best friends.",
                 },
@@ -1121,11 +1145,140 @@ engine.exports = {
                     "description": "The character sees the user as a neutral stranger.",
                 },
                 {
-                    "value": "strangerGood_n5_100",
+                    "value": "strangerGood_5_100",
                     "label": "Stranger (Good)",
                     "description": "The character sees the user as a good stranger.",
                 },
+                {
+                    "value": "auto",
+                    "label": "Automatic",
+                    "description": "Keep the default automatically determined by the system, based on the character's personality and other factors.",
+                },
             ]
+        },
+        "@bond-systems/full-standard-bond-system/competence": {
+            type: "string",
+            displayDefault: "auto",
+            label: "Perceived competence towards user",
+            propertyLocation: "characters",
+            affectOnlyCharactersRequiresExposeMetadataTruthyValue: [
+                "@bond-systems/full-standard-bond-system/uses",
+            ],
+            affectOnlyCharactersDeniesUser: true,
+            options: [
+                { value: "totallyIncompetent_n100_n50", label: "Will see the user as totally incompetent" },
+                { value: "deeplyIncompetent_n50_n35", label: "Will see the user as deeply incompetent" },
+                { value: "incompetent_n35_n20", label: "Will see the user as incompetent" },
+                { value: "mediocre_n20_n10", label: "Will see the user as mediocre" },
+                { value: "barelyCompetent_n10_0", label: "Will see the user as barely competent" },
+                { value: "neutral_0_10", label: "Neutral" },
+                { value: "somewhatCompetent_10_20", label: "Will see the user as somewhat competent" },
+                { value: "competent_20_35", label: "Will see the user as competent" },
+                { value: "highlyCompetent_35_50", label: "Will see the user as highly competent" },
+                { value: "masterOfTheCraft_50_100", label: "Will see the user as a master of the craft" },
+                { value: "auto", label: "Automatic", description: "Keep the first impression calculated by the system, including any initial shifts." },
+            ],
+        },
+        "@bond-systems/full-standard-bond-system/creep": {
+            type: "string",
+            displayDefault: "auto",
+            label: "Perceived creepiness towards user",
+            propertyLocation: "characters",
+            affectOnlyCharactersRequiresExposeMetadataTruthyValue: [
+                "@bond-systems/full-standard-bond-system/uses",
+            ],
+            affectOnlyCharactersDeniesUser: true,
+            options: [
+                { value: "neutral_0_10", label: "Will see the user neutrally" },
+                { value: "creep_10_20", label: "Will see the user as a creep" },
+                { value: "obsessive_20_35", label: "Will see the user as having an unhealthy obsessive interest towards them" },
+                { value: "stalker_35_50", label: "Will see the user as a stalker" },
+                { value: "abuser_50_100", label: "Will see the user as an abuser" },
+                { value: "auto", label: "Automatic", description: "Keep the first impression calculated by the system, including any initial shifts." },
+            ],
+        },
+        "@bond-systems/full-standard-bond-system/maliciousness": {
+            type: "string",
+            displayDefault: "auto",
+            label: "Perceived maliciousness towards user",
+            propertyLocation: "characters",
+            affectOnlyCharactersRequiresExposeMetadataTruthyValue: [
+                "@bond-systems/full-standard-bond-system/uses",
+            ],
+            affectOnlyCharactersDeniesUser: true,
+            options: [
+                { value: "incapableOfWrong_n100_n50", label: "Will think the user is incapable of wrong" },
+                { value: "anAngel_n50_n35", label: "Will think the user is an angel" },
+                { value: "aPureSoul_n35_n20", label: "Will think the user is a pure soul" },
+                { value: "virtuous_n20_n10", label: "Will think the user is virtuous" },
+                { value: "good_n10_0", label: "Will think the user is good" },
+                { value: "neutral_0_10", label: "Will think the user is neutral" },
+                { value: "mischievous_10_20", label: "Will think the user is mischievous" },
+                { value: "bad_20_35", label: "Will think the user is bad" },
+                { value: "evil_35_50", label: "Will think the user is evil" },
+                { value: "pureEvil_50_75", label: "Will think the user is pure evil" },
+                { value: "satanHimself_75_100", label: "Will think the user is Satan himself" },
+                { value: "auto", label: "Automatic", description: "Keep the first impression calculated by the system, including any initial shifts." },
+            ],
+        },
+        "@bond-systems/full-standard-bond-system/romance": {
+            type: "string",
+            displayDefault: "auto",
+            label: "Romantic interest towards user",
+            propertyLocation: "characters",
+            affectOnlyCharactersRequiresExposeMetadataTruthyValue: [
+                "@bond-systems/full-standard-bond-system/uses",
+            ],
+            affectOnlyCharactersDeniesUser: true,
+            options: [
+                { value: "noRomanticInterest_0_10", label: "Will have no romantic interest in the user" },
+                { value: "slightRomanticInterest_10_20", label: "Will have a slight romantic interest in the user" },
+                { value: "romanticInterest_20_35", label: "Will have a romantic interest in the user" },
+                { value: "strongRomanticInterest_35_50", label: "Will have a strong romantic interest in the user" },
+                { value: "deepInLove_50_100", label: "Will be deeply in love with the user" },
+                { value: "auto", label: "Automatic", description: "Keep the first impression calculated by the system, including any initial shifts." },
+            ],
+        },
+        "@bond-systems/full-standard-bond-system/trust": {
+            type: "string",
+            displayDefault: "auto",
+            label: "Trust towards user",
+            propertyLocation: "characters",
+            affectOnlyCharactersRequiresExposeMetadataTruthyValue: [
+                "@bond-systems/full-standard-bond-system/uses",
+            ],
+            affectOnlyCharactersDeniesUser: true,
+            options: [
+                { value: "betrayerMasterOfLies_n100_n50", label: "Will think the user is a betrayer, master of lies" },
+                { value: "extremelyDeceitful_n50_n35", label: "Will think the user is extremely deceitful" },
+                { value: "deceitful_n35_n20", label: "Will think the user is deceitful" },
+                { value: "questionable_n20_n10", label: "Will think the user is questionable" },
+                { value: "unreliable_n10_0", label: "Will think the user is unreliable" },
+                { value: "neutral_0_10", label: "Neutral" },
+                { value: "trustworthy_10_20", label: "Will think the user is trustworthy" },
+                { value: "honest_20_35", label: "Will think the user is honest" },
+                { value: "veryHonest_35_50", label: "Will think the user is very honest" },
+                { value: "incorruptible_50_100", label: "Will think the user is incorruptible" },
+                { value: "auto", label: "Automatic", description: "Keep the first impression calculated by the system, including any initial shifts." },
+            ],
+        },
+        "@bond-systems/full-standard-bond-system/caretaker": {
+            type: "string",
+            displayDefault: "auto",
+            label: "Protectiveness towards user",
+            propertyLocation: "characters",
+            affectOnlyCharactersRequiresExposeMetadataTruthyValue: [
+                "@bond-systems/full-standard-bond-system/uses",
+            ],
+            affectOnlyCharactersDeniesUser: true,
+            options: [
+                { value: "neutral_0_10", label: "Neutral" },
+                { value: "needsSomeProtection_10_20", label: "Will think the user needs some protection" },
+                { value: "needsProtection_20_35", label: "Will think the user needs protection" },
+                { value: "needsALotOfProtection_35_50", label: "Will think the user needs a lot of protection" },
+                { value: "needsConstantProtection_50_100", label: "Will think the user needs constant protection" },
+                { value: "auto", label: "Automatic", description: "Keep the first impression calculated by the system, including any initial shifts." },
+            ],
         },
     },
     language: "en",
