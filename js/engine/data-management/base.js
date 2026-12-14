@@ -21,6 +21,8 @@ export class BaseDataManager {
         this.currentDatabaseId = null;
         /** @type {() => BaseInferenceAdapter | null} */
         this.getInferenceAdapter = getInferenceAdapter;
+        /** @type {() => DEObject | null} */
+        this.getLiveDE = () => null;
     }
 
     /**
@@ -248,11 +250,283 @@ export class BaseDataManager {
         return null;
     }
 
+    /** @param {string} characterId @returns {Promise<DECharacterPlacement | null>} */
+    async getCharacterPlacement(characterId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} characterId @returns {Promise<DELocationAndLocationSlot>} */
+    async getCharacterLocationAndLocationSlot(characterId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} locationId @returns {Promise<string[]>} */
+    async getAllCharactersAtLocation(locationId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} locationId @param {string} slotId @returns {Promise<string[]>} */
+    async getAllCharactersAtLocationSlot(locationId, slotId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /**  @returns {Promise<string[]>} */
+    async getUnplacedCharacters() {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} itemId @returns {Promise<DECharacterPosition[]>} */
+    async getCharactersInside(itemId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} itemId @returns {Promise<DECharacterPosition[]>} */
+    async getCharactersOnTop(itemId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} characterId @returns {Promise<DECharacterPosition[]>} */
+    async getCharactersCarriedByCharacter(characterId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string[]} itemIds @returns {Promise<DEItemOccupant[]>} */
+    async getCharactersOnItems(itemIds) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} characterId @param {string} itemId @param {string | null} [relativePosition] @returns {Promise<void>} */
+    async moveCharacterInsideItem(characterId, itemId, relativePosition) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} characterId @param {string} itemId @param {string | null} [relativePosition] @returns {Promise<void>} */
+    async moveCharacterOnTopOfItem(characterId, itemId, relativePosition) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} characterId @param {string} carrierId @param {string | null} [relativePosition] @returns {Promise<void>} */
+    async moveCharacterCarriedByCharacter(characterId, carrierId, relativePosition) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} characterId @param {string} locationId @param {string} slotId @returns {Promise<void>} */
+    async moveCharacterToLocationSlot(characterId, locationId, slotId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /** @param {string} characterId @returns {Promise<void>} */
+    async moveCharacterToUnplaced(characterId) {
+        throw new Error("Character placement is not implemented.");
+    }
+
+    /**
+     * @param {Omit<DEItem, "id">} item
+     * @returns {Promise<DEItem>}
+     */
+    async newItem(item) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<Array<{ item: DEItem, placement: DEItemPlacement }>>}
+     */
+    async getItemPath(itemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string[]} itemIds
+     * @returns {Promise<Array<{ item: DEItem, parentId: string, relation: "containing" | "ontop" }>>}
+     */
+    async getItemDescendants(itemIds) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<DEItem | null>}
+     */
+    async getItem(itemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /** @param {string} itemId @returns {Promise<DELocationAndLocationSlot>} */
+    async getItemLocationAndLocationSlot(itemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} charId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getWearingItems(charId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} charId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getCarryingItems(charId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getItemsInsideOfItem(itemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getItemsOnTopOfItem(itemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /** @param {string} locationId @returns {Promise<DEItem[]>} */
+    async getItemsAtLocation(locationId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /** @param {string} locationId @param {string} slotId @returns {Promise<DEItem[]>} */
+    async getItemsDirectlyAtLocationSlot(locationId, slotId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} locationId
+     * @param {string} slotId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getItemsAtLocationSlot(locationId, slotId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} charId
+     * @returns {Promise<void>}
+     */
+    async moveItemToBeCarriedByCharacter(itemId, charId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} charId
+     * @returns {Promise<void>}
+     */
+    async moveItemToBeWornByCharacter(itemId, charId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} locationId
+     * @param {string} slotId
+     * @returns {Promise<void>}
+     */
+    async moveItemToLocationSlot(itemId, locationId, slotId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} topOfItemId
+     * @returns {Promise<void>}
+     */
+    async moveItemToBeOnTopOfItem(itemId, topOfItemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} insideOfItemId
+     * @returns {Promise<void>}
+     */
+    async moveItemToBeInsideOfItem(itemId, insideOfItemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {Partial<Omit<DEItem, "id">>} item
+     * @returns {Promise<DEItem | null>}
+     */
+    async updateItem(itemId, item) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<void>}
+     */
+    async destroyItem(itemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /** @returns {Promise<DEItem[]>} */
+    async getUnplacedItems() {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /** @param {string} itemId @returns {Promise<void>} */
+    async moveItemToUnplaced(itemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
+    /** @param {string} itemId @returns {Promise<void>} */
+    async destroyRecursive(itemId) {
+        throw new Error("Item storage is not implemented.");
+    }
+
     /**
      * @returns {DEDatabase}
      */
     getDatabaseForDEObject() {
         return {
+            getCharacterPlacement: this.getCharacterPlacement.bind(this),
+            getCharacterLocationAndLocationSlot: this.getCharacterLocationAndLocationSlot.bind(this),
+            getAllCharactersAtLocation: this.getAllCharactersAtLocation.bind(this),
+            getAllCharactersAtLocationSlot: this.getAllCharactersAtLocationSlot.bind(this),
+            getUnplacedCharacters: this.getUnplacedCharacters.bind(this),
+            getCharactersInside: this.getCharactersInside.bind(this),
+            getCharactersOnTop: this.getCharactersOnTop.bind(this),
+            getCharactersCarriedByCharacter: this.getCharactersCarriedByCharacter.bind(this),
+            getCharactersOnItems: this.getCharactersOnItems.bind(this),
+            moveCharacterInsideItem: this.moveCharacterInsideItem.bind(this),
+            moveCharacterOnTopOfItem: this.moveCharacterOnTopOfItem.bind(this),
+            moveCharacterCarriedByCharacter: this.moveCharacterCarriedByCharacter.bind(this),
+            moveCharacterToLocationSlot: this.moveCharacterToLocationSlot.bind(this),
+            moveCharacterToUnplaced: this.moveCharacterToUnplaced.bind(this),
+            newItem: this.newItem.bind(this),
+            getItemPath: this.getItemPath.bind(this),
+            getItemDescendants: this.getItemDescendants.bind(this),
+            getItem: this.getItem.bind(this),
+            getItemLocationAndLocationSlot: this.getItemLocationAndLocationSlot.bind(this),
+            getUnplacedItems: this.getUnplacedItems.bind(this),
+            moveItemToUnplaced: this.moveItemToUnplaced.bind(this),
+            getWearingItems: this.getWearingItems.bind(this),
+            getCarryingItems: this.getCarryingItems.bind(this),
+            getItemsInsideOfItem: this.getItemsInsideOfItem.bind(this),
+            getItemsOnTopOfItem: this.getItemsOnTopOfItem.bind(this),
+            getItemsAtLocation: this.getItemsAtLocation.bind(this),
+            getItemsAtLocationSlot: this.getItemsAtLocationSlot.bind(this),
+            getItemsDirectlyAtLocationSlot: this.getItemsDirectlyAtLocationSlot.bind(this),
+            moveItemToBeCarriedByCharacter: this.moveItemToBeCarriedByCharacter.bind(this),
+            moveItemToBeWornByCharacter: this.moveItemToBeWornByCharacter.bind(this),
+            moveItemToLocationSlot: this.moveItemToLocationSlot.bind(this),
+            moveItemToBeOnTopOfItem: this.moveItemToBeOnTopOfItem.bind(this),
+            moveItemToBeInsideOfItem: this.moveItemToBeInsideOfItem.bind(this),
+            updateItem: this.updateItem.bind(this),
+            destroyRecursive: this.destroyRecursive.bind(this),
+            destroyItem: this.destroyItem.bind(this),
             getConversation: this.getConversation.bind(this),
             getPossibleLocationsCharKnowsAlikeTo: this.getPossibleLocationsCharKnowsAlikeTo.bind(this),
             getConversationMessage: this.getConversationMessage.bind(this),

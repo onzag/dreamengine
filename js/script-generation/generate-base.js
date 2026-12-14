@@ -101,7 +101,7 @@ export async function generateBase(engine, scriptgenerator, guider, language) {
     }
 
     const initializeSection = insertSection(scriptgenerator.body, "initialize", (s) => {
-        s.head.push(`initialize(DE) {`);
+        s.head.push(`async initialize(DE) {`);
         s.foot.push(`},`);
     });
 
@@ -164,7 +164,7 @@ export async function generateBase(engine, scriptgenerator, guider, language) {
 
     scriptgenerator.head.push(`description: ${JSON.stringify(oneSentenceDescription.trim())},`);
 
-    newCharacterSection.head.push(`DE.utils.newCharacter(fss.setup(DE, {`);
+    newCharacterSection.head.push(`await DE.utils.characters.newCharacter(fss.setup(DE, {`);
     newCharacterSection.body.push(`name: ${JSON.stringify(name)},`);
     newCharacterSection.foot.push(`},{`); // close newCharacter
     // we will need to get this sections when generating the bonds

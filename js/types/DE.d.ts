@@ -1099,6 +1099,7 @@ declare type DECharacterBondMemorabilityEstablisher = (bond: DEBond, info: {
     other: DECompleteCharacterReference,
     mentionedNTimesInLastMessage: number,
     partOfTheSameConversation: boolean,
+    sameSlot: boolean,
 }) => [number, number];
 
 declare interface DEBondValue {
@@ -2629,36 +2630,6 @@ declare interface DEItem {
     };
 
     /**
-     * The items that are inside this item if it is a container, for example a backpack may have items inside it
-     * this is different from ontop as these items are actually inside the container and may be hidden from view, while ontop items are on top of the item
-     */
-    containing: Array<DEItem>;
-    /**
-     * The characters that are inside this item if it is a container, for example a backpack may have a character inside it if it's big enough, or a car may have characters inside it
-     * this is different from ontop as these characters are actually inside the container and may be hidden from view, while ontop characters are on top of the item
-     */
-    containingCharacters: Array<{
-        id: string;
-        /**
-         * Same as relative position for items, but for characters
-         */
-        relativePosition?: string | null;
-    }>;
-    /**
-     * The items that are on top of this item, for example a backpack may have a jacket on top of it, or a table may have a vase on top of it
-     */
-    ontop: Array<DEItem>;
-    /**
-     * The characters that are on top of this item, for example a table may have a character sitting on top of it
-     */
-    ontopCharacters: Array<{
-        id: string;
-        /**
-         * Same as relative position for items, but for characters
-         */
-        relativePosition?: string | null;
-    }>;
-    /**
      * The maximum weight in kilograms that can be on top of this item, for example a table may have a max weight on top of 100kg, while a fragile vase may have a max weight on top of 1kg
      * if something heavier than the max weight on top is placed, the item will break
      */
@@ -2735,23 +2706,12 @@ declare interface DEStateForCharacter {
      * TODO implement this, it is the health points of the character, if it reaches 0 the character is dead
      */
     hp: number;
-    location: string;
-    locationSlot: string;
     states: Array<DEApplyingState>;
     conversationId: string | null;
     posture: DEPosture;
-    carrying: DEItem[];
     heardIdentifiers: DEConversationMessageFragmentIdentifier[];
-    carryingCharactersDirectly: Array<{
-        id: string;
-        /**
-         * Same as relative position for items, but for characters
-         */
-        relativePosition?: string | null;
-    }>;
     primaryEmotion: DEEmotionNames;
     emotionalRange: DEEmotionNames[];
-    wearing: DEItem[];
     /**
      * Indicates if the character is dead, aka its deadEnd was a death scenario
      */
@@ -2814,10 +2774,6 @@ declare interface DELocationSlot {
      * will override location-based negative effects if specified
      */
     slotNegativelyExposesCharactersToWeather?: Array<string>;
-    /**
-     * Items at this slot
-     */
-    items: Array<DEItem>;
     /**
      * Arbitrary properties at this slot
      */
@@ -3899,18 +3855,6 @@ declare interface DEWorld {
      */
     name: string;
     /**
-     * The current location ID where the user is located
-     * while the user is a character too for optimization reasons this
-     * location is where things happen because the user observes from there
-     */
-    currentLocation: string;
-    /**
-     * The current location slot where the user is located
-     * while the user is a character too for optimization reasons this
-     * location is where things happen because the user observes from there
-     */
-    currentLocationSlot: string;
-    /**
      * The selected scene id that was selected last
      */
     selectedScene: string | null;
@@ -4418,21 +4362,21 @@ declare interface DEItemInPerspective extends Omit<DEItem, "id"> {
     /**
      * List of characters that are in this item, if any, that are in perspective at that moment in time
      */
-    containingCharacters: Array<string>;
+    containingCharacters: DECharacterPosition[];
     /**
      * Missing characters that are supposed to be contained but the character in perspective cannot see them
      * check the reason of why it is unclear and why there might be something here
      */
-    missingContainingCharacters: Array<{ parent: string, character: string }>;
+    missingContainingCharacters: Array<{ parent: string, character: DECharacterPosition }>;
     /**
      * List of characters that are on top of this item, if any, that are in perspective at that moment in time
      */
-    ontopCharacters: Array<string>;
+    ontopCharacters: DECharacterPosition[];
     /**
      * List on on top characters that are missing from the list, check the reason of why it is unclear and why there might
      * be something here
      */
-    missingOntopCharacters: Array<{ parent: string, character: string }>;
+    missingOntopCharacters: Array<{ parent: string, character: DECharacterPosition }>;
     /**
      * Whether the contents of this item can be seen by the character in perspective or not
      * this is specific canSeeContents is either true or false, if false the contentsIsUnclear will specify
@@ -4820,7 +4764,7 @@ declare interface DEPerspective {
             itemIds: Array<string>;
             /**
              * The item names of the items that moved,
-             * expected they would be the same, using utilItemCount
+             * expected they would be the same, using formatItemCount
              */
             itemNames: string;
             /**
@@ -4841,7 +4785,7 @@ declare interface DEPerspective {
             itemIds: Array<string>;
             /**
              * The item names of the items that moved,
-             * expected they would be the same, using utilItemCount
+             * expected they would be the same, using formatItemCount
              */
             itemNames: string;
             /**
@@ -4932,7 +4876,7 @@ declare interface DESocialGroupsInPerspective extends DEObjectiveSocialGroupsInP
 }
 
 declare interface DESurroundingCharacters {
-    location: string;
+    location: string | null;
     /**
      * Conversing with the character, in person
      */
@@ -5097,49 +5041,44 @@ declare interface DEUtils {
          * Does not create IDs or modify entities; fills missing names when found.
          */
         findBestIdentifier(id: string, name: string, characterEmitterId: DECompleteCharacterReference | string | null): Promise<DEConversationMessageFragmentIdentifier>;
-        itemIdGenerator(itemName: string): string;
         characterIdGenerator(charName: string): string;
         locationIdGenerator(locationName: string): string;
     },
     items: {
         /** Resolve an item and observer by reference or ID, then evaluate item perception. */
-        whatCanTheyMakeOfAnItem(item: DEItem | string, inPerspectiveOf: DECompleteCharacterReference | string): DEItemPerception;
+        whatCanTheyMakeOfAnItem(item: DEItem | string, inPerspectiveOf: DECompleteCharacterReference | string): Promise<DEItemPerception>;
         /** Find an item anywhere in character inventories or location slots, including nested contents. */
-        getItemById(itemId: string): DEItem | null;
+        getItemById(itemId: string): Promise<DEItem | null>;
         /** Group direct contents by equality ignoring ids, returning the first item and count for each group. */
-        getRepresentativeContents(item: DEItem | string): Array<{ item: DEItem; amount: number }>;
+        getRepresentativeContents(item: DEItem | string): Promise<Array<{ item: DEItem; amount: number }>>;
         /** Group items directly on top by equality ignoring ids, returning the first item and count for each group. */
-        getRepresentativeOntop(item: DEItem | string): Array<{ item: DEItem; amount: number }>;
+        getRepresentativeOntop(item: DEItem | string): Promise<Array<{ item: DEItem; amount: number }>>;
         /** Resolve item visibility using location, container access, personal awareness and sensory resolution.
          * Null/omitted perspective is an unrestricted narrator.
          */
-        canSeeItem(item: DEItem | string, inPerspectiveOf?: DECompleteCharacterReference | string | null): DEVisibility;
-        newItem(definition: Omit<DEItem, "id">): DEItem;
-        /**
-         * Creates a new clonable item factory function that can be used to create new items with the same definition but different ids
-         * @param definition The definition of the item to be cloned, make sure to only use other factory functions inside this defintion otherwise it will create
-         * items with the same id and that will cause issues, use newItem() or newClonableItemFactory() instead
-         */
-        newClonableItemFactory(definition: () => Omit<DEItem, "id">): (amount: number) => DEItem[];
+        canSeeItem(item: DEItem | string, inPerspectiveOf?: DECompleteCharacterReference | string | null): Promise<DEVisibility>;
+        newItem(definition: Omit<DEItem, "id">): Promise<DEItem>;
+        /** Each call creates fresh, unplaced rows. Use the optional callback to populate each copy. */
+        newClonableItemFactory(definition: () => Omit<DEItem, "id">, populate?: (item: DEItem) => Promise<void>): (amount: number) => Promise<DEItem[]>;
         /**
          * Recursively clones an item and its contents, providing a new item list with a new id and the specified amount
          * the new item will not contain any character references
          * @param item 
          * @param amount 
          */
-        cloneItem(item: DEItem | string, amount: number): DEItem[];
+        cloneItem(item: DEItem | string, amount: number): Promise<DEItem[]>;
         /**
          * Copies an item but not its contents, providing a new item list with new ids of the copied item and the specified amount
          * the contents will be empty and the new item will not contain any character references
          * @param item 
          * @param amount 
          */
-        shallowCloneItem(item: DEItem | string, amount: number): DEItem[];
+        shallowCloneItem(item: DEItem | string, amount: number): Promise<DEItem[]>;
         /**
          * Gets the description of an item in the perspective of a character, this is useful for when you want to know what an item looks like, or what it contains, etc...
          * Worn/carried items, including nested contents and items on top, are identifiable through contact.
          */
-        getDescriptionOfItem(item: DEItem | string, inPerspectiveOfCharacter: DECompleteCharacterReference | string): string;
+        getDescriptionOfItem(item: DEItem | string, inPerspectiveOfCharacter: DECompleteCharacterReference | string): Promise<string>;
     },
     world: {
         /** Evaluate perception of a location or slot, including confidence in its item list. */
@@ -5151,9 +5090,9 @@ declare interface DEUtils {
         };
         /** Find a location slot by its globally unique ID. */
         getLocationSlotById(slotId: string): DELocationSlot | null;
-        /** Group a slot's direct items by equality ignoring ids, returning the first item and count for each group. */
-        getCharacterIdsAtLocationSlot(slot: DELocationSlot | string): string[];
-        getRepresentativeItemsAtLocationSlot(slot: DELocationSlot | string): Array<{ item: DEItem; amount: number }>;
+        getCharacterIdsAtLocationSlot(slot: DELocationSlot | string): Promise<string[]>;
+        /** Group direct items by equality ignoring ids, returning the first item and count for each group. */
+        getRepresentativeItemsAtLocationSlot(slot: DELocationSlot | string): Promise<Array<{ item: DEItem; amount: number }>>;
         newLocation(
             definition: Omit<DELocation, "id" | "scriptGivenId" | "slots">,
             slots: () => Array<Omit<DELocationSlot, "id">>,
@@ -5173,20 +5112,19 @@ declare interface DEUtils {
          */
         allWorldCharactersButUser(): DECompleteCharacterReference[];
         /**
-         * The id of the character current location
-         * @returns eg. eldoria, shadowfen
+         * The user character's effective location ID, or null when unplaced.
          */
-        currentLocation(): string;
+        currentLocation(): Promise<string | null>;
         /**
          * Boolean indicating if the character is in a safe location at the current location
          * @returns true or false
          */
-        currentLocationIsSafe(): boolean;
+        currentLocationIsSafe(): Promise<boolean>;
         /**
          * The list of all characters available in the current location of the world, including the user
          * @returns eg. [Luna, Kiro]
          */
-        allCharactersAtLocation(locationId: DELocation | string): DECompleteCharacterReference[];
+        allCharactersAtLocation(locationId: DELocation | string): Promise<DECompleteCharacterReference[]>;
         /**
          * Boolean indicating if the provided location is a safe location
          * @returns true or false
@@ -5212,10 +5150,12 @@ declare interface DEUtils {
          * normally this is automatic when you pass the script as it uses the name of the character to make this, but if you have two characters with the same name in the same script
          * you can do something like "my_namespace/my_script:John1" and "my_namespace/my_script:John2" to differentiate them
          * 
-         * @param definition 
-         * @param scriptGivenId 
+         * New characters start unplaced. World initialization assigns newly created
+         * characters a random slot unless a script has already placed them.
+         * @param definition
+         * @param scriptGivenId
          */
-        newCharacter(definition: Omit<DECompleteCharacterReference, "id" | "scriptGivenId">, scriptGivenId?: string): DECompleteCharacterReference;
+        newCharacter(definition: Omit<DECompleteCharacterReference, "id" | "scriptGivenId">, scriptGivenId?: string): Promise<DECompleteCharacterReference>;
         newTrigger(character: string | DECompleteCharacterReference, trigger: DECharacterYesNoQuestion | DECharacterNumericQuestion | DECharacterTextQuestion): void;
         newTriggerInAllCharacters(trigger: DECharacterYesNoQuestion | DECharacterNumericQuestion | DECharacterTextQuestion): void;
 
@@ -5340,36 +5280,36 @@ declare interface DEUtils {
         getPerspective(char: DECompleteCharacterReference | string, destroyedItemsIds?: string[]): Promise<DEPerspective>;
         getStoredPerspective(perspectiveId: string): Promise<DEPerspective | null>;
         /** Group directly carried items by equality ignoring ids, returning the first item and count for each group. */
-        getRepresentativeCarrying(char: DECompleteCharacterReference | string): Array<{ item: DEItem; amount: number }>;
+        getRepresentativeCarrying(char: DECompleteCharacterReference | string): Promise<Array<{ item: DEItem; amount: number }>>;
         /** Group directly worn items by equality ignoring ids, returning the first item and count for each group. */
-        getRepresentativeWearing(char: DECompleteCharacterReference | string): Array<{ item: DEItem; amount: number }>;
-        whatCanTheyMakeOfAnotherCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string): DECharacterPerception;
+        getRepresentativeWearing(char: DECompleteCharacterReference | string): Promise<Array<{ item: DEItem; amount: number }>>;
+        whatCanTheyMakeOfAnotherCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string): Promise<DECharacterPerception>;
         /** Resolve character visibility using location, sensory resolution and awareness of conversation partners or carriers. */
-        canSeeCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf?: DECompleteCharacterReference | string | null): DEVisibility;
+        canSeeCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf?: DECompleteCharacterReference | string | null): Promise<DEVisibility>;
         getInternalDescriptionOfCharacter(char: DECompleteCharacterReference | string, perspectiveCharacters: DEPerspectiveCharacter[], rememberedCharacters: DEPerspectiveCharacterMemory[]): Promise<DEInternalDescriptionOfCharacter>;
         getExternalDescriptionOfCharacter(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string, onlyBasics?: boolean, hideCurrentPosture?: boolean): Promise<string>;
-        getExternalDescriptionOfCharacterLocationSpecifics(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string, hideCurrentPosture?: boolean, noName?: boolean): string;
+        getExternalDescriptionOfCharacterLocationSpecifics(char: DECompleteCharacterReference | string, inPerspectiveOf: DECompleteCharacterReference | string, hideCurrentPosture?: boolean, noName?: boolean): Promise<string>;
 
         isWithinAttractionGroupFor(option: "male" | "female" | "ambiguous", char1: string | DECompleteCharacterReference | null, potentialAttractiveChar2: string | DECompleteCharacterReference | null): boolean;
 
-        isAloneWith(char1: string | DECompleteCharacterReference | null, char2: string | DECompleteCharacterReference | null): boolean;
-        isInPrivateLocation(char1: string | DECompleteCharacterReference | null): boolean;
-        isAroundFriendsOrBetter(char1: string | DECompleteCharacterReference | null, options: { exclude?: string | DECompleteCharacterReference | Array<string | DECompleteCharacterReference>, excludeFamily?: boolean }): boolean;
-        believesIsAroundFamily(char1: string | DECompleteCharacterReference | null, options: { exclude?: string | DECompleteCharacterReference | Array<string | DECompleteCharacterReference> }): boolean;
+        isAloneWith(char1: string | DECompleteCharacterReference | null, char2: string | DECompleteCharacterReference | null): Promise<boolean>;
+        isInPrivateLocation(char1: string | DECompleteCharacterReference | null): Promise<boolean>;
+        isAroundFriendsOrBetter(char1: string | DECompleteCharacterReference | null, options: { exclude?: string | DECompleteCharacterReference | Array<string | DECompleteCharacterReference>, excludeFamily?: boolean }): Promise<boolean>;
+        believesIsAroundFamily(char1: string | DECompleteCharacterReference | null, options: { exclude?: string | DECompleteCharacterReference | Array<string | DECompleteCharacterReference> }): Promise<boolean>;
 
-        isTopNaked(char: string | DECompleteCharacterReference | null): boolean;
-        isBottomNaked(char: string | DECompleteCharacterReference | null): boolean;
+        isTopNaked(char: string | DECompleteCharacterReference | null): Promise<boolean>;
+        isBottomNaked(char: string | DECompleteCharacterReference | null): Promise<boolean>;
 
         /**
          * Get the currently carrying weight of the character
          * @returns eg. 70
          */
-        getCarryWeight(char: string | DECompleteCharacterReference): number;
+        getCarryWeight(char: string | DECompleteCharacterReference): Promise<number>;
         /**
          * Get the currently carrying volume of the character
          * @returns eg. 70
          */
-        getCarryVolume(char: string | DECompleteCharacterReference): number;
+        getCarryVolume(char: string | DECompleteCharacterReference): Promise<number>;
         /**
          * Get the power level of the specified character, a number that can be used to compare the strength of characters in a very general way
          * @returns eg. 50
@@ -5405,17 +5345,17 @@ declare interface DEUtils {
          * Boolean indicating if the character is currently indoors
          * @returns true or false
          */
-        isIndoors(char: string | DECompleteCharacterReference): boolean;
+        isIndoors(char: string | DECompleteCharacterReference): Promise<boolean>;
         /**
          * Boolean indicating if the character is currently outdoors
          * @returns true or false
          */
-        isOutdoors(char: string | DECompleteCharacterReference): boolean;
+        isOutdoors(char: string | DECompleteCharacterReference): Promise<boolean>;
         /**
          * Boolean indicating if the character has the specified item in their inventory
          * @returns true or false
          */
-        hasItem(char: string | DECompleteCharacterReference, item: DEItem | string): boolean;
+        hasItem(char: string | DECompleteCharacterReference, item: DEItem | string): Promise<boolean>;
         /**
          * String indicating the current posture of the character
          * @returns "standing" | "crawling" | "climbing" | "sitting" | "lying_down" | "crouching" | "kneeling" | "hanging" | "floating" | "flying" | "swimming"
@@ -5630,7 +5570,7 @@ declare interface DEUtils {
          * @param options Article type (default, definite), capitalization, and justName to return plain text instead of an identifier marker. The default article depends on item uniqueness.
          * @returns the formatted name of the item
          */
-        formatItemName(item: DEItem | string, inPerspectiveOf?: DECompleteCharacterReference | string | null, options?: { type?: "default" | "definite" | "plain", capitalize?: boolean, justName?: boolean, amount?: number, alwaysVisible?: boolean }): string;
+        formatItemName(item: DEItem | string, inPerspectiveOf?: DECompleteCharacterReference | string | null, options?: { type?: "default" | "definite" | "plain", capitalize?: boolean, justName?: boolean, amount?: number, alwaysVisible?: boolean }): Promise<string>;
         /**
          * Formats a location reference or ID as an identifier marker, or plain text with justName.
          * @param inPerspectiveOf Reserved for future perspective-dependent naming; currently ignored.
@@ -6008,16 +5948,9 @@ declare interface DEObject {
      * List of interests that characters can have
      */
     interests: Record<string, DECharacterInterest>;
-    /**
-     * Counters to generate character and items IDs, these are used to generate unique IDs for characters and items in the world
-     * they start at 0 and increment by 1 each time a new character or item is created, this ensures that each character and item has a unique ID that can be used to reference them in the world
-     * we don't use uuids because they are harder for the LLM and we just need to guarantee uniqueness within the world
-     */
+    /** Item IDs are allocated by the database. */
     counters: {
         characters: number;
-        itemId: {
-            [itemName: string]: number;
-        };
         locationId: {
             [locationName: string]: number;
         };
@@ -6082,6 +6015,96 @@ declare interface DEDatabaseConversationFns {
     timeUntimedConversationMessages(time: DETimeDescription): Promise<void>;
 }
 
+declare type DELocationAndLocationSlot =
+    | { location: string, locationSlot: string }
+    | { location: null, locationSlot: null };
+
+declare type DECharacterPosition = { id: string, relativePosition: string | null };
+declare type DEItemOccupant = DECharacterPosition & { parentId: string, relation: "containing" | "ontop" };
+
+declare type DECharacterPlacement =
+    | { relation: "unplaced" }
+    | { relation: "slot", locationId: string, slotId: string }
+    | { relation: "carrying", charId: string, relativePosition: string | null }
+    | { relation: "containing" | "ontop", parentId: string, relativePosition: string | null };
+
+/** Character placement operations require the current transaction. Location queries follow every parent. */
+declare interface DEDatabaseCharacterFns {
+    /** Read the immediate parent, including relative position when attached. */
+    getCharacterPlacement(characterId: string): Promise<DECharacterPlacement | null>;
+    /** Follow item and carrier parents to the effective slot. Unplaced trees resolve to two nulls. */
+    getCharacterLocationAndLocationSlot(characterId: string): Promise<DELocationAndLocationSlot>;
+    /** Includes characters in or on items and characters being carried. */
+    getAllCharactersAtLocation(locationId: string): Promise<string[]>;
+    /** All characters whose parent chain ends at this location and slot. */
+    getAllCharactersAtLocationSlot(locationId: string, slotId: string): Promise<string[]>;
+    /** Only unplaced roots. Their descendants stay attached. */
+    getUnplacedCharacters(): Promise<string[]>;
+    getCharactersInside(itemId: string): Promise<DECharacterPosition[]>;
+    getCharactersOnTop(itemId: string): Promise<DECharacterPosition[]>;
+    getCharactersCarriedByCharacter(characterId: string): Promise<DECharacterPosition[]>;
+    /** Batch direct occupants for a set of items. */
+    getCharactersOnItems(itemIds: string[]): Promise<DEItemOccupant[]>;
+    moveCharacterInsideItem(characterId: string, itemId: string, relativePosition?: string | null): Promise<void>;
+    moveCharacterOnTopOfItem(characterId: string, itemId: string, relativePosition?: string | null): Promise<void>;
+    moveCharacterCarriedByCharacter(characterId: string, carrierId: string, relativePosition?: string | null): Promise<void>;
+    moveCharacterToLocationSlot(characterId: string, locationId: string, slotId: string): Promise<void>;
+    moveCharacterToUnplaced(characterId: string): Promise<void>;
+}
+
+/** A step from the outermost placement toward an item. */
+declare type DEItemPlacement =
+    | { relation: "unplaced" }
+    | { relation: "slot", locationId: string, slotId: string }
+    | { relation: "carrying" | "wearing", charId: string }
+    | { relation: "containing" | "ontop", parentId: string };
+
+/**
+ * All operations require the current engine transaction. Reads return detached
+ * records. Location queries include descendants. Parent queries return direct children.
+ * Moves preserve descendants and reject cycles.
+ */
+declare interface DEDatabaseItemFns {
+    /** Allocate an ID and insert an unplaced item. */
+    newItem(item: Omit<DEItem, "id">): Promise<DEItem>;
+    /** Outermost item first, including the requested item. Empty for unknown IDs. */
+    getItemPath(itemId: string): Promise<Array<{ item: DEItem, placement: DEItemPlacement }>>;
+    /** Read a set of subtrees in one query. Roots are excluded, sibling order is preserved. */
+    getItemDescendants(itemIds: string[]): Promise<Array<{ item: DEItem, parentId: string, relation: "containing" | "ontop" }>>;
+    getItem(itemId: string): Promise<DEItem | null>;
+    /** Follow item and carrier parents to the effective slot. Unplaced trees resolve to two nulls. */
+    getItemLocationAndLocationSlot(itemId: string): Promise<DELocationAndLocationSlot>;
+    /** Only unplaced roots. Their descendants stay attached. */
+    getUnplacedItems(): Promise<DEItem[]>;
+    moveItemToUnplaced(itemId: string): Promise<void>;
+    getWearingItems(charId: string): Promise<DEItem[]>;
+    getCarryingItems(charId: string): Promise<DEItem[]>;
+    getItemsInsideOfItem(itemId: string): Promise<DEItem[]>;
+    getItemsOnTopOfItem(itemId: string): Promise<DEItem[]>;
+    /** All items at the effective location, including nested, carried, and worn items. */
+    getItemsAtLocation(locationId: string): Promise<DEItem[]>;
+    /** All items whose parent chain ends at this location and slot. */
+    getItemsAtLocationSlot(locationId: string, slotId: string): Promise<DEItem[]>;
+    /** Only items placed directly in this slot. Use these roots for tree traversal. */
+    getItemsDirectlyAtLocationSlot(locationId: string, slotId: string): Promise<DEItem[]>;
+    moveItemToBeCarriedByCharacter(itemId: string, charId: string): Promise<void>;
+    moveItemToBeWornByCharacter(itemId: string, charId: string): Promise<void>;
+    moveItemToLocationSlot(itemId: string, locationId: string, slotId: string): Promise<void>;
+    moveItemToBeOnTopOfItem(itemId: string, topOfItemId: string): Promise<void>;
+    moveItemToBeInsideOfItem(itemId: string, insideOfItemId: string): Promise<void>;
+    /** Replace supplied fields, preserving ID and placement. Returns null for a missing ID. */
+    updateItem(itemId: string, item: Partial<Omit<DEItem, "id">>): Promise<DEItem | null>;
+    /**
+     * Promote contents and items on top to this item's placement. Children of
+     * unplaced items become unplaced. Held items drop their contents in the
+     * holder's current slot. Character occupants move to the parent or are released.
+     */
+    destroyItem(itemId: string): Promise<void>;
+    /** Delete this item and its item descendants. Occupants move to the nearest
+     * surviving parent, the holder's slot, or unplaced if there is no such slot. */
+    destroyRecursive(itemId: string): Promise<void>;
+}
+
 declare interface DEDatabasePerspectiveFns {
     /** Serialize a character perspective snapshot as a JSON document and return its new storage id. If deleteAllPrevious is true, remove earlier snapshots for the same observer. */
     storePerspective(perspective: DEPerspective, deleteAllPrevious: boolean): Promise<string>;
@@ -6091,7 +6114,7 @@ declare interface DEDatabasePerspectiveFns {
     getLastPerspectiveOfCharacter(charId: string): Promise<DEPerspective | null>;
 }
 
-declare interface DEDatabase extends DEDatabaseConversationFns, DEDatabasePerspectiveFns, DETransactionFns {
+declare interface DEDatabase extends DEDatabaseConversationFns, DEDatabasePerspectiveFns, DETransactionFns, DEDatabaseItemFns, DEDatabaseCharacterFns {
 }
 
 declare type DE = DEObject;
@@ -6204,9 +6227,10 @@ declare interface DEScript {
 
     /**
      * Initialize gets called when the script is loaded, before the world is initialized, this is useful for setting up any necessary properties, functions, or other things that need to be in place before the world starts
-     * @param DE 
+     * @param DE
+     * @param isNewGame Create starting items only when true. Loading a save restores the existing rows.
      */
-    initialize?(DE: DEObject): Promise<void> | void;
+    initialize?(DE: DEObject, isNewGame: boolean): Promise<void> | void;
 
     /**
      * Called when a character needs clothing, during spawn time allowing the script to provide appropriate clothing for the character

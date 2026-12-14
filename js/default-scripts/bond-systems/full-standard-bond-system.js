@@ -504,19 +504,19 @@ function setup(DE, character, options) {
     /**
      * @param {DECompleteCharacterReference} char
      * @param {DECompleteCharacterReference} other
-     * @returns {FSSSocialActionInfo}
+     * @returns {Promise<FSSSocialActionInfo>}
      */
-    function getSocialActionInfo(char, other) {
-        const location = DE.stateFor[char.id]?.location;
+    async function getSocialActionInfo(char, other) {
+        const { location } = await DE.database.getCharacterLocationAndLocationSlot(char.id);
         const locationRef = location ? DE.world.locations[location] : undefined;
         const inPrivateLocation = !!locationRef?.isPrivate;
         const aloneTogether = !!locationRef && !!DE.stateFor[other.id] && char.id !== other.id
-            && DE.utils.characterInfo.isAloneWith(char, other);
+            && await DE.utils.characterInfo.isAloneWith(char, other);
         const bonds = DE.bonds[char.id]?.list ?? [];
         const bystanderGroups = new Set();
         if (location && !inPrivateLocation) {
-            for (const [id, state] of Object.entries(DE.stateFor)) {
-                if (id === char.id || id === other.id || state.location !== location || state.deadEnded) {
+            for (const id of await DE.database.getAllCharactersAtLocation(location)) {
+                if (id === char.id || id === other.id || DE.stateFor[id].deadEnded) {
                     continue;
                 }
                 const bystanderBond = bonds.find(entry => entry.towards === id);
@@ -536,7 +536,7 @@ function setup(DE, character, options) {
 
         const believesDead = bonds.find(entry => entry.towards === other.id)?.believesDead ?? false;
 
-        const canSeeThem = DE.utils.characterInfo.canSeeCharacter(other, char);
+        const canSeeThem = await DE.utils.characterInfo.canSeeCharacter(other, char);
 
         /** @type {FSSSocialActionInfo} */
         const info = {
@@ -753,8 +753,8 @@ function setup(DE, character, options) {
                 },
             ],
         },
-        takesNotice: (bond, char, other) => {
-            const info = getSocialActionInfo(char, other);
+        takesNotice: async (bond, char, other) => {
+            const info = await getSocialActionInfo(char, other);
             for (const definition of activeDefinitions(bond)) {
                 if (definition.noticesThemInACrowd?.(info)) return true;
             }
@@ -778,7 +778,7 @@ function setup(DE, character, options) {
             const strangerFactor = bond ? (bond.bondValue.is_stranger ? 0 : 1) : 0;
             max += 1;
             // being in the same exact slot gives a point too
-            const sameSlot = (targetState.location === observerState.location && targetState.locationSlot === observerState.locationSlot) ? 1 : 0;
+            const sameSlot = info.sameSlot ? 1 : 0;
             max += 1;
             // them being attractive gives a point
             const isAttractive = (DE.utils.bonds.isAttractedToWithLevelAsNumber(observerChar, targetChar) / 3);
@@ -794,7 +794,7 @@ function setup(DE, character, options) {
         writeBond: async (bond, char, other) => {
             const existingBond = DE.utils.bonds.getBondTowards(char, other);
 
-            const info = getSocialActionInfo(char, other);
+            const info = await getSocialActionInfo(char, other);
 
             const otherFamilyRelation = DE.bonds[char.id]?.list.find(entry => entry.towards === other.id)?.seesAsFamilyRelation ?? null;
             const otherRelationshipName = DE.bonds[char.id]?.list.find(entry => entry.towards === other.id)?.relationshipNameOverride ?? (

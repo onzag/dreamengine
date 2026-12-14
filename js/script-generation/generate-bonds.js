@@ -2149,7 +2149,7 @@ export async function generateBonds(engine, scriptgenerator, guider) {
 
     const MODIFIERS_INTIMACY = {
         "In public around friends": {
-            condition: "DE.utils.isAroundFriendsOrBetter(char, {exclude: other, excludeFamily: true})",
+            condition: "info.inPublicAroundFriends",
             reasonYes: [
                 "they are around friends, and that makes it more comfortable",
                 "they are around friends, it would be better in a more private setting",
@@ -2173,7 +2173,7 @@ export async function generateBonds(engine, scriptgenerator, guider) {
             ...BASIC_MODIFIERS_INTIMACY_ALL,
         },
         "In public around family": {
-            condition: "DE.utils.believesIsAroundFamily(char, {exclude: other})",
+            condition: "info.inPublicAroundFamily",
             reasonYes: [
                 "they are around family, and that makes it more comfortable",
                 "they are around family, it would be better in a more private setting",
@@ -2197,7 +2197,7 @@ export async function generateBonds(engine, scriptgenerator, guider) {
             ...BASIC_MODIFIERS_INTIMACY_ALL,
         },
         "In private": {
-            condition: "DE.utils.isAloneWith(char, other) && DE.utils.isInPrivateLocation(char)",
+            condition: "info.inPrivateAloneTogether",
             reasonYes: [
                 "{{char}} is alone with {{other}}, a [] who is {} attractive for {{char}}",
                 "{{char}} is alone with {{other}}, a [] who is {} attractive for {{char}}, it would be better if they knew each other better",
@@ -2320,26 +2320,26 @@ export async function generateBonds(engine, scriptgenerator, guider) {
             });
 
             const strangerSectionOpenToAffection = insertSection(romanticInterestSection.body, "openToAffection", (s) => {
-                s.head.push(`openToAffection: (char, other) => {`);
+                s.head.push(`openToAffection: (info) => { const { char, other } = info;`);
                 s.foot.push(`},`);
                 s.foot.push(`openToAffectionResponses,`);
             });
 
             const strangerSectionOpenToIntimateAffection = insertSection(romanticInterestSection.body, "openToIntimateAffection", (s) => {
-                s.head.push(`openToIntimateAffection: (char, other) => {`);
+                s.head.push(`openToIntimateAffection: (info) => { const { char, other } = info;`);
                 s.foot.push(`},`);
                 s.foot.push(`openToIntimateAffectionResponses,`);
             });
 
             const strangerSectionOpenToSex = insertSection(romanticInterestSection.body, "openToSex", (s) => {
-                s.head.push(`openToSex: (char, other) => {`);
+                s.head.push(`openToSex: (info) => { const { char, other } = info;`);
                 s.foot.push(`},`);
                 s.foot.push(`openToSexResponses,`);
             });
 
             const strangerSectionProneToInitiatingAffection = insertSection(romanticInterestSection.body, "proneToInitiatingAffection", (s) => {
                 s.head.push(`proneToInitiatingAffection: {`);
-                s.head.push(`probability: (char, other) => {`);
+                s.head.push(`probability: (info) => { const { char, other } = info;`);
                 s.foot.push(`},`);
                 s.foot.push(`actions: affectionActs,`);
                 s.foot.push(`},`);
@@ -2347,7 +2347,7 @@ export async function generateBonds(engine, scriptgenerator, guider) {
 
             const strangerSectionProneToInitiatingIntimateAffection = insertSection(romanticInterestSection.body, "proneToInitiatingIntimateAffection", (s) => {
                 s.head.push(`proneToInitiatingIntimateAffection: {`);
-                s.head.push(`probability: (char, other) => {`);
+                s.head.push(`probability: (info) => { const { char, other } = info;`);
                 s.foot.push(`},`);
                 s.foot.push(`actions: intimateAffectionActs,`);
                 s.foot.push(`},`);
@@ -2355,7 +2355,7 @@ export async function generateBonds(engine, scriptgenerator, guider) {
 
             const strangerSectionProneToInitiatingSex = insertSection(romanticInterestSection.body, "proneToInitiatingSex", (s) => {
                 s.head.push(`proneToInitiatingSex: {`);
-                s.head.push(`probability: (char, other) => {`);
+                s.head.push(`probability: (info) => { const { char, other } = info;`);
                 s.foot.push(`},`);
                 s.foot.push(`actions: sexActs,`);
                 s.foot.push(`},`);
@@ -3052,26 +3052,26 @@ export async function generateBonds(engine, scriptgenerator, guider) {
                 });
 
                 const familySectionOpenToAffection = insertSection(familySectionBase.body, "openToAffection", (s) => {
-                    s.head.push(`openToAffection: (char, other) => {`);
+                    s.head.push(`openToAffection: (info) => { const { char, other } = info;`);
                     s.foot.push(`},`);
                     s.foot.push(`openToAffectionResponses,`);
                 });
 
                 const familySectionOpenToIntimateAffection = insertSection(familySectionBase.body, "openToIntimateAffection", (s) => {
-                    s.head.push(`openToIntimateAffection: (char, other) => {`);
+                    s.head.push(`openToIntimateAffection: (info) => { const { char, other } = info;`);
                     s.foot.push(`},`);
                     s.foot.push(`openToIntimateAffectionResponses,`);
                 });
 
                 const familySectionOpenToSex = insertSection(familySectionBase.body, "openToSex", (s) => {
-                    s.head.push(`openToSex: (char, other) => {`);
+                    s.head.push(`openToSex: (info) => { const { char, other } = info;`);
                     s.foot.push(`},`);
                     s.foot.push(`openToSexResponses,`);
                 });
 
                 const familySectionProneToInitiatingAffection = insertSection(familySectionBase.body, "proneToInitiatingAffection", (s) => {
                     s.head.push(`proneToInitiatingAffection: {`);
-                    s.head.push(`probability: (char, other) => {`);
+                    s.head.push(`probability: (info) => { const { char, other } = info;`);
                     s.foot.push(`},`);
                     s.foot.push(`actions: affectionActs,`);
                     s.foot.push(`},`);
@@ -3079,7 +3079,7 @@ export async function generateBonds(engine, scriptgenerator, guider) {
 
                 const familySectionProneToInitiatingIntimateAffection = insertSection(familySectionBase.body, "proneToInitiatingIntimateAffection", (s) => {
                     s.head.push(`proneToInitiatingIntimateAffection: {`);
-                    s.head.push(`probability: (char, other) => {`);
+                    s.head.push(`probability: (info) => { const { char, other } = info;`);
                     s.foot.push(`},`);
                     s.foot.push(`actions: intimateAffectionActs,`);
                     s.foot.push(`},`);
@@ -3087,7 +3087,7 @@ export async function generateBonds(engine, scriptgenerator, guider) {
 
                 const familySectionProneToInitiatingSex = insertSection(familySectionBase.body, "proneToInitiatingSex", (s) => {
                     s.head.push(`proneToInitiatingSex: {`);
-                    s.head.push(`probability: (char, other) => {`);
+                    s.head.push(`probability: (info) => { const { char, other } = info;`);
                     s.foot.push(`},`);
                     s.foot.push(`actions: sexActs,`);
                     s.foot.push(`},`);

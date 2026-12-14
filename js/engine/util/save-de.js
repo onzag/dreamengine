@@ -14,6 +14,7 @@ export function removeUnnecessaryPropertiesFromDE(object) {
      */
     const cleanedDE = {
         state: object.state,
+        counters: object.counters,
         stateFor: object.stateFor,
         internalState: object.internalState,
         bonds: object.bonds,
@@ -27,8 +28,6 @@ export function removeUnnecessaryPropertiesFromDE(object) {
         stability: object.stability,
         characters: {},
         world: {
-            currentLocation: object.world.currentLocation,
-            currentLocationSlot: object.world.currentLocationSlot,
             state: object.world.state,
             selectedScene: object.world.selectedScene,
             locations: {},
@@ -53,6 +52,7 @@ export function removeUnnecessaryPropertiesFromDE(object) {
         } else {
             cleanedDE.characters[charId] = {
                 id: char.id,
+                name: char.name,
                 scriptGivenId: char.scriptGivenId,
                 state: char.state,
             };
@@ -71,7 +71,7 @@ export function removeUnnecessaryPropertiesFromDE(object) {
             cleanedDE.world.locations[locId].slots[slotId] = {
                 state: slot.state,
                 id: slot.id,
-                items: slot.items || [],
+                name: slot.name,
             };
         }
     }
@@ -116,8 +116,6 @@ export function regenerateDEFromSavedDE(engine, savedDE) {
         stability: savedDE.stability,
         characters: {},
         world: {
-            currentLocation: savedDE.world.currentLocation,
-            currentLocationSlot: savedDE.world.currentLocationSlot,
             state: savedDE.world.state,
             selectedScene: savedDE.world.selectedScene,
             locations: {},
@@ -193,7 +191,6 @@ export function regenerateDEFromSavedDE(engine, savedDE) {
                 description: "",
                 temp: {},
                 metadata: {},
-                items: slot.items || [],
                 maxVolumeLiters: 1000,
                 maxWeightKg: 1000,
             };

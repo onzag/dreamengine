@@ -1,340 +1,59 @@
 import { isEquivalentNarration, parseNarration } from "./narration-and-dialogue.js";
 import { DEngine } from "../index.js";
 import { makeTimestamp, getNameIdentificationForOneCharacterTowardsAnother } from "./messages.js";
-import { getItemsContiguousDescription } from "./items.js";
-import { getCharacterCarryingCapacity, getCharacterVolume, getCharacterWeight, getItemVolume, getItemWeight, getWearableFitment, locationPathToMessage } from "./weight-and-volume.js";
+import { getWearableFitment, locationPathToMessage } from "./weight-and-volume.js";
 import { getWeatherSystemForLocationAndWeather } from "./world.js";
 import { getSizeVisibility } from "./visibility.js";
 import { generateIntSeedFromString, weightedRandom } from "../../util/random.js";
 
-/**
- * @param {DEObject} deObject 
- * @param {string} characterId
- * @return {{
- *    carrierId: string,
- *    carrierLocation: string,
- *    carrierLocationSlot: string,
- *    directlyCarried: boolean,
- *    accumulatedItems: Array<DEItem>,
- *    itemPath: Array<string | number> | null,
- *    itemPathEnd: "containingCharacters" | "ontopCharacters" | null,
- *    item: DEItem | null,
- *    relativePosition: string | null,
- * } | null}
- */
-export function getBeingCarriedByCharacter(deObject, characterId) {
-    const charState = deObject.stateFor[characterId];
-    if (!charState) {
-        throw new Error(`Character ${characterId} not found in engine state.`);
-    }
-    for (const otherCharId in deObject.stateFor) {
-        const otherCharState = deObject.stateFor[otherCharId];
-        if (otherCharId === characterId || charState.location !== otherCharState.location || (otherCharState.deadEnded && !otherCharState.dead)) {
-            continue;
-        }
-
-        const foundCarry = otherCharState.carryingCharactersDirectly && otherCharState.carryingCharactersDirectly.find(c => c.id === characterId);
-        if (foundCarry) {
-            return {
-                carrierId: otherCharId,
-                carrierLocation: otherCharState.location,
-                carrierLocationSlot: otherCharState.locationSlot,
-                accumulatedItems: [],
-                directlyCarried: true,
-                itemPath: null,
-                itemPathEnd: null,
-                item: null,
-                relativePosition: foundCarry.relativePosition || null,
-            };
-        }
-
-        const found = findLocationOfCharInsideOrAtopItemRecursive(characterId, otherCharState.carrying, ["characters", otherCharId, "carrying"], []);
-        if (found) {
-            return {
-                carrierId: otherCharId,
-                carrierLocation: otherCharState.location,
-                carrierLocationSlot: otherCharState.locationSlot,
-                accumulatedItems: found.accumulatedItems,
-                directlyCarried: false,
-                itemPath: found.path,
-                itemPathEnd: found.end,
-                item: found.item,
-                relativePosition: found.relativePosition || null,
-            };
-        }
-
-        const found2 = findLocationOfCharInsideOrAtopItemRecursive(characterId, otherCharState.wearing, ["characters", otherCharId, "wearing"], []);
-        if (found2) {
-            return {
-                carrierId: otherCharId,
-                carrierLocation: otherCharState.location,
-                carrierLocationSlot: otherCharState.locationSlot,
-                accumulatedItems: found2.accumulatedItems,
-                directlyCarried: false,
-                itemPath: found2.path,
-                itemPathEnd: found2.end,
-                item: found2.item,
-                relativePosition: found2.relativePosition || null,
-            };
-        }
-    }
-
-    return null;
-}
-
-/**
- * @param {string} otherCharacterId
- * @param {DEItem[]} list
- * @param {Array<string | number>} pathSoFar
- * @param {Array<DEItem>} accumulatedItemsSoFar
- * @returns {{
- *   path: Array<string | number>,
- *   accumulatedItems: Array<DEItem>,
- *   end: "containingCharacters" | "ontopCharacters",
- *   item: DEItem,
- *   relativePosition: string | null,
- * } | null}
- */
-export function findLocationOfCharInsideOrAtopItemRecursive(otherCharacterId, list, pathSoFar, accumulatedItemsSoFar) {
-    for (let i = 0; i < list.length; i++) {
-        const item = list[i];
-        const foundContaining = item.containingCharacters && item.containingCharacters.find(c => c.id === otherCharacterId);
-        if (foundContaining) {
-            return {
-                path: [...pathSoFar, i],
-                accumulatedItems: [...accumulatedItemsSoFar, item],
-                end: "containingCharacters",
-                item: item,
-                relativePosition: foundContaining.relativePosition || null,
-            }
-        }
-
-        const foundOntop = item.ontopCharacters && item.ontopCharacters.find(c => c.id === otherCharacterId);
-        if (foundOntop) {
-            return {
-                path: [...pathSoFar, i],
-                accumulatedItems: [...accumulatedItemsSoFar, item],
-                end: "ontopCharacters",
-                item: item,
-                relativePosition: foundOntop.relativePosition || null,
-            }
-        } else {
-            const found = findLocationOfCharInsideOrAtopItemRecursive(otherCharacterId, item.containing, [...pathSoFar, i, "containing"], [...accumulatedItemsSoFar, item]);
-            if (found) {
-                return found;
-            }
-            const foundAtop = findLocationOfCharInsideOrAtopItemRecursive(otherCharacterId, item.ontop, [...pathSoFar, i, "ontop"], [...accumulatedItemsSoFar, item]);
-            if (foundAtop) {
-                return foundAtop;
-            }
-        }
-    }
-    return null;
-}
-
-/**
- * @param {DEItem[]} list
- * @param {Array<string | number>} pathSoFar
- * @param  {Array<{
- *   path: Array<string | number>,
- *   end: "containingCharacters" | "ontopCharacters",
- *   item: DEItem,
- *   char: string,
- * }>} resultsSoFar
- * @returns {Array<{
- *   path: Array<string | number>,
- *   end: "containingCharacters" | "ontopCharacters",
- *   item: DEItem,
- *   char: string,
- * }>}
- */
-export function findLocationOfAnyCharInsideOrAtopItemRecursive(list, pathSoFar, resultsSoFar) {
-    for (let i = 0; i < list.length; i++) {
-        const item = list[i];
-        if (item.containingCharacters) {
-            for (const char of item.containingCharacters) {
-                resultsSoFar.push({
-                    path: [...pathSoFar, i],
-                    end: "containingCharacters",
-                    item: item,
-                    char: char.id,
-                });
-            }
-        }
-        if (item.ontopCharacters) {
-            for (const char of item.ontopCharacters) {
-                resultsSoFar.push({
-                    path: [...pathSoFar, i],
-                    end: "ontopCharacters",
-                    item: item,
-                    char: char.id,
-                });
-            }
-        }
-        findLocationOfAnyCharInsideOrAtopItemRecursive(item.containing, [...pathSoFar, i, "containing"], resultsSoFar);
-        findLocationOfAnyCharInsideOrAtopItemRecursive(item.ontop, [...pathSoFar, i, "ontop"], resultsSoFar);
-    }
-    return resultsSoFar;
-}
-
-
-/**
- * 
- * @param {DEObject} deObject 
- * @param {DECompleteCharacterReference} character
- * @returns {{
- *   location: string,
- *   beingCarriedById: string | null,
- *   itemPath: Array<string | number> | null,
- *   accumulatedItems: Array<DEItem>,
- *   item: DEItem | null,
- *   itemPathEnd: "containingCharacters" | "ontopCharacters" | null,
- *   relativePosition: string | null,
- * }}
- */
-export function getCharacterExactLocation(deObject, character) {
-    const charState = deObject.stateFor[character.id];
-    if (!charState) {
-        throw new Error(`Character ${character.id} not found in engine state.`);
-    }
-    const beingCarriedInfo = getBeingCarriedByCharacter(deObject, character.id);
-    if (beingCarriedInfo) {
-        return {
-            location: beingCarriedInfo.carrierLocation,
-            beingCarriedById: beingCarriedInfo.carrierId,
-            accumulatedItems: beingCarriedInfo.accumulatedItems,
-            itemPath: beingCarriedInfo.itemPath,
-            item: beingCarriedInfo.item,
-            itemPathEnd: beingCarriedInfo.itemPathEnd,
-            relativePosition: beingCarriedInfo.relativePosition || null,
-        };
-    }
-    const location = charState.location;
-    for (const slot in deObject.world.locations[location].slots) {
-        const slotInfo = deObject.world.locations[location].slots[slot];
-        const foundChar = findLocationOfCharInsideOrAtopItemRecursive(character.id, slotInfo.items, ["slots", slot, "items"], []);
-        if (foundChar) {
-            return {
-                location: location,
-                beingCarriedById: null,
-                accumulatedItems: foundChar.accumulatedItems,
-                itemPath: foundChar.path,
-                item: foundChar.item,
-                itemPathEnd: foundChar.end,
-                relativePosition: foundChar.relativePosition || null,
-            };
+/** @param {DEObject} deObject @param {DECompleteCharacterReference} character */
+export async function getCharacterExactLocation(deObject, character) {
+    const db = deObject.database;
+    const location = await db.getCharacterLocationAndLocationSlot(character.id);
+    const placement = await db.getCharacterPlacement(character.id);
+    const parent = placement && "parentId" in placement ? placement : null;
+    const path = parent ? await db.getItemPath(parent.parentId) : [];
+    const root = path[0]?.placement;
+    const itemPath = root?.relation === "slot" ? ["slots", root.slotId, "items"]
+        : root && "charId" in root ? ["characters", root.charId, root.relation] : null;
+    if (itemPath) {
+        for (const step of path) {
+            if ("parentId" in step.placement) itemPath.push(step.placement.relation);
+            itemPath.push(step.item.id);
         }
     }
     return {
-        location: location,
-        beingCarriedById: null,
-        accumulatedItems: [],
-        itemPath: null,
-        item: null,
-        itemPathEnd: null,
-        relativePosition: null,
+        ...location,
+        beingCarriedById: placement?.relation === "carrying" ? placement.charId
+            : root && "charId" in root ? root.charId : null,
+        accumulatedItems: path.map(step => step.item),
+        itemPath,
+        item: path.at(-1)?.item ?? null,
+        itemPathEnd: parent ? parent.relation + "Characters" : null,
+        relativePosition: placement && "relativePosition" in placement ? placement.relativePosition : null,
     };
 }
 
-/**
- * 
- * @param {DEObject} deObject 
- * @param {DECompleteCharacterReference} character 
- */
-export function getAllItemsCharacterIsInsideOf(deObject, character) {
-    const exactLocation = getCharacterExactLocation(deObject, character);
-    if (!exactLocation.itemPath) {
-        return [];
-    }
-
-    /**
-     * @type {DEItem[]}
-     */
-    const items = [];
-
-    const characterLocationInfo = deObject.stateFor[character.id].location;
-    const locationState = deObject.world.locations[characterLocationInfo];
-
-    const expectedPath = [...exactLocation.itemPath, exactLocation.itemPathEnd]
-
-    /**
-     * @type {*}
-     */
-    let base;
-    if (exactLocation.itemPath[0] === "slots") {
-        base = locationState.slots[exactLocation.itemPath[1]].items;
-    } else if (exactLocation.itemPath[0] === "characters") {
-        base = deObject.stateFor[exactLocation.itemPath[1]].carrying;
-    } else {
-        throw new Error(`Invalid item path for character ${character.id}: ${exactLocation.itemPath}`);
-    }
-
-    for (let i = 3; i < expectedPath.length; i++) {
-        const pathPart = expectedPath[i];
-        const pathPartAhead = expectedPath[i + 1];
-        // @ts-ignore
-        base = base[pathPart];
-
-        if (pathPartAhead === "containingCharacters") {
-            items.push(base);
-        }
-    }
-
-    return items;
-}
-
-/**
- * 
- * @param {DEObject} deObject 
- * @param {string} characterId
- * @returns {Array<{
- *   carriedId: string,
- *   itemPath: Array<string | number> | null,
- *   item: DEItem | null,
- *   itemPathEnd: "containingCharacters" | "ontopCharacters" | null,
- * }>}
- */
-export function getListOfCarriedCharactersByCharacter(deObject, characterId) {
-    const results1 = findLocationOfAnyCharInsideOrAtopItemRecursive(deObject.stateFor[characterId].carrying, ["characters", characterId, "carrying"], []);
-    findLocationOfAnyCharInsideOrAtopItemRecursive(deObject.stateFor[characterId].wearing, ["characters", characterId, "wearing"], results1);
-
-    const result = (deObject.stateFor[characterId].carryingCharactersDirectly).map((carriedCharName) => ({
-        carriedId: carriedCharName.id,
-        itemPath: null,
-        item: null,
-        itemPathEnd: null,
-        // @ts-ignore typescript bugs
-    })).concat(results1.map((result) => ({
-        carriedId: result.char,
-        itemPath: result.path,
-        item: result.item,
-        itemPathEnd: result.end,
-    }))).filter((result) => {
-        const carriedCharState = deObject.stateFor[result.carriedId];
-        if (!carriedCharState) {
-            return false;
-        }
-        if (carriedCharState.deadEnded && !carriedCharState.dead) {
-            return false;
-        }
-        return true;
-    });
-
-    return result;
+/** @param {DEObject} deObject @param {DECompleteCharacterReference} character */
+export async function getAllItemsCharacterIsInsideOf(deObject, character) {
+    const position = await getCharacterExactLocation(deObject, character);
+    const path = [...(position.itemPath || []), position.itemPathEnd];
+    return position.accumulatedItems.filter((item, index) =>
+        path[4 + index * 2] === "containing" || path[4 + index * 2] === "containingCharacters");
 }
 
 /**
  * @param {DEObject} deObject
  * @param {string} characterId
- * @returns {boolean}
+ * @returns {Promise<boolean>}
  */
-export function isTopNaked(deObject, characterId) {
+export async function isTopNaked(deObject, characterId) {
     const charState = deObject.stateFor[characterId];
     if (!charState) {
         throw new Error(`Character ${characterId} not found in engine state.`);
     }
 
-    const wearingItems = charState.wearing;
+    const wearingItems = await deObject.database.getWearingItems(characterId);
     for (const item of wearingItems) {
         if (item.wearableProperties?.coversTopNakedness) {
             return false;
@@ -346,15 +65,15 @@ export function isTopNaked(deObject, characterId) {
 /**
  * @param {DEObject} deObject
  * @param {string} characterId
- * @returns {boolean}
+ * @returns {Promise<boolean>}
  */
-export function isBottomNaked(deObject, characterId) {
+export async function isBottomNaked(deObject, characterId) {
     const charState = deObject.stateFor[characterId];
     if (!charState) {
         throw new Error(`Character ${characterId} not found in engine state.`);
     }
 
-    const wearingItems = charState.wearing;
+    const wearingItems = await deObject.database.getWearingItems(characterId);
     for (const item of wearingItems) {
         if (item.wearableProperties?.coversBottomNakedness) {
             return false;
@@ -375,6 +94,7 @@ export async function getSurroundingCharacters(deObject, characterId, inPerspect
         throw new Error(`Character ${characterId} not found in engine state.`);
     }
 
+    const { location } = await deObject.database.getCharacterLocationAndLocationSlot(characterId);
     /**
      * @type {DESurroundingCharacters}
      */
@@ -385,15 +105,15 @@ export async function getSurroundingCharacters(deObject, characterId, inPerspect
         conversing: [],
         knownAndNonConversing: [],
         remotelyConversing: [],
-        location: charState.location,
+        location,
         totalStrangersSurroundingAndNonConversing: [],
     }
 
     const conversationInfo = deObject.stateFor[characterId].conversationId ? await deObject.database.getConversation(deObject.stateFor[characterId].conversationId) : null;
 
-    for (const charToCheck in deObject.stateFor) {
+    for (const charToCheck of location ? await deObject.database.getAllCharactersAtLocation(location) : []) {
         const charStateToCheck = deObject.stateFor[charToCheck];
-        if (charStateToCheck.location !== charState.location || charToCheck === characterId) {
+        if (charToCheck === characterId) {
             continue;
         }
 
@@ -402,7 +122,7 @@ export async function getSurroundingCharacters(deObject, characterId, inPerspect
         }
 
         if (inPerspective) {
-            const canSeeThem = deObject.utils.characterInfo.canSeeCharacter(charToCheck, characterId);
+            const canSeeThem = await deObject.utils.characterInfo.canSeeCharacter(charToCheck, characterId);
             if (canSeeThem === "invisible") {
                 continue;
             }
@@ -645,9 +365,9 @@ export function getApparentPowerLevelFromCharacter(character) {
  * @param {DEObject} deObject
  * @param {DECompleteCharacterReference} character 
  * @param {DECompleteCharacterReference} inPerspectiveCharacter
- * @returns {DECharacterPerception}
+ * @returns {Promise<DECharacterPerception>}
  */
-export function whatCanTheyMakeOfAnotherCharacter(deObject, character, inPerspectiveCharacter) {
+export async function whatCanTheyMakeOfAnotherCharacter(deObject, character, inPerspectiveCharacter) {
     /**
      * number from 0 to 1, regarding how perceptive the character is
      */
@@ -693,7 +413,7 @@ export function whatCanTheyMakeOfAnotherCharacter(deObject, character, inPerspec
         throw new Error(`Character ${character.id} not found in engine state.`);
     }
 
-    const beingCarried = stateForCharacter.carryingCharactersDirectly.find(c => c.id === inPerspectiveCharacter.id);
+    const beingCarried = (await deObject.database.getCharactersCarriedByCharacter(character.id)).find(c => c.id === inPerspectiveCharacter.id);
 
     if (inPerspectiveCharacterBlindness === "full") {
         canTellStates = false;
@@ -793,40 +513,59 @@ export function whatCanTheyMakeOfALocation(location, inPerspectiveCharacter) {
 }
 
 /**
- * @param {DEObject} deObject
- * @param {DEItem} item 
- * @param {DECompleteCharacterReference} inPerspectiveCharacter 
- * @returns {DEItemPerception}
+ * Siblings have the same location and visibility barriers. Reuse this context
+ * when walking a whole group for a perspective.
+ * @param {DEObject} DE
+ * @param {DEItem} item
+ * @param {DECompleteCharacterReference} observer
  */
-export function whatCanTheyMakeOfAnItem(deObject, item, inPerspectiveCharacter) {
-    const visibility = getSizeVisibility(item.volumeLiters, inPerspectiveCharacter || null);
+export async function getItemContext(DE, item, observer) {
+    const path = await DE.database.getItemPath(item.id);
+    const root = path[0]?.placement;
+    const holder = root && "charId" in root ? root.charId : null;
+    const state = holder ? DE.stateFor[holder] : null;
+    const { location } = await DE.database.getItemLocationAndLocationSlot(item.id);
+    const exact = await getCharacterExactLocation(DE, observer);
+    return {
+        observerLocation: exact.location,
+        observerSlot: exact.locationSlot,
+        present: !!location && location === exact.location && !(state?.deadEnded && !state.dead),
+        carried: holder === observer.id,
+        touching: new Set(exact.accumulatedItems.map(item => item.id)),
+        blocked: path.some((step, i) => path[i + 1]?.placement.relation === "containing" && hidesContents(step.item)),
+    };
+}
 
-    const charState = deObject.stateFor[inPerspectiveCharacter.id];
-    if (!charState) {
-        throw new Error(`Character ${inPerspectiveCharacter.id} not found in engine state.`);
-    }
+/** @param {DEItem} item */
+export function hidesContents(item) {
+    return !!item.containerProperties?.openable && !item.state.opened && !item.containerProperties.canSeeContentsFromOutside;
+}
 
-    /**
-     * @param {DEItem[]} items 
-     */
-    const checkItemList = (items) => {
-        for (const carriedObject of items) {
-            if (carriedObject.id === item.id) {
-                return true;
-            }
-            if (carriedObject.containing && checkItemList(carriedObject.containing)) {
-                return true;
-            }
-            if (carriedObject.ontop && checkItemList(carriedObject.ontop)) {
-                return true;
-            }
-        }
-        return false;
-    }
+/**
+ * @param {DEItem} item
+ * @param {DECompleteCharacterReference} observer
+ * @param {Awaited<ReturnType<typeof getItemContext>>} context
+ * @returns {DEVisibility}
+ */
+export function itemVisibility(item, observer, context) {
+    if (!context.present) return "invisible";
+    const size = getSizeVisibility(item.volumeLiters, observer);
+    if (context.carried || context.touching.has(item.id)) return size === "invisible" ? "perceived" : size;
+    return context.blocked ? "invisible" : size;
+}
 
-    const charExactLocation = getCharacterExactLocation(deObject, inPerspectiveCharacter);
-    const theyAreAwareOfTheItemByVirtueOfCarryingOrWearingIt = checkItemList(charState.carrying) || checkItemList(charState.wearing);
-    const theyAreAwareOfTheItemByVirtueOfBeingInsideOrAtopIt = charExactLocation.accumulatedItems.some(accumulatedItem => accumulatedItem.id === item.id);
+/**
+ * @param {DEObject} deObject
+ * @param {DEItem} item
+ * @param {DECompleteCharacterReference} inPerspectiveCharacter
+ * @param {Awaited<ReturnType<typeof getItemContext>>} [context]
+ * @returns {Promise<DEItemPerception>}
+ */
+export async function whatCanTheyMakeOfAnItem(deObject, item, inPerspectiveCharacter, context) {
+    const visibility = getSizeVisibility(item.volumeLiters, inPerspectiveCharacter);
+    context ??= await getItemContext(deObject, item, inPerspectiveCharacter);
+    const theyAreAwareOfTheItemByVirtueOfCarryingOrWearingIt = context.carried;
+    const theyAreAwareOfTheItemByVirtueOfBeingInsideOrAtopIt = context.touching.has(item.id);
     const theyAreAwareOfTheItemInGeneral = theyAreAwareOfTheItemByVirtueOfCarryingOrWearingIt || theyAreAwareOfTheItemByVirtueOfBeingInsideOrAtopIt;
 
     const canTellTheirExactDescription = visibility === "visible" || theyAreAwareOfTheItemInGeneral;
@@ -868,9 +607,9 @@ export function whatCanTheyMakeOfAnItem(deObject, item, inPerspectiveCharacter) 
  * @param {DEObject} deObject 
  * @param {DECompleteCharacterReference} character 
  * @param {DECompleteCharacterReference} inPerspectiveCharacter
- * @returns {DEPerceivedGender | null}
+ * @returns {Promise<DEPerceivedGender | null>}
  */
-export function getPerceivedGenderOfCharacterFromPerspective(deObject, character, inPerspectiveCharacter) {
+export async function getPerceivedGenderOfCharacterFromPerspective(deObject, character, inPerspectiveCharacter) {
     const bond = deObject.bonds[inPerspectiveCharacter.id].list.find(b => b.towards === character.id);
 
     if (bond && bond.seesAsGender) {
@@ -886,7 +625,7 @@ export function getPerceivedGenderOfCharacterFromPerspective(deObject, character
         };
     }
 
-    const whatCanTheyMakeOf = whatCanTheyMakeOfAnotherCharacter(deObject, character, inPerspectiveCharacter);
+    const whatCanTheyMakeOf = await whatCanTheyMakeOfAnotherCharacter(deObject, character, inPerspectiveCharacter);
 
     if (whatCanTheyMakeOf.canTellGender) {
         let genderAppearanceToUse = character.genderAppearance;
@@ -1012,11 +751,10 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
         "animal": characterIsDead ? "a deceased animal" : "an animal",
     }
 
-    const whatCanTheyMakeOf = whatCanTheyMakeOfAnotherCharacter(deObject, character, inPerspectiveCharacter);
+    const whatCanTheyMakeOf = await whatCanTheyMakeOfAnotherCharacter(deObject, character, inPerspectiveCharacter);
 
     // we will not use this because we are assuming awareness, canSeeCharacter is used for non-aware
     // surrounding characters
-    // const canSeeThem = deObject.utils.characterInfo.canSeeCharacter(inPerspectiveCharacter, character);
 
     let finalDescription = "";
     if (inPerspectiveCharacterBlindness === "full") {
@@ -1060,7 +798,7 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
         }
     }
 
-    const perceivedGenderStuffs = getPerceivedGenderOfCharacterFromPerspective(deObject, character, inPerspectiveCharacter);
+    const perceivedGenderStuffs = await getPerceivedGenderOfCharacterFromPerspective(deObject, character, inPerspectiveCharacter);
     if (perceivedGenderStuffs) {
         const verb = perceivedGenderStuffs.origin === "knowledge" ? "is known to be" : "appears to be";
         const verb2 = perceivedGenderStuffs.origin === "knowledge" ? "is actually" : "appears to be";
@@ -1153,8 +891,9 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
     }
 
     if (whatCanTheyMakeOf.canTellNakedness) {
-        const topNaked = isTopNaked(deObject, characterId);
-        const bottomNaked = isBottomNaked(deObject, characterId);
+        const wearing = await deObject.database.getWearingItems(characterId);
+        const topNaked = !wearing.some(item => item.wearableProperties?.coversTopNakedness);
+        const bottomNaked = !wearing.some(item => item.wearableProperties?.coversBottomNakedness);
 
         if (topNaked && character.shortDescriptionTopNakedAdd) {
             const lowercaseFirstLetter = character.shortDescriptionTopNakedAdd.charAt(0).toLowerCase();
@@ -1178,12 +917,12 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
             finalDescription += ` Not wearing any clothes on the lower body.`;
         }
 
-        const hasItemsCoveringBottomNakenessThatAreNotUnderwear = characterState.wearing.some(item => item.wearableProperties && item.wearableProperties.coversBottomNakedness && !item.wearableProperties.underwear);
-        const hasItemsCoveringTopNakenessThatAreNotUnderwear = characterState.wearing.some(item => item.wearableProperties && item.wearableProperties.coversTopNakedness && !item.wearableProperties.underwear);
+        const hasItemsCoveringBottomNakenessThatAreNotUnderwear = wearing.some(item => item.wearableProperties && item.wearableProperties.coversBottomNakedness && !item.wearableProperties.underwear);
+        const hasItemsCoveringTopNakenessThatAreNotUnderwear = wearing.some(item => item.wearableProperties && item.wearableProperties.coversTopNakedness && !item.wearableProperties.underwear);
 
-        if (characterState.wearing.length > 0) {
+        if (wearing.length > 0) {
             if (whatCanTheyMakeOf.canTellDetailsOfClothingOrCarriedItems === "YES") {
-                const visibleWornItems = characterState.wearing.filter(item => {
+                const visibleWornItems = wearing.filter(item => {
                     if (!item.wearableProperties) {
                         return false;
                     }
@@ -1197,7 +936,9 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
 
                     return isVisibleAtBottom || isVisibleAtTop;
                 });
-                finalDescription += " Wearing " + deObject.utils.templates.formatAnd(visibleWornItems.map(item => deObject.utils.templates.formatItemName(item) + " - " + item.description + " (" + getWearableFitment(deObject, item, characterId).fitment + ")")) + ".";
+                finalDescription += " Wearing " + deObject.utils.templates.formatAnd(await Promise.all(visibleWornItems.map(async item =>
+                    await deObject.utils.templates.formatItemName(item) + " - " + item.description + " (" +
+                    (await getWearableFitment(deObject, item, characterId)).fitment + ")"))) + ".";
             } else {
                 finalDescription += " Wearing some clothes and accessories, but cannot make out the details of what they are wearing.";
             }
@@ -1206,12 +947,14 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
         }
     }
 
-    const characterExactLocation = getCharacterExactLocation(deObject, character);
+    const characterExactLocation = await getCharacterExactLocation(deObject, character);
 
     if (!onlyBasics) {
-        if (characterState.carrying.length > 0) {
+        const carrying = await deObject.database.getCarryingItems(characterId);
+        if (carrying.length > 0) {
             if (whatCanTheyMakeOf.canTellDetailsOfClothingOrCarriedItems === "YES") {
-                finalDescription += " Carrying " + deObject.utils.templates.formatAnd(characterState.carrying.map(item => deObject.utils.templates.formatItemName(item) + " - " + item.description)) + ".";
+                finalDescription += " Carrying " + deObject.utils.templates.formatAnd(await Promise.all(carrying.map(async item =>
+                    await deObject.utils.templates.formatItemName(item) + " - " + item.description))) + ".";
             } else {
                 if (inPerspectiveCharacterBlindness === "full" || inPerspectiveCharacterBlindness === "partial-bad") {
                     finalDescription += " Appears to be carrying some items, but cannot make out the details of what it is.";
@@ -1237,10 +980,10 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
             // }
         }
 
-        const carriedCharacters = getListOfCarriedCharactersByCharacter(deObject, characterId);
+        const carriedCharacters = await deObject.database.getCharactersCarriedByCharacter(characterId);
         if (carriedCharacters.length > 0) {
             finalDescription += ` Carrying characters: ` + deObject.utils.templates.formatAnd(carriedCharacters.map((v) => {
-                const carriedChar = deObject.characters[v.carriedId];
+                const carriedChar = deObject.characters[v.id];
                 return getNameIdentificationForOneCharacterTowardsAnother(deObject, inPerspectiveCharacter, carriedChar);
             })) + ".";
         }
@@ -1296,7 +1039,7 @@ export async function getExternalDescriptionOfCharacter(deObject, characterId, i
         finalDescription += ".";
     }
 
-    finalDescription += " " + getExternalDescriptionOfCharacterPostureOnly(deObject, characterId, inPerspectiveOfCharacterId, hideCurrentPosture);
+    finalDescription += " " + await getExternalDescriptionOfCharacterPostureOnly(deObject, characterId, inPerspectiveOfCharacterId, hideCurrentPosture);
 
     return {
         description: finalDescription,
@@ -1344,9 +1087,9 @@ function removeRanges(str, ranges) {
  * @param {string} inPerspectiveOfCharacterId
  * @param {boolean} hideCurrentPosture
  * @param {boolean} noName
- * @returns {string}
+ * @returns {Promise<string>}
  */
-export function getExternalDescriptionOfCharacterPostureOnly(deObject, characterId, inPerspectiveOfCharacterId, hideCurrentPosture = false, noName = false) {
+export async function getExternalDescriptionOfCharacterPostureOnly(deObject, characterId, inPerspectiveOfCharacterId, hideCurrentPosture = false, noName = false) {
     const character = deObject.characters[characterId];
     if (!character) {
         throw new Error(`Character ${characterId} not found.`);
@@ -1362,26 +1105,19 @@ export function getExternalDescriptionOfCharacterPostureOnly(deObject, character
         "swimming",
     ]
 
-    const characterExactLocation = getCharacterExactLocation(deObject, character);
+    const characterExactLocation = await getCharacterExactLocation(deObject, character);
 
-    const slotValue = deObject.world.locations[characterState.location].slots[characterState.locationSlot];
+    if (!characterExactLocation.location) return "";
+    const slotValue = deObject.world.locations[characterExactLocation.location].slots[characterExactLocation.locationSlot];
     const formattedSlotName = deObject.utils.templates.formatLocationSlotName(slotValue, inPerspectiveOfCharacterId, { type: "definite" })
 
     let postureAppliedOnDescription = (posturesThatDoNotSpecifyGround.includes(characterState.posture)) ? "at " + formattedSlotName : "on the ground at " + formattedSlotName;
-    if (characterExactLocation.itemPathEnd === "ontopCharacters" && characterExactLocation.itemPath) {
-        postureAppliedOnDescription = locationPathToMessage(
+    if (characterExactLocation.itemPathEnd && characterExactLocation.itemPath) {
+        postureAppliedOnDescription = await locationPathToMessage(
             deObject,
             characterId,
             inPerspectiveOfCharacterId,
-            characterState.location,
-            [...characterExactLocation.itemPath, characterExactLocation.itemPathEnd]
-        );
-    } else if (characterExactLocation.itemPathEnd === "containingCharacters" && characterExactLocation.itemPath) {
-        postureAppliedOnDescription = locationPathToMessage(
-            deObject,
-            characterId,
-            inPerspectiveOfCharacterId,
-            characterState.location,
+            characterExactLocation.location,
             [...characterExactLocation.itemPath, characterExactLocation.itemPathEnd]
         );
     }
@@ -1414,7 +1150,7 @@ export function getExternalDescriptionOfCharacterPostureOnly(deObject, character
  * @param {string} characterId 
  * @param {string} inPerspectiveOfCharacterId 
  */
-export function getExternalDescriptionOfCharacterPostureOnlyChanged(deObject, characterId, inPerspectiveOfCharacterId) {
+export async function getExternalDescriptionOfCharacterPostureOnlyChanged(deObject, characterId, inPerspectiveOfCharacterId) {
     const character = deObject.characters[characterId];
     if (!character) {
         throw new Error(`Character ${characterId} not found.`);
@@ -1430,26 +1166,19 @@ export function getExternalDescriptionOfCharacterPostureOnlyChanged(deObject, ch
         "swimming",
     ]
 
-    const characterExactLocation = getCharacterExactLocation(deObject, character);
+    const characterExactLocation = await getCharacterExactLocation(deObject, character);
 
-    const slotValue = deObject.world.locations[characterState.location].slots[characterState.locationSlot];
+    if (!characterExactLocation.location) return "";
+    const slotValue = deObject.world.locations[characterExactLocation.location].slots[characterExactLocation.locationSlot];
     const formattedSlotName = deObject.utils.templates.formatLocationSlotName(slotValue, inPerspectiveOfCharacterId, { type: "definite" })
 
     let postureAppliedOnDescription = (posturesThatDoNotSpecifyGround.includes(characterState.posture)) ? "at " + formattedSlotName : "on the ground at " + formattedSlotName;
-    if (characterExactLocation.itemPathEnd === "ontopCharacters" && characterExactLocation.itemPath) {
-        postureAppliedOnDescription = locationPathToMessage(
+    if (characterExactLocation.itemPathEnd && characterExactLocation.itemPath) {
+        postureAppliedOnDescription = await locationPathToMessage(
             deObject,
             characterId,
             inPerspectiveOfCharacterId,
-            characterState.location,
-            [...characterExactLocation.itemPath, characterExactLocation.itemPathEnd]
-        );
-    } else if (characterExactLocation.itemPathEnd === "containingCharacters" && characterExactLocation.itemPath) {
-        postureAppliedOnDescription = locationPathToMessage(
-            deObject,
-            characterId,
-            inPerspectiveOfCharacterId,
-            characterState.location,
+            characterExactLocation.location,
             [...characterExactLocation.itemPath, characterExactLocation.itemPathEnd]
         );
     }
@@ -1589,12 +1318,14 @@ async function summarizeRelationships(DE, observer, characters, memories) {
     const visibleIds = new Set(visible.map(character => character.characterId));
     const bondsSystem = observer.bondSystem;
     
-    const relevantMemories = memories.filter(memory => !visibleIds.has(memory.characterId)
-        && memory.relationship && bondsSystem.takesNotice(
+    const relevantMemories = [];
+    for (const memory of memories) {
+        if (!visibleIds.has(memory.characterId) && memory.relationship && await bondsSystem.takesNotice(
             DE.utils.bonds.getBondTowards(observer, memory.characterId).bondValue,
             observer,
             DE.characters[memory.characterId],
-        ));
+        )) relevantMemories.push(memory);
+    }
 
     const ranked = [...visible, ...relevantMemories]
         .filter(entry => entry.characterId !== observer.id && entry.relationship.overview)
@@ -1904,9 +1635,8 @@ export async function whatIsWeatherLikeForCharacter(deObject, character) {
     if (!deObject.stateFor[character.id]) {
         throw new Error(`No state found for character "${character.id}".`);
     }
-    const characterState = deObject.stateFor[character.id];
-    const characterLocationId = characterState.location;
-    const characterLocationSlotId = characterState.locationSlot;
+    const { location: characterLocationId, locationSlot: characterLocationSlotId } = await deObject.database.getCharacterLocationAndLocationSlot(character.id);
+    if (!characterLocationId) return "";
     const location = deObject.world.locations[characterLocationId];
     const weatherThere = location.internalState.currentWeather;
     const weatherSystem = getWeatherSystemForLocationAndWeather(deObject, characterLocationId, weatherThere);
@@ -1981,7 +1711,10 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     /**
      * @type {DEItem[]}
      */
-    const potentiallyProtectingItemsCharacterIsInsideOf = getAllItemsCharacterIsInsideOf(deObject, character);
+    const potentiallyProtectingItemsCharacterIsInsideOf = await getAllItemsCharacterIsInsideOf(deObject, character);
+
+    const wearing = await deObject.database.getWearingItems(character.id);
+    const carrying = await deObject.database.getCarryingItems(character.id);
 
     // FULLY PROTECTED CHECKS
     // check for location based sheltering
@@ -1992,14 +1725,14 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     }
 
     // check if an item the character is carrying or wearing provides full sheltering
-    for (const item of characterState.wearing) {
+    for (const item of wearing) {
         if (item.wearableProperties?.fullyProtectsFromWeathers?.includes(weatherName)) {
             returnInformation.fullySheltered = true;
             returnInformation.reason = `The item "${item.name}" worn by ${selfRef} fully protects from the weather condition "${weatherName}"`;
             return returnInformation;
         }
     }
-    for (const item of characterState.carrying) {
+    for (const item of carrying) {
         if (item.carriableProperties?.fullyProtectsFromWeathers?.includes(weatherName)) {
             returnInformation.fullySheltered = true;
             returnInformation.reason = `The item <${item.id}:${item.name}> carried by ${selfRef} fully protects from the weather condition "${weatherName}"`;
@@ -2013,7 +1746,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
         return returnInformation;
     }
     if (weatherSystem.fullyProtectingWornItems.length > 0) {
-        for (const item of characterState.wearing) {
+        for (const item of wearing) {
             if (weatherSystem.fullyProtectingWornItems.includes(item.name)) {
                 returnInformation.fullySheltered = true;
                 returnInformation.reason = `The item <${item.id}:${item.name}> worn by ${selfRef} fully protects from the weather condition "${weatherName}"`;
@@ -2022,7 +1755,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
         }
     }
     if (weatherSystem.fullyProtectingCarriedItems.length > 0) {
-        for (const item of characterState.carrying) {
+        for (const item of carrying) {
             if (weatherSystem.fullyProtectingCarriedItems.includes(item.name)) {
                 returnInformation.fullySheltered = true;
                 returnInformation.reason = `The item <${item.id}:${item.name}> carried by ${selfRef} fully protects from the weather condition "${weatherName}"`;
@@ -2066,14 +1799,14 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     }
 
     //check if an item the character is carrying or wearing provides partial sheltering
-    for (const item of characterState.wearing) {
+    for (const item of wearing) {
         if (item.wearableProperties?.partiallyProtectsFromWeathers?.includes(weatherName)) {
             returnInformation.partiallySheltered = true;
             returnInformation.reason = `The item <${item.id}:${item.name}> worn by ${selfRef} partially protects from the weather condition "${weatherName}"`;
             return returnInformation;
         }
     }
-    for (const item of characterState.carrying) {
+    for (const item of carrying) {
         if (item.carriableProperties?.partiallyProtectsFromWeathers?.includes(weatherName)) {
             returnInformation.partiallySheltered = true;
             returnInformation.reason = `The item <${item.id}:${item.name}> carried by ${selfRef} partially protects from the weather condition "${weatherName}"`;
@@ -2081,7 +1814,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
         }
     }
     if (weatherSystem.partiallyProtectedNaked) {
-        const isNaked = characterState.wearing.filter(item => item.wearableProperties?.coversTopNakedness || item.wearableProperties?.coversBottomNakedness).length === 0;
+        const isNaked = wearing.filter(item => item.wearableProperties?.coversTopNakedness || item.wearableProperties?.coversBottomNakedness).length === 0;
         if (isNaked) {
             returnInformation.partiallySheltered = true;
             returnInformation.reason = `Because ${selfRef} is partially/totally naked, ${selfRef} is partially immune to the weather condition "${weatherName}"`;
@@ -2090,7 +1823,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     }
 
     if (weatherSystem.partiallyProtectingWornItems.length > 0) {
-        for (const item of characterState.wearing) {
+        for (const item of wearing) {
             if (weatherSystem.partiallyProtectingWornItems.includes(item.name)) {
                 returnInformation.partiallySheltered = true;
                 returnInformation.reason = `The item <${item.id}:${item.name}> worn by ${selfRef} partially protects from the weather condition "${weatherName}"`;
@@ -2100,7 +1833,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     }
 
     if (weatherSystem.partiallyProtectingCarriedItems.length > 0) {
-        for (const item of characterState.carrying) {
+        for (const item of carrying) {
             if (weatherSystem.partiallyProtectingCarriedItems.includes(item.name)) {
                 returnInformation.partiallySheltered = true;
                 returnInformation.reason = `The item <${item.id}:${item.name}> carried by ${selfRef} partially protects from the weather condition "${weatherName}"`;
@@ -2146,7 +1879,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     }
 
     // check if an item the character is carrying or wearing provides negative exposure
-    for (const item of characterState.wearing) {
+    for (const item of wearing) {
         if (item.wearableProperties?.negativelyExposesToWeathers?.includes(weatherName)) {
             returnInformation.negativelyExposed = true;
             returnInformation.reason = `The item "<${item.id}:${item.name}>" worn by ${selfRef} negatively exposes to the weather condition "${weatherName}"`;
@@ -2154,7 +1887,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
         }
     }
 
-    for (const item of characterState.carrying) {
+    for (const item of carrying) {
         if (item.carriableProperties?.negativelyExposesToWeathers?.includes(weatherName)) {
             returnInformation.negativelyExposed = true;
             returnInformation.reason = `The item "<${item.id}:${item.name}>" carried by ${selfRef} negatively exposes to the weather condition "${weatherName}"`;
@@ -2163,7 +1896,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     }
 
     if (weatherSystem.negativelyAffectedNaked) {
-        const isNaked = characterState.wearing.filter(item => item.wearableProperties?.coversTopNakedness || item.wearableProperties?.coversBottomNakedness).length === 0;
+        const isNaked = wearing.filter(item => item.wearableProperties?.coversTopNakedness || item.wearableProperties?.coversBottomNakedness).length === 0;
         if (isNaked) {
             returnInformation.negativelyExposed = true;
             returnInformation.reason = `Because ${selfRef} is partially/totally naked, ${selfRef} is negatively exposed to the weather condition "${weatherName}"`;
@@ -2172,7 +1905,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     }
 
     if (weatherSystem.negativelyAffectingWornItems.length > 0) {
-        for (const item of characterState.wearing) {
+        for (const item of wearing) {
             if (weatherSystem.negativelyAffectingWornItems.includes(item.name)) {
                 returnInformation.negativelyExposed = true;
                 returnInformation.reason = `The item "<${item.id}:${item.name}>" worn by ${selfRef} negatively exposes to the weather condition "${weatherName}"`;
@@ -2182,7 +1915,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
     }
 
     if (weatherSystem.negativelyAffectingCarriedItems.length > 0) {
-        for (const item of characterState.carrying) {
+        for (const item of carrying) {
             if (weatherSystem.negativelyAffectingCarriedItems.includes(item.name)) {
                 returnInformation.negativelyExposed = true;
                 returnInformation.reason = `The item "<${item.id}:${item.name}>" carried by ${selfRef} negatively exposes to the weather condition "${weatherName}"`;

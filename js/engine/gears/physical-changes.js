@@ -1,5 +1,5 @@
 import { DEngine } from "../index.js";
-import { getBeingCarriedByCharacter, getCharacterExactLocation, getExternalDescriptionOfCharacter } from "../util/character-info.js";
+import { getExternalDescriptionOfCharacter } from "../util/character-info.js";
 import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
 import { getCharacterCarryingCapacity, getCharacterVolume, getCharacterWeight, getItemExcessElements, getItemVolume, getItemWeight, getWearableFitment, locationPathToMessage, locationPathToMessageWithoutItemName, resolvePath } from "../util/weight-and-volume.js";
 import { yesNoGrammar, isYes } from "../util/grammar.js";
@@ -33,8 +33,9 @@ export default async function calculatePhysicalChanges(engine) {
         throw new Error(`Character state for ${engine.deObject.user} not found.`);
     }
 
-    // we also get the location name for the character state location, since we will need it for the questioning agent context
-    const location = engine.deObject.world.locations[charState.location];
+    const locationId = await engine.deObject.utils.world.currentLocation();
+    if (!locationId) return { destroyedItems: [] };
+    const location = engine.deObject.world.locations[locationId];
     const yesNoGrammarObject = yesNoGrammar();
 
     const lastCycleMessagesInfo = await getStoryFragment(engine, userCharacter, {
@@ -45,12 +46,10 @@ export default async function calculatePhysicalChanges(engine) {
 
     const messagesToAnalyze = convertMessagesToSimpleList("objective", lastCycleMessagesInfo.messages, null);
 
-    const currentLocation = engine.deObject.world.locations[engine.deObject.world.currentLocation];
-
-    const currentLocationInfo = "# Current location:\n\n" + currentLocation.name + "\n\n" +
-        "## Current location description:\n\n" + currentLocation.description + "\n\n" +
-        "## Current location fully protects from weathers:\n\n" + (currentLocation.locationFullyBlocksWeather.length ? "None" : currentLocation.locationFullyBlocksWeather.join(", ")) + "\n\n" +
-        "## Current location partially protects from weathers:\n\n" + (currentLocation.locationPartiallyBlocksWeather.length ? "None" : currentLocation.locationPartiallyBlocksWeather.join(", ")) + "\n\n";
+    const currentLocationInfo = "# Current location:\n\n" + location.name + "\n\n" +
+        "## Current location description:\n\n" + location.description + "\n\n" +
+        "## Current location fully protects from weathers:\n\n" + (location.locationFullyBlocksWeather.length ? "None" : location.locationFullyBlocksWeather.join(", ")) + "\n\n" +
+        "## Current location partially protects from weathers:\n\n" + (location.locationPartiallyBlocksWeather.length ? "None" : location.locationPartiallyBlocksWeather.join(", ")) + "\n\n";
 
     // EACH STEP WILL START WITH A CLEAN CONTEXT, and the LLM WILL BE ALLOWED TO DO AS MANY
     // OF THESE CALLS AS IT WANTS TO, (OR MAYBE WE SHOULD ASK FOR STRUCTURED DATA INSTEAD BECAUSE

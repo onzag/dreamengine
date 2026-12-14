@@ -86,7 +86,17 @@ engine.exports = {
         //     ghost: true,
         // });
     },
-    initialize(DE) {
+    async initialize(DE, isNewGame) {
+        /** @param {DELocation} location @param {string} name @param {DEItem[]} items */
+        async function placeItems(location, name, items) {
+            const slot = Object.values(location.slots).find(slot => slot.name === name);
+            if (!slot) throw new Error("Missing slot " + name);
+            for (const item of items) await DE.database.moveItemToLocationSlot(item.id, location.id, slot.id);
+        }
+        /** @param {DEItem} parent @param {DEItem[]} items */
+        async function fill(parent, items) {
+            for (const item of items) await DE.database.moveItemToBeInsideOfItem(item.id, parent.id);
+        }
         /**
          * @type {DEWeatherSystem}
          */
@@ -159,12 +169,8 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/fork.jpg",
             }),
             consumableProperties: null,
-            containing: [],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 1,
             maxWeightOnTopKg: 10,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
         }));
@@ -180,15 +186,8 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/space_suit.jpg",
             }),
             consumableProperties: null,
-            containing: [],
-            ontop: [
-                // put a fork on top for testing purposes
-                ...forkFactory(1)
-            ],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 10,
             maxWeightOnTopKg: 40,
-            ontopCharacters: [],
             wearableProperties: {
                 underwear: false,
                 preferredGender: "any",
@@ -207,7 +206,9 @@ engine.exports = {
             },
             owner: null,
             communicator: null,
-        }));
+        }), async item => {
+            await DE.database.moveItemToBeOnTopOfItem((await forkFactory(1))[0].id, item.id);
+        });
 
         const lockerFactory = DE.utils.items.newClonableItemFactory(() => ({
             name: "Locker",
@@ -228,15 +229,13 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/locker.jpg",
             }),
             consumableProperties: null,
-            containing: spaceSuitFactory(2),
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 100,
             maxWeightOnTopKg: 100,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
-        }));
+        }), async item => {
+            await fill(item, await spaceSuitFactory(2));
+        });
 
         const stoveFactory = DE.utils.items.newClonableItemFactory(() => ({
             name: "Stove",
@@ -257,10 +256,6 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/stove.jpg",
             }),
             consumableProperties: null,
-            containing: [],
-            ontop: [],
-            ontopCharacters: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 100,
             maxWeightOnTopKg: 100,
             owner: null,
@@ -278,12 +273,8 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/spoon.jpg",
             }),
             consumableProperties: null,
-            containing: [],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 1,
             maxWeightOnTopKg: 10,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
         }));
@@ -307,18 +298,13 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/cabinet_drawer.jpg",
             }),
             consumableProperties: null,
-            containing: [
-                ...forkFactory(10),
-                ...spoonFactory(10)
-            ],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 0,
             maxWeightOnTopKg: 0,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
-        }));
+        }), async item => {
+            await fill(item, [...await forkFactory(10), ...await spoonFactory(10)]);
+        });
 
         const bowlFactory = DE.utils.items.newClonableItemFactory(() => ({
             name: "Bowl",
@@ -339,12 +325,8 @@ engine.exports = {
                 openableResealable: true,
             },
             consumableProperties: null,
-            containing: [],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 0,
             maxWeightOnTopKg: 0,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
         }));
@@ -368,17 +350,13 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/cabinet_drawer.jpg",
             }),
             consumableProperties: null,
-            containing: [
-                ...bowlFactory(10),
-            ],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 0,
             maxWeightOnTopKg: 0,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
-        }));
+        }), async item => {
+            await fill(item, await bowlFactory(10));
+        });
 
         const cabinetFactory = DE.utils.items.newClonableItemFactory(() => ({
             name: "Cabinet",
@@ -398,21 +376,16 @@ engine.exports = {
                 openable: true,
                 openableResealable: true,
             },
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 100,
             maxWeightOnTopKg: 100,
-            ontopCharacters: [],
             consumableProperties: null,
-            containing: [
-                ...cabinetDrawerKitchenwareFactory(1),
-                ...cabinetDrawerBowlsFactory(4),
-            ],
             owner: null,
             communicator: null,
-        }));
+        }), async item => {
+            await fill(item, [...await cabinetDrawerKitchenwareFactory(1), ...await cabinetDrawerBowlsFactory(4)]);
+        });
 
-        const spaceFoodPackFactory = DE.utils.items.newClonableItemFactory(() => ({
+        const spaceFoodPack = () => ({
             name: "Space Food Pack",
             description: "A compact, vacuum-sealed food pack designed for consumption in space. It contains a nutritious meal suitable for astronauts",
             weightKg: 0.5,
@@ -426,29 +399,26 @@ engine.exports = {
                 calories: 2500,
                 hydrationLiters: 2,
             },
-            containing: [],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 0,
             maxWeightOnTopKg: 0,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
-        }));
+        });
+        const spaceFoodPackFactory = DE.utils.items.newClonableItemFactory(spaceFoodPack);
 
         const largeCabinetFactory = DE.utils.items.newClonableItemFactory(() => {
-            const spaceFood = spaceFoodPackFactory(100);
+            const spaceFood = spaceFoodPack();
 
             return {
                 name: "Large Cabinet",
                 description: "A large storage cabinet in the lunar station's kitchenette, used for storing bulk food items and kitchen supplies",
                 weightKg: 500,
-                volumeLiters: (spaceFood[0].volumeLiters * 100) + 100,
+                volumeLiters: (spaceFood.volumeLiters * 100) + 100,
                 common: true,
                 state: {},
                 containerProperties: {
-                    capacityKg: (spaceFood[0].weightKg * 100) + 100,
-                    capacityLiters: (spaceFood[0].volumeLiters * 100) + 100,
+                    capacityKg: (spaceFood.weightKg * 100) + 100,
+                    capacityLiters: (spaceFood.volumeLiters * 100) + 100,
                     structure: "rigid",
                     canSeeContentsFromOutside: false,
                     openable: true,
@@ -458,15 +428,13 @@ engine.exports = {
                     asset: "@assets/worlds/simple-lunar-station/large_cabinet.jpg",
                 }),
                 consumableProperties: null,
-                containing: spaceFood,
-                ontop: [],
-                containingCharacters: [],
                 maxVolumeOnTopLiters: 100,
                 maxWeightOnTopKg: 100,
-                ontopCharacters: [],
                 owner: null,
                 communicator: null,
             };
+        }, async item => {
+            await fill(item, await spaceFoodPackFactory(100));
         });
 
         const chairFactory = DE.utils.items.newClonableItemFactory(() => ({
@@ -480,12 +448,8 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/chair.jpg",
             }),
             consumableProperties: null,
-            containing: [],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 100,
             maxWeightOnTopKg: 300,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
         }));
@@ -501,12 +465,8 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/lunar_rock.jpg",
             }),
             consumableProperties: null,
-            containing: [],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 10,
             maxWeightOnTopKg: 1000,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
         }));
@@ -522,12 +482,8 @@ engine.exports = {
                 asset: "@assets/worlds/simple-lunar-station/bunk_bed.jpg",
             }),
             consumableProperties: null,
-            containing: [],
-            ontop: [],
-            containingCharacters: [],
             maxVolumeOnTopLiters: 500,
             maxWeightOnTopKg: 400,
-            ontopCharacters: [],
             owner: null,
             communicator: null,
         }));
@@ -564,7 +520,6 @@ engine.exports = {
                 metadata: standardApp.buildLocationSlotMetadata({
                     asset: "@assets/worlds/simple-lunar-station/moon_surface.jpg",
                 }),
-                items: rockFactory(10),
             },
         ]);
 
@@ -612,10 +567,6 @@ engine.exports = {
             {
                 name: "Common Area",
                 description: "The common area of the lunar station. The walls are lined with control panels and monitors displaying various data about the station's systems",
-                items: [
-                    ...lockerFactory(2),
-                    ...chairFactory(4),
-                ],
                 maxVolumeLiters: 2000,
                 maxWeightKg: 2000,
                 metadata: standardApp.buildLocationSlotMetadata({
@@ -627,12 +578,6 @@ engine.exports = {
             {
                 name: "Cooking Area",
                 description: "A small kitchenette area for eating and preparing meals.",
-                items: [
-                    ...chairFactory(4),
-                    ...stoveFactory(1),
-                    ...largeCabinetFactory(1),
-                    ...cabinetFactory(1),
-                ],
                 maxVolumeLiters: 2000,
                 maxWeightKg: 2000,
                 metadata: standardApp.buildLocationSlotMetadata({
@@ -642,6 +587,15 @@ engine.exports = {
                 temp: {},
             },
         ]);
+
+        if (isNewGame) {
+            await placeItems(surfaceOfTheMoon, "Moon Surface", await rockFactory(10));
+            await placeItems(lunarStation, "Common Area", [...await lockerFactory(2), ...await chairFactory(4)]);
+            await placeItems(lunarStation, "Cooking Area", [
+                ...await chairFactory(4), ...await stoveFactory(1),
+                ...await largeCabinetFactory(1), ...await cabinetFactory(1),
+            ]);
+        }
 
         DE.utils.world.newConnection({
             from: lunarStation.id,
@@ -768,9 +722,10 @@ engine.exports = {
                     }),
                     state: {},
                     temp: {},
-                    items: bunkBedFactory(1),
                 },
             ]);
+
+            if (isNewGame) await placeItems(bedroom, "Bedroom Area", await bunkBedFactory(1));
 
             DE.utils.world.newConnection({
                 from: bedroom.id,

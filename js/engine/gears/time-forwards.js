@@ -271,8 +271,8 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
     currentTime.dayOfWeek = newCurrentTimeDate.getUTCDay();
 
     // reroll world weather
-    const characterState = engine.deObject.stateFor[userCharacter.id];
-    const currentWeatherAtLocation = engine.deObject.world.locations[characterState.location].internalState.currentWeather;
+    const locationId = await engine.deObject.utils.world.currentLocation();
+    const currentWeatherAtLocation = locationId ? engine.deObject.world.locations[locationId].internalState.currentWeather : null;
 
     const duration = millisecondsToDuration(totalMilliseconds);
     const timeNow = millisecondsToTime(currentTime.time);
@@ -281,17 +281,17 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
     updateAllWeatherDurations(engine, duration)
     rerollWorldWeather(engine);
 
-    const newWeatherAtLocation = engine.deObject.world.locations[characterState.location].internalState.currentWeather;
-    if (currentWeatherAtLocation !== newWeatherAtLocation) {
-        console.log(`Time-Forwards: Weather at ${characterState.location} changed from ${currentWeatherAtLocation} to ${newWeatherAtLocation} after time advanced.`);
+    const newWeatherAtLocation = locationId ? engine.deObject.world.locations[locationId].internalState.currentWeather : null;
+    if (locationId && currentWeatherAtLocation !== newWeatherAtLocation) {
+        console.log(`Time-Forwards: Weather at ${locationId} changed from ${currentWeatherAtLocation} to ${newWeatherAtLocation} after time advanced.`);
         if (userState.conversationId) {
             const fragments = [
                 "The weather at ",
                 {
                     foundAs: /** @type {"locations"} */ ("locations"),
-                    identifiers: [characterState.location],
+                    identifiers: [locationId],
                     type: /** @type {"identifier"} */ ("identifier"),
-                    text: engine.deObject.world.locations[characterState.location].name,
+                    text: engine.deObject.world.locations[locationId].name,
                 },
                 " has changed from " + currentWeatherAtLocation + " to " + newWeatherAtLocation + ".",
             ];

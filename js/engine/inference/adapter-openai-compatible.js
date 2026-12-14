@@ -1874,12 +1874,14 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         let tokensExhaustedApprox = 512; // initial buffer
         const contextWindowSize = this.contextWindowSize;
 
+        const locationId = await DE.utils.world.currentLocation();
+        if (!locationId) throw new Error("Narration requires a placed user.");
         const { system: systemPrompt, user: userPrompt } = await this.buildNarrativePrompt(DE, {
             messages: options.messages,
             narrativeEffects: options.narrativeEffects,
             narrationalInjections: options.narrationalInjections,
             relevantCharacters: options.relevantCharacters,
-            locationId: DE.world.currentLocation,
+            locationId,
             lore: DE.world.lore ? typeof DE.world.lore === "string" ? DE.world.lore : await DE.world.lore({ char: null }) : "",
             paragraphs: options.paragraphs,
             time: DE.currentTime,

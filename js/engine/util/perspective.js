@@ -1,12 +1,12 @@
-import { findItemInPerspective, isPerspectiveMemoryRetained, findCharacterInPerspective, calculatePerspectiveMemory, calculateCharacterSightingHistory, calculateLocationVisitHistory, passPerspectiveThroughMemory } from './perspective-memory.js';
+import { indexPerspectiveItems, isPerspectiveMemoryRetained, findCharacterInPerspective, calculatePerspectiveMemory, calculateCharacterSightingHistory, calculateLocationVisitHistory, passPerspectiveThroughMemory } from './perspective-memory.js';
 import {
-    getListOfCarriedCharactersByCharacter,
+    getItemContext, hidesContents, itemVisibility, whatCanTheyMakeOfAnItem,
     getExternalDescriptionOfCharacter,
     getExternalDescriptionOfCharacterPostureOnly,
     getPerceivedGenderOfCharacterFromPerspective,
     getInternalDescriptionOfCharacter,
 } from './character-info.js';
-import { utilItemCount } from './items.js';
+import { createItemNameFormatter, loadItemChildren } from './items.js';
 import {
     getNameIdentificationForOneCharacterTowardsAnother,
     getNameIdentificationForOneCharacterTowardsAnotherOnlyName,
@@ -66,12 +66,12 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
 
     const previousPerspective = knownPreviousPerspective ?? await DE.database.getLastPerspectiveOfCharacter(ownId);
 
-    const locationId = ownState.location;
+    const { location: locationId, locationSlot: slotId } = await DE.database.getCharacterLocationAndLocationSlot(ownId);
+    if (!locationId) throw new Error("Cannot build a perspective for an unplaced character.");
     const location = DE.world.locations[locationId];
     if (!location) {
         throw new Error(`Location ${locationId} not found.`);
     }
-    const slotId = ownState.locationSlot;
     const slot = location.slots[slotId] || null;
 
     const self = await buildPerspectiveCharacter(DE, ownId, ownId, 'visible', false, previousPerspective, relatedConversationMessage);
@@ -122,7 +122,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
             continue;
         }
 
-        const canSeeThem = DE.utils.characterInfo.canSeeCharacter(charId, ownId);
+        const canSeeThem = await DE.utils.characterInfo.canSeeCharacter(charId, ownId);
 
         const character = await buildPerspectiveCharacter(
             DE, charId, ownId, canSeeThem, ownConversationParticipants.has(charId), previousPerspective, relatedConversationMessage,
@@ -158,7 +158,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
             if (isDeadEnded) {
                 continue;
             }
-            const canSeeThem = isOwnGroup ? "visible" : DE.utils.characterInfo.canSeeCharacter(participantId, ownId);
+            const canSeeThem = isOwnGroup ? "visible" : await DE.utils.characterInfo.canSeeCharacter(participantId, ownId);
             if (canSeeThem !== "invisible") {
                 actualIdsOfVisibleParticipants.push({
                     id: participantId,
@@ -452,10 +452,10 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
         if (group) group.ids.push(id);
         else movements.set(key, { ids: [id], before, after });
     }
+    const formatName = createItemNameFormatter(DE, perspective.ownLocationId);
     for (const { ids, before, after } of movements.values()) {
         const item = after.item;
-        const itemNames = utilItemCount(DE, after.locationId, !!item.oneOfAKind && ids.length === 1,
-            item.common, item.owner, ids.length, item.name, ids[0], true, false, true);
+        const itemNames = await formatName(item, ids.length, ids[0]);
         const itemRef = ref(ids.join(','), itemNames);
         const base = { itemIds: ids, itemNames };
         const changedCarrier = before.carrier?.characterId !== after.carrier?.characterId;
@@ -563,7 +563,7 @@ async function buildPerspectiveLocationSlot(DE, locationId, slotId, observerId, 
     const {
         items,
         missingItems,
-    } = await buildPerspectiveItems(DE, null, slot.items || [], observerId, locationId, slotId, previousPerspective, relatedConversationMessage);
+    } = await buildPerspectiveItems(DE, null, await DE.database.getItemsDirectlyAtLocationSlot(locationId, slotId), observerId, locationId, slotId, previousPerspective, relatedConversationMessage);
 
     // Characters at this slot, excluding the observer, that the observer can at least perceive.
     /** @type {string[]} */
@@ -573,10 +573,10 @@ async function buildPerspectiveLocationSlot(DE, locationId, slotId, observerId, 
      * @type {string[]}
      */
     const missingCharacters = [];
-    const slotCharacterIds = DE.utils.world.getCharacterIdsAtLocationSlot(slotId);
+    const slotCharacterIds = await DE.database.getAllCharactersAtLocationSlot(locationId, slotId);
     for (const charId of slotCharacterIds) {
-        if (charId === observerId) continue;
-        const visibility = DE.utils.characterInfo.canSeeCharacter(charId, observerId);
+        if (charId === observerId || (DE.stateFor[charId].deadEnded && !DE.stateFor[charId].dead)) continue;
+        const visibility = await DE.utils.characterInfo.canSeeCharacter(charId, observerId);
         if (visibility === 'invisible') {
             missingCharacters.push(charId);
         } else {
@@ -669,8 +669,8 @@ async function buildPerspectiveCharacter(
 
     const bond = DE.utils.bonds.getBondTowards(observerId, targetId);
 
-    const perception = DE.utils.characterInfo.whatCanTheyMakeOfAnotherCharacter(targetId, observerId);
-    const genderStuffs = getPerceivedGenderOfCharacterFromPerspective(DE, target, observer);
+    const perception = await DE.utils.characterInfo.whatCanTheyMakeOfAnotherCharacter(targetId, observerId);
+    const genderStuffs = await getPerceivedGenderOfCharacterFromPerspective(DE, target, observer);
 
     const characterNameComplex = getNameIdentificationForOneCharacterTowardsAnotherOnlyName(DE, observer, target);
     const characterNameSimple = DE.utils.templates.formatCharacterName(target, observer, { justName: true, capitalize: true });
@@ -682,16 +682,22 @@ async function buildPerspectiveCharacter(
     const familyRelation = isSelf ? null : bond.seesAsFamilyRelation;
 
     const characterExternalDescription = await getExternalDescriptionOfCharacter(DE, targetId, observerId, false, false);
-    const characterPlaceAndPostureDescription = getExternalDescriptionOfCharacterPostureOnly(DE, targetId, observerId);
+    const characterPlaceAndPostureDescription = await getExternalDescriptionOfCharacterPostureOnly(DE, targetId, observerId);
 
-    const characterCarryingItems = await buildPerspectiveItems(DE, null, targetState.carrying || [], observerId, targetState.location, targetState.locationSlot, previousPerspective, relatedConversationMessage);
-    const characterWearingItems = await buildPerspectiveItems(DE, null, targetState.wearing || [], observerId, targetState.location, targetState.locationSlot, previousPerspective, relatedConversationMessage);
+    const targetLocation = await DE.database.getCharacterLocationAndLocationSlot(targetId);
+    const observerLocation = await DE.database.getCharacterLocationAndLocationSlot(observerId);
+    const characterCarryingItems = !targetLocation.location ? { items: [], missingItems: [] } : await buildPerspectiveItems(DE, null, await DE.database.getCarryingItems(targetId), observerId, targetLocation.location, targetLocation.locationSlot, previousPerspective, relatedConversationMessage);
+    const characterWearingItems = !targetLocation.location ? { items: [], missingItems: [] } : await buildPerspectiveItems(DE, null, await DE.database.getWearingItems(targetId), observerId, targetLocation.location, targetLocation.locationSlot, previousPerspective, relatedConversationMessage);
 
-    const carriedCharactersBase = getListOfCarriedCharactersByCharacter(DE, targetId)
-        .map(c => c.carriedId)
-
-    const carriedCharacters = carriedCharactersBase.filter(carriedId => isSelf || DE.utils.characterInfo.canSeeCharacter(carriedId, observerId) !== 'invisible');
-    const missingCarriedCharacters = carriedCharactersBase.filter(carriedId => !carriedCharacters.includes(carriedId));
+    const carriedCharacters = [];
+    const missingCarriedCharacters = [];
+    for (const { id: carriedId } of await DE.database.getCharactersCarriedByCharacter(targetId)) {
+        if (isSelf || await DE.utils.characterInfo.canSeeCharacter(carriedId, observerId) !== 'invisible') {
+            carriedCharacters.push(carriedId);
+        } else {
+            missingCarriedCharacters.push(carriedId);
+        }
+    }
 
     /** @type {DECharacterStateInPerspective[]} */
     const states = [];
@@ -951,6 +957,7 @@ async function buildPerspectiveCharacter(
         char: observer,
         mentionedNTimesInLastMessage: countIdentifierMentions(relatedConversationMessage, targetId),
         other: target,
+        sameSlot: !!targetLocation.location && targetLocation.location === observerLocation.location && targetLocation.locationSlot === observerLocation.locationSlot,
         partOfTheSameConversation: !!(targetState.conversationId && observerState.conversationId && targetState.conversationId === observerState.conversationId),
     });
 
@@ -1115,6 +1122,27 @@ function checkItemsAreIdenticalInPerspective(itemA, itemB, ignoreAmount = true) 
 }
 
 /**
+ * A stack describes one representative container, but every child must remain
+ * addressable by its actual ID and parent in later snapshots.
+ * @param {DEItemInPerspective} representative
+ * @param {DEItemInPerspective} item
+ */
+function mergeItemIdentities(representative, item) {
+    representative.ids.push(...item.ids);
+    representative.missingContaining.push(...item.missingContaining);
+    representative.missingOntop.push(...item.missingOntop);
+    representative.missingContainingCharacters.push(...item.missingContainingCharacters);
+    representative.missingOntopCharacters.push(...item.missingOntopCharacters);
+    if (representative.memory.softLevel < item.memory.softLevel) representative.memory = item.memory;
+    for (const relation of /** @type {const} */ (["containing", "ontop"])) {
+        for (const child of item[relation]) {
+            const match = representative[relation].find(other => checkItemsAreIdenticalInPerspective(other, child, false));
+            if (match) mergeItemIdentities(match, child);
+        }
+    }
+}
+
+/**
  * Groups items that are indistinguishable from the observer's perspective into single
  * representatives, collecting every underlying id and tallying how many there are, so the UI can
  * render a single stack with a count. Nested contents and items on top must match exactly
@@ -1125,20 +1153,18 @@ function checkItemsAreIdenticalInPerspective(itemA, itemB, ignoreAmount = true) 
 function mergeIdenticalItemsInPerspective(items) {
     /** @type {DEItemInPerspective[]} */
     const merged = [];
+    /** @type {Map<string, DEItemInPerspective[]>} */
+    const byName = new Map();
     for (const item of items) {
-        const representative = merged.find(existing => checkItemsAreIdenticalInPerspective(existing, item, true));
+        const candidates = byName.get(item.name) || [];
+        const representative = candidates.find(existing => checkItemsAreIdenticalInPerspective(existing, item, true));
         if (representative) {
-            representative.ids.push(...item.ids);
+            mergeItemIdentities(representative, item);
             representative.amount = representative.ids.length;
-            representative.missingContaining.push(...item.missingContaining);
-            representative.missingOntop.push(...item.missingOntop);
-            representative.missingContainingCharacters.push(...item.missingContainingCharacters);
-            representative.missingOntopCharacters.push(...item.missingOntopCharacters);
-            if (representative.memory.softLevel < item.memory.softLevel) {
-                representative.memory = item.memory;
-            }
         } else {
             merged.push(item);
+            candidates.push(item);
+            byName.set(item.name, candidates);
         }
     }
     return merged;
@@ -1155,9 +1181,11 @@ function mergeIdenticalItemsInPerspective(items) {
  * @param {string} locationSlotId
  * @param {DEPerspective | null} previousPerspective
  * @param {Omit<DEConversationMessage, "id">} [relatedConversationMessage]
+ * @param {{children: import("./items.js").ItemChildren, previous: Map<string, DEItemInPerspective>, formatName: ReturnType<typeof createItemNameFormatter>}} [traversal]
+ * @param {Awaited<ReturnType<typeof getItemContext>>} [context]
  * @returns {Promise<{items: DEItemInPerspective[], missingItems: DEItemInPerspective[]}>}
  */
-export async function buildPerspectiveItems(DE, parentItemId, items, observerId, locationId, locationSlotId, previousPerspective, relatedConversationMessage) {
+export async function buildPerspectiveItems(DE, parentItemId, items, observerId, locationId, locationSlotId, previousPerspective, relatedConversationMessage, traversal, context) {
     const observer = DE.characters[observerId];
     if (!observer) {
         throw new Error(`Character ${observerId} not found.`);
@@ -1168,6 +1196,7 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
         throw new Error(`Character state for ${observerId} not found.`);
     }
     if (!items.length) return { items: [], missingItems: [] };
+    context ??= await getItemContext(DE, items[0], observer);
 
     /** @type {DEItemInPerspective[]} */
     const canSeeItems = [];
@@ -1178,10 +1207,15 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
         ? await DE.database.getLastPerspectiveOfCharacter(observerId)
         : previousPerspective;
 
+    traversal ??= {
+        children: await loadItemChildren(DE.database, items),
+        previous: indexPerspectiveItems(lastPerspectiveOfObserver),
+        formatName: createItemNameFormatter(DE, locationId),
+    };
     for (const item of items) {
-        const visibility = DE.utils.items.canSeeItem(item, observerId);
+        const visibility = itemVisibility(item, observer, context);
 
-        const perception = DE.utils.items.whatCanTheyMakeOfAnItem(item, observerId);
+        const perception = await whatCanTheyMakeOfAnItem(DE, item, observer, context);
 
         const canSeeContents = perception.canSeeContents === 'YES';
         const canSeeOntop = perception.canSeeOntop === 'YES';
@@ -1196,7 +1230,7 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
         const ownItem = item.owner === observerId ? 2 : 0;
         max += 2;
         // being in the same exact slot gives a point too
-        const sameSlot = (locationId === observerState.location && observerState.locationSlot === locationSlotId) ? 1 : 0;
+        const sameSlot = (locationId === context.observerLocation && context.observerSlot === locationSlotId) ? 1 : 0;
         max += 1;
 
         // these half points added by the message count do not count towards the max, they are just a bonus for being mentioned in the conversation
@@ -1204,7 +1238,7 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
 
         // memorability then goes from 0 to 2
 
-        const previousItem = findItemInPerspective(lastPerspectiveOfObserver, item.id);
+        const previousItem = traversal.previous.get(item.id);
         const retainedMemory = previousItem ? previousItem.memory : null;
         // Only time since a direct observation counts as continued exposure.
         const elapsed = lastPerspectiveOfObserver ? DE.currentTime.time - lastPerspectiveOfObserver.timeOfPerspective.time : 10 * 60 * 1000; // default to 10 minutes if no previous perspective
@@ -1234,6 +1268,7 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
             carriableProperties: item.carriableProperties || {},
             classes: item.classes || [],
             communicator: item.communicator || null,
+            otherProperties: item.otherProperties,
             consumableProperties: item.consumableProperties || null,
             containerProperties: item.containerProperties || null,
             relativePosition: item.relativePosition || null,
@@ -1271,10 +1306,14 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
             node.description = `An indistinct ${label} whose details cannot be made out.`;
         }
 
-        const contents = await buildPerspectiveItems(DE, item.id, item.containing || [], observerId, locationId, locationSlotId, lastPerspectiveOfObserver, relatedConversationMessage);
-        const ontop = await buildPerspectiveItems(DE, item.id, item.ontop || [], observerId, locationId, locationSlotId, lastPerspectiveOfObserver, relatedConversationMessage);
-        const containingCharacters = visibleCharacterIds(DE, item.containingCharacters, observerId);
-        const ontopCharacters = visibleCharacterIds(DE, item.ontopCharacters, observerId);
+        const lists = traversal.children.get(item.id);
+        const insideContext = hidesContents(item) ? { ...context, blocked: true } : context;
+        const contents = await buildPerspectiveItems(DE, item.id, lists?.containing || [], observerId, locationId, locationSlotId,
+            lastPerspectiveOfObserver, relatedConversationMessage, traversal, insideContext);
+        const ontop = await buildPerspectiveItems(DE, item.id, lists?.ontop || [], observerId, locationId, locationSlotId,
+            lastPerspectiveOfObserver, relatedConversationMessage, traversal, context);
+        const containingCharacters = await partitionOccupants(DE, lists?.containingCharacters, observerId);
+        const ontopCharacters = await partitionOccupants(DE, lists?.ontopCharacters, observerId);
 
         if (canSeeContents) {
             node.containing = contents.items;
@@ -1284,11 +1323,11 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
                     item: missingItem,
                 }
             });
-            node.containingCharacters = containingCharacters.visibleCharacterIds;
-            node.missingContainingCharacters = containingCharacters.invisibleCharacterIds.map(missingCharacterId => {
+            node.containingCharacters = containingCharacters.visibleCharacters;
+            node.missingContainingCharacters = containingCharacters.invisibleCharacters.map(missingCharacter => {
                 return {
                     parent: item.id,
-                    character: missingCharacterId,
+                    character: missingCharacter,
                 }
             });
         } else {
@@ -1298,10 +1337,10 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
                     item: missingItem,
                 }
             });
-            node.missingContainingCharacters = [...containingCharacters.visibleCharacterIds, ...containingCharacters.invisibleCharacterIds].map(missingCharacterId => {
+            node.missingContainingCharacters = [...containingCharacters.visibleCharacters, ...containingCharacters.invisibleCharacters].map(missingCharacter => {
                 return {
                     parent: item.id,
-                    character: missingCharacterId,
+                    character: missingCharacter,
                 }
             });
         }
@@ -1313,11 +1352,11 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
                     item: missingItem,
                 }
             });
-            node.ontopCharacters = ontopCharacters.visibleCharacterIds;
-            node.missingOntopCharacters = ontopCharacters.invisibleCharacterIds.map(missingCharacterId => {
+            node.ontopCharacters = ontopCharacters.visibleCharacters;
+            node.missingOntopCharacters = ontopCharacters.invisibleCharacters.map(missingCharacter => {
                 return {
                     parent: item.id,
-                    character: missingCharacterId,
+                    character: missingCharacter,
                 }
             });
         } else {
@@ -1327,10 +1366,10 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
                     item: missingItem,
                 }
             });
-            node.missingOntopCharacters = [...ontopCharacters.visibleCharacterIds, ...ontopCharacters.invisibleCharacterIds].map(missingCharacterId => {
+            node.missingOntopCharacters = [...ontopCharacters.visibleCharacters, ...ontopCharacters.invisibleCharacters].map(missingCharacter => {
                 return {
                     parent: item.id,
-                    character: missingCharacterId,
+                    character: missingCharacter,
                 }
             });
         }
@@ -1345,14 +1384,8 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
     const mergedMissingItems = mergeIdenticalItemsInPerspective(missingItems);
     const mergedCanSeeItems = mergeIdenticalItemsInPerspective(canSeeItems);
 
-    for (const node of mergedCanSeeItems) {
-        // Build the nameInAmount for each item after all children have been built, so that the nameInAmount of children is available to the parent.
-        node.nameInAmount = utilItemCount(DE, locationId, !!node.oneOfAKind && node.ids.length === 1, node.common, node.owner, node.ids.length, node.name, node.ids[0].id, true, false, true);
-    }
-
-    for (const node of mergedMissingItems) {
-        // Build the nameInAmount for each item after all children have been built, so that the nameInAmount of children is available to the parent.
-        node.nameInAmount = utilItemCount(DE, locationId, !!node.oneOfAKind && node.ids.length === 1, node.common, node.owner, node.ids.length, node.name, node.ids[0].id, true, false, true);
+    for (const node of [...mergedCanSeeItems, ...mergedMissingItems]) {
+        node.nameInAmount = await traversal.formatName(node, node.amount, node.ids[0].id);
     }
 
     return {
@@ -1363,28 +1396,28 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
 
 /**
  * @param {DEObject} DE
- * @param {Array<{ id: string }> | undefined} entries
+ * @param {DECharacterPosition[] | undefined} entries
  * @param {string} observerId
- * @returns {{visibleCharacterIds: string[], invisibleCharacterIds: string[]}}
+ * @returns {Promise<{visibleCharacters: DECharacterPosition[], invisibleCharacters: DECharacterPosition[]}>}
  */
-function visibleCharacterIds(DE, entries, observerId) {
-    if (!entries) return { visibleCharacterIds: [], invisibleCharacterIds: [] };
-    const visibleCharacterIds = [];
-    const invisibleCharacterIds = [];
+async function partitionOccupants(DE, entries, observerId) {
+    if (!entries) return { visibleCharacters: [], invisibleCharacters: [] };
+    const visibleCharacters = [];
+    const invisibleCharacters = [];
     for (const entry of entries) {
-        const canSee = DE.utils.characterInfo.canSeeCharacter(entry.id, observerId);
+        const canSee = await DE.utils.characterInfo.canSeeCharacter(entry.id, observerId);
         // should not happen but just in case
         const deadEnded = DE.stateFor[entry.id].deadEnded && !DE.stateFor[entry.id].dead;
         if (deadEnded) {
             continue;
         }
         if (canSee !== 'invisible') {
-            visibleCharacterIds.push(entry.id);
+            visibleCharacters.push(entry);
         } else {
-            invisibleCharacterIds.push(entry.id);
+            invisibleCharacters.push(entry);
         }
     }
-    return { visibleCharacterIds, invisibleCharacterIds };
+    return { visibleCharacters, invisibleCharacters };
 }
 
 /**

@@ -112,8 +112,106 @@ function numericId(value, prefix) {
     return Number.isSafeInteger(id) ? id : null;
 }
 
+// Item IDs are also used in narration and saved perspectives. Preserve their
+// readable per-name suffixes even after deletion, renaming or reloading.
+const placementSchema = [
+    `CREATE TABLE IF NOT EXISTS engine_item_counters (
+        prefix TEXT PRIMARY KEY NOT NULL, last INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS engine_items (
+        id TEXT PRIMARY KEY NOT NULL,
+        document TEXT NOT NULL CHECK (json_valid(document)
+            AND json_type(document, '$.id') IS NULL
+            AND json_type(document, '$.containing') IS NULL
+            AND json_type(document, '$.ontop') IS NULL
+            AND json_type(document, '$.containingCharacters') IS NULL
+            AND json_type(document, '$.ontopCharacters') IS NULL),
+        relation TEXT NOT NULL DEFAULT 'unplaced',
+        target TEXT, slot TEXT, position INTEGER NOT NULL DEFAULT 0,
+        CHECK (
+            (relation = 'unplaced' AND target IS NULL AND slot IS NULL)
+            OR (relation = 'slot' AND target IS NOT NULL AND slot IS NOT NULL)
+            OR (relation IN ('carrying','wearing','containing','ontop') AND target IS NOT NULL AND slot IS NULL)
+        )
+    )`,
+    `CREATE INDEX IF NOT EXISTS engine_items_by_placement ON engine_items(target, relation, slot, position)`,
+    `CREATE INDEX IF NOT EXISTS engine_items_by_position ON engine_items(position)`,
+    `CREATE TABLE IF NOT EXISTS engine_character_placements (
+        id TEXT PRIMARY KEY NOT NULL,
+        relation TEXT NOT NULL, target TEXT, slot TEXT, relativePosition TEXT,
+        CHECK (
+            (relation = 'unplaced' AND target IS NULL AND slot IS NULL AND relativePosition IS NULL)
+            OR (relation = 'slot' AND target IS NOT NULL AND slot IS NOT NULL AND relativePosition IS NULL)
+            OR (relation IN ('carrying','containing','ontop') AND target IS NOT NULL AND slot IS NULL)
+        )
+    )`,
+    `CREATE INDEX IF NOT EXISTS engine_characters_by_placement ON engine_character_placements(target, relation, slot)`,
+];
+
+// Walk only parent edges. An item and a character may share the same ID.
+/** @param {string} seed */
+function ancestry(seed) {
+    return `WITH RECURSIVE path(origin, kind, id, relation, target, slot) AS (
+        ${seed}
+        UNION ALL
+        SELECT path.origin, 'item', i.id, i.relation, i.target, i.slot
+        FROM path JOIN engine_items i ON i.id = path.target WHERE path.relation IN ('containing','ontop')
+        UNION ALL
+        SELECT path.origin, 'character', c.id, c.relation, c.target, c.slot
+        FROM path JOIN engine_character_placements c ON c.id = path.target WHERE path.relation IN ('carrying','wearing')
+    )`;
+}
+const itemSeed = "SELECT id, 'item', id, relation, target, slot FROM engine_items";
+const characterSeed = "SELECT id, 'character', id, relation, target, slot FROM engine_character_placements";
+
+/** @param {"character" | "item"} kind */
+function locationQuery(kind) {
+    return ancestry((kind === "item" ? itemSeed : characterSeed) + " WHERE id = ?") +
+        " SELECT target, slot FROM path WHERE relation IN ('slot','unplaced')";
+}
+
+// Only walk upward from characters. Looking up people should never traverse every item.
+// Use an equality predicate for slot queries so SQLite can use the whole placement index.
+/** @param {string} locationId @param {string|null} slotId */
+function locationScope(locationId, slotId) {
+    const where = "relation = 'slot' AND target = ?" + (slotId === null ? "" : " AND slot = ?");
+    const params = slotId === null ? [locationId] : [locationId, slotId];
+    const characters = ancestry(characterSeed) + `, present(id) AS (SELECT origin FROM path WHERE ${where})`;
+    return { where, params, characters };
+}
+
+const itemPathQuery = `WITH RECURSIVE path(id, relation, target, slot, depth) AS (
+    SELECT id, relation, target, slot, 0 FROM engine_items WHERE id = ?
+    UNION ALL
+    SELECT p.id, p.relation, p.target, p.slot, path.depth + 1
+    FROM path JOIN engine_items p ON p.id = path.target
+    WHERE path.relation IN ('containing','ontop')
+)`;
+
+/** @param {any} row @returns {DEItem} */
+function readItem(row) {
+    return { ...JSON.parse(row.document), id: row.id };
+}
+
+/** @param {any} row @returns {DEItemPlacement} */
+function readPlacement({ relation, target, slot }) {
+    if (relation === "slot") return { relation, locationId: target, slotId: slot };
+    if (relation === "carrying" || relation === "wearing") return { relation, charId: target };
+    if (relation === "unplaced") return { relation };
+    return { relation, parentId: target };
+}
+
+/** @param {Record<string, any>} item */
+function itemDocument(item) {
+    if (["containing", "ontop", "containingCharacters", "ontopCharacters"].some(key => key in item)) {
+        throw new Error("Place items and characters with the database move functions.");
+    }
+    const { id, ...fields } = item;
+    return JSON.stringify(fields);
+}
+
 export class SQLiteBridge extends BaseDataManager {
-    // Share one queue so conversation and perspective transactions cannot overlap.
+    // All engine reads and writes share the same ordered transaction queue.
     #operations = Promise.resolve();
     /** @type {Map<string, any>} */
     #readCache = new Map();
@@ -293,6 +391,455 @@ export class SQLiteBridge extends BaseDataManager {
         });
     }
 
+    /** @param {string} id @param {"item"|"character"} kind @param {string} movingId
+     * @param {DEItemPlacement["relation"]} relation @param {string|null} target @param {string|null} slot */
+    async validateDestination(id, kind, movingId, relation, target, slot) {
+        const DE = this.getLiveDE();
+        if (!movingId || typeof movingId !== "string" || (kind === "character" && DE && !Object.prototype.hasOwnProperty.call(DE.characters, movingId))) {
+            throw new Error("Unknown " + kind + " " + movingId);
+        }
+        if (relation === "unplaced") return;
+        if (!target || typeof target !== "string") throw new Error("Missing placement destination.");
+        if (relation === "slot") {
+            const slots = DE?.world.locations[target]?.slots;
+            if (!slot || typeof slot !== "string" || (DE && (!slots || !Object.prototype.hasOwnProperty.call(slots, slot)))) {
+                throw new Error("A valid location and slot are required.");
+            }
+            return;
+        }
+        const seed = relation === "containing" || relation === "ontop" ? itemSeed : characterSeed;
+        const [path] = await this.databaseController.runQuery(id, ancestry(seed + " WHERE id = ?") +
+            " SELECT COUNT(*) AS count, MAX(kind = ? AND id = ?) AS cycle FROM path", [target, kind, movingId]);
+        if (!path.count) throw new Error("Parent " + target + " not found.");
+        if (path.cycle) throw new Error("Cannot move a node under itself or its descendants.");
+    }
+
+    /** @param {string} characterId @param {DECharacterPlacement["relation"]} relation
+     * @param {string|null} target @param {string|null} [slot] @param {string|null} [relativePosition] */
+    async moveCharacter(characterId, relation, target, slot = null, relativePosition = null) {
+        return this.withTransactionalWrite(async id => {
+            await this.validateDestination(id, "character", characterId, relation, target, slot);
+            if (relativePosition !== null && typeof relativePosition !== "string") throw new Error("Invalid relative position.");
+            await this.databaseController.runQuery(id, `
+                INSERT INTO engine_character_placements(id, relation, target, slot, relativePosition) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET relation = excluded.relation, target = excluded.target,
+                    slot = excluded.slot, relativePosition = excluded.relativePosition
+            `, [characterId, relation, target, slot, relativePosition]);
+        });
+    }
+
+    /** @param {string} characterId @returns {Promise<DECharacterPlacement | null>} */
+    async getCharacterPlacement(characterId) {
+        return this.withTransactionalRead(["placement", characterId], async id => {
+            const [row] = await this.databaseController.runQuery(id,
+                "SELECT * FROM engine_character_placements WHERE id = ?", [characterId]);
+            if (!row) return null;
+            const placement = readPlacement(row);
+            if (placement.relation === "unplaced" || placement.relation === "slot") return placement;
+            if ("charId" in placement) {
+                return { relation: "carrying", charId: placement.charId, relativePosition: row.relativePosition };
+            }
+            return { ...placement, relativePosition: row.relativePosition };
+        });
+    }
+
+    /** @param {"item"|"character"} kind @param {string} nodeId @returns {Promise<DELocationAndLocationSlot>} */
+    async effectiveLocation(kind, nodeId) {
+        return this.withTransactionalRead(["location", kind, nodeId], async id => {
+            const [row] = await this.databaseController.runQuery(id, locationQuery(kind), [nodeId]);
+            if (!row) throw new Error("Unknown " + kind + " " + nodeId);
+            return { location: row.target, locationSlot: row.slot };
+        });
+    }
+
+    /** @param {string} characterId */
+    async getCharacterLocationAndLocationSlot(characterId) {
+        return this.effectiveLocation("character", characterId);
+    }
+
+    /** @param {string} itemId */
+    async getItemLocationAndLocationSlot(itemId) {
+        return this.effectiveLocation("item", itemId);
+    }
+
+    /** @param {string} locationId @param {string|null} slotId */
+    async charactersAt(locationId, slotId) {
+        return this.withTransactionalRead(["charactersAt", locationId, slotId], async id => {
+            const { characters, params } = locationScope(locationId, slotId);
+            const rows = await this.databaseController.runQuery(id, characters + " SELECT id FROM present", params);
+            return rows.map(row => row.id);
+        });
+    }
+
+    /** @param {string} locationId */
+    async getAllCharactersAtLocation(locationId) {
+        return this.charactersAt(locationId, null);
+    }
+
+    /** @param {string} locationId @param {string} slotId */
+    async getAllCharactersAtLocationSlot(locationId, slotId) {
+        if (!locationId || !slotId) throw new Error("A location and slot are required.");
+        return this.charactersAt(locationId, slotId);
+    }
+
+    async getUnplacedCharacters() {
+        return this.withTransactionalRead(["unplacedCharacters"], async id => {
+            const rows = await this.databaseController.runQuery(id,
+                "SELECT id FROM engine_character_placements WHERE relation = 'unplaced'");
+            return rows.map(row => row.id);
+        });
+    }
+
+    /** @param {string} target @param {string} relation @returns {Promise<DECharacterPosition[]>} */
+    async occupants(target, relation) {
+        return this.withTransactionalRead(["occupants", target, relation], id =>
+            this.databaseController.runQuery(id, `
+                SELECT id, relativePosition FROM engine_character_placements WHERE target = ? AND relation = ?
+            `, [target, relation]));
+    }
+
+    /** @param {string[]} itemIds @returns {Promise<DEItemOccupant[]>} */
+    async getCharactersOnItems(itemIds) {
+        return this.withTransactionalRead(["itemOccupants", itemIds], id =>
+            this.databaseController.runQuery(id, `
+                SELECT c.id, c.relativePosition, c.target AS parentId, c.relation
+                FROM json_each(?) roots CROSS JOIN engine_character_placements c ON c.target = roots.value
+                WHERE c.relation IN ('ontop','containing')
+            `, [JSON.stringify(itemIds)]));
+    }
+
+    /** @param {string} itemId */
+    async getCharactersInside(itemId) {
+        return this.occupants(itemId, "containing");
+    }
+
+    /** @param {string} itemId */
+    async getCharactersOnTop(itemId) {
+        return this.occupants(itemId, "ontop");
+    }
+
+    /** @param {string} characterId */
+    async getCharactersCarriedByCharacter(characterId) {
+        return this.occupants(characterId, "carrying");
+    }
+
+    /** @param {string} characterId @param {string} itemId @param {string|null} [relativePosition] */
+    async moveCharacterInsideItem(characterId, itemId, relativePosition) {
+        return this.moveCharacter(characterId, "containing", itemId, null, relativePosition);
+    }
+
+    /** @param {string} characterId @param {string} itemId @param {string|null} [relativePosition] */
+    async moveCharacterOnTopOfItem(characterId, itemId, relativePosition) {
+        return this.moveCharacter(characterId, "ontop", itemId, null, relativePosition);
+    }
+
+    /** @param {string} characterId @param {string} carrierId @param {string|null} [relativePosition] */
+    async moveCharacterCarriedByCharacter(characterId, carrierId, relativePosition) {
+        return this.moveCharacter(characterId, "carrying", carrierId, null, relativePosition);
+    }
+
+    /** @param {string} characterId @param {string} locationId @param {string} slotId */
+    async moveCharacterToLocationSlot(characterId, locationId, slotId) {
+        return this.moveCharacter(characterId, "slot", locationId, slotId);
+    }
+
+    /** @param {string} characterId */
+    async moveCharacterToUnplaced(characterId) {
+        return this.moveCharacter(characterId, "unplaced", null);
+    }
+
+    // Start from direct slot items and the inventories of everyone present.
+    // The character query already resolves arbitrary chains of carriers and items,
+    // so the remaining traversal only needs indexed item-to-item edges.
+    /** @param {string} locationId @param {string|null} slotId */
+    async itemsInArea(locationId, slotId) {
+        return this.withTransactionalRead(["itemsInArea", locationId, slotId], async id => {
+            const { where, params, characters } = locationScope(locationId, slotId);
+            const rows = await this.databaseController.runQuery(id, characters + `,
+                tree(id, depth) AS (
+                    SELECT id, 0 FROM engine_items WHERE ${where}
+                    UNION ALL
+                    SELECT i.id, 1 FROM present CROSS JOIN engine_items i
+                    WHERE i.target = present.id AND i.relation IN ('carrying','wearing')
+                    UNION ALL
+                    SELECT i.id, tree.depth + 1 FROM tree JOIN engine_items i ON i.target = tree.id
+                    WHERE i.relation IN ('containing','ontop')
+                )
+                SELECT i.id, i.document FROM tree CROSS JOIN engine_items i USING(id)
+                ORDER BY tree.depth, i.position, i.rowid
+            `, [...params, ...params]);
+            return rows.map(readItem);
+        });
+    }
+
+    /** @param {DEItemPlacement["relation"]} relation @param {string | null} target @param {string | null} [slot] */
+    async itemsAt(relation, target, slot = null) {
+        return this.withTransactionalRead(["items", relation, target, slot], async id => {
+            const rows = await this.databaseController.runQuery(id, `
+                SELECT id, document FROM engine_items
+                WHERE target IS ? AND relation = ? AND slot IS ? ORDER BY position, rowid
+            `, [target, relation, slot]);
+            return rows.map(readItem);
+        });
+    }
+
+    /** @param {string} itemId @param {DEItemPlacement["relation"]} relation @param {string | null} target @param {string | null} [slot] */
+    async moveItem(itemId, relation, target, slot = null) {
+        return this.withTransactionalWrite(async id => {
+            await this.validateDestination(id, "item", itemId, relation, target, slot);
+            const rows = await this.databaseController.runQuery(id, `
+                UPDATE engine_items SET relation = ?, target = ?, slot = ?,
+                    position = (SELECT COALESCE(MAX(position), 0) + 1 FROM engine_items)
+                WHERE id = ? RETURNING id
+            `, [relation, target, slot, itemId]);
+            if (!rows.length) throw new Error(`Item ${itemId} not found.`);
+        });
+    }
+
+    /** @returns {Promise<DEItem[]>} */
+    async getUnplacedItems() {
+        return this.itemsAt("unplaced", null);
+    }
+
+    /** @param {string} itemId */
+    async moveItemToUnplaced(itemId) {
+        return this.moveItem(itemId, "unplaced", null);
+    }
+
+    /**
+     * @param {Omit<DEItem, "id">} item
+     * @returns {Promise<DEItem>}
+     */
+    async newItem(item) {
+        const prefix = "item-" + (item.name || "item").toLowerCase().replace(/\s+/g, "-") + "-";
+        const document = itemDocument(item);
+        return this.withTransactionalWrite(async id => {
+            const [counter] = await this.databaseController.runQuery(id, `
+                INSERT INTO engine_item_counters VALUES (?, 1)
+                ON CONFLICT(prefix) DO UPDATE SET last = last + 1 RETURNING last
+            `, [prefix]);
+            const [row] = await this.databaseController.runQuery(id,
+                "INSERT INTO engine_items(id, document) VALUES (?, ?) RETURNING id, document",
+                [prefix + counter.last, document]);
+            return readItem(row);
+        });
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<Array<{ item: DEItem, placement: DEItemPlacement }>>}
+     */
+    async getItemPath(itemId) {
+        return this.withTransactionalRead(["itemPath", itemId], async id => {
+            const rows = await this.databaseController.runQuery(id, itemPathQuery + `
+                SELECT path.*, document FROM path JOIN engine_items USING(id) ORDER BY depth DESC
+            `, [itemId]);
+            return rows.map(row => ({ item: readItem(row), placement: readPlacement(row) }));
+        });
+    }
+
+    /**
+     * @param {string[]} itemIds
+     * @returns {Promise<Array<{ item: DEItem, parentId: string, relation: "containing" | "ontop" }>>}
+     */
+    async getItemDescendants(itemIds) {
+        return this.withTransactionalRead(["descendants", itemIds], async id => {
+            if (!itemIds.length) return [];
+            // Drive the join from the subtree. Otherwise SQLite may scan the entire
+            // position index to satisfy ORDER BY even for a single leaf.
+            const rows = await this.databaseController.runQuery(id, `
+                WITH RECURSIVE roots(id) AS (SELECT value FROM json_each(?)), tree(id) AS (
+                    SELECT id FROM roots
+                    UNION
+                    SELECT i.id FROM tree JOIN engine_items i ON i.target = tree.id
+                    WHERE i.relation IN ('containing','ontop')
+                )
+                SELECT i.id, i.document, i.target, i.relation FROM tree CROSS JOIN engine_items i USING(id)
+                WHERE i.id NOT IN (SELECT id FROM roots) ORDER BY i.position
+            `, [JSON.stringify(itemIds)]);
+            return rows.map(row => ({ item: readItem(row), parentId: row.target, relation: row.relation }));
+        });
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<DEItem | null>}
+     */
+    async getItem(itemId) {
+        return this.withTransactionalRead(["item", itemId], async id => {
+            const [row] = await this.databaseController.runQuery(id,
+                "SELECT id, document FROM engine_items WHERE id = ?", [itemId]);
+            return row ? readItem(row) : null;
+        });
+    }
+
+    /**
+     * @param {string} charId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getWearingItems(charId) {
+        return this.itemsAt("wearing", charId);
+    }
+
+    /**
+     * @param {string} charId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getCarryingItems(charId) {
+        return this.itemsAt("carrying", charId);
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getItemsInsideOfItem(itemId) {
+        return this.itemsAt("containing", itemId);
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getItemsOnTopOfItem(itemId) {
+        return this.itemsAt("ontop", itemId);
+    }
+
+    /**
+     * @param {string} locationId
+     * @param {string} slotId
+     * @returns {Promise<DEItem[]>}
+     */
+    async getItemsDirectlyAtLocationSlot(locationId, slotId) {
+        if (!locationId || !slotId) throw new Error("A location and slot are required.");
+        return this.itemsAt("slot", locationId, slotId);
+    }
+
+    /** @param {string} locationId */
+    async getItemsAtLocation(locationId) {
+        return this.itemsInArea(locationId, null);
+    }
+
+    /** @param {string} locationId @param {string} slotId */
+    async getItemsAtLocationSlot(locationId, slotId) {
+        if (!locationId || !slotId) throw new Error("A location and slot are required.");
+        return this.itemsInArea(locationId, slotId);
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} charId
+     * @returns {Promise<void>}
+     */
+    async moveItemToBeCarriedByCharacter(itemId, charId) {
+        return this.moveItem(itemId, "carrying", charId);
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} charId
+     * @returns {Promise<void>}
+     */
+    async moveItemToBeWornByCharacter(itemId, charId) {
+        return this.moveItem(itemId, "wearing", charId);
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} locationId
+     * @param {string} slotId
+     * @returns {Promise<void>}
+     */
+    async moveItemToLocationSlot(itemId, locationId, slotId) {
+        return this.moveItem(itemId, "slot", locationId, slotId);
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} topOfItemId
+     * @returns {Promise<void>}
+     */
+    async moveItemToBeOnTopOfItem(itemId, topOfItemId) {
+        return this.moveItem(itemId, "ontop", topOfItemId);
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {string} insideOfItemId
+     * @returns {Promise<void>}
+     */
+    async moveItemToBeInsideOfItem(itemId, insideOfItemId) {
+        return this.moveItem(itemId, "containing", insideOfItemId);
+    }
+
+    /**
+     * @param {string} itemId
+     * @param {Partial<Omit<DEItem, "id">>} item
+     * @returns {Promise<DEItem | null>}
+     */
+    async updateItem(itemId, item) {
+        const patch = JSON.parse(itemDocument(item));
+        return this.withTransactionalWrite(async id => {
+            const [current] = await this.databaseController.runQuery(id,
+                "SELECT document FROM engine_items WHERE id = ?", [itemId]);
+            if (!current) return null;
+            const document = JSON.stringify({ ...JSON.parse(current.document), ...patch });
+            await this.databaseController.runQuery(id, "UPDATE engine_items SET document = ? WHERE id = ?", [document, itemId]);
+            return readItem({ document, id: itemId });
+        });
+    }
+
+    /**
+     * @param {string} itemId
+     * @returns {Promise<void>}
+     */
+    async destroyItem(itemId) {
+        return this.removeItem(itemId, false);
+    }
+
+    /** @param {string} itemId */
+    async destroyRecursive(itemId) {
+        return this.removeItem(itemId, true);
+    }
+
+    /** @param {string} itemId @param {boolean} recursive */
+    async removeItem(itemId, recursive) {
+        return this.withTransactionalWrite(async id => {
+            const query = this.databaseController.runQuery.bind(this.databaseController, id);
+            const [row] = await query("SELECT relation, target, slot FROM engine_items WHERE id = ?", [itemId]);
+            if (!row) return;
+            let { relation, target, slot } = row;
+            if (relation === "carrying" || relation === "wearing") {
+                const [location] = await query(locationQuery("character"), [target]);
+                relation = location.target === null ? "unplaced" : "slot";
+                target = location.target;
+                slot = location.slot;
+            }
+            const removed = recursive ? `WITH RECURSIVE tree(id) AS (
+                SELECT id FROM engine_items WHERE id = ?
+                UNION ALL
+                SELECT i.id FROM tree JOIN engine_items i ON i.target = tree.id
+                WHERE i.relation IN ('containing','ontop')
+            ) SELECT id FROM tree` : "SELECT ?";
+            // Keep surviving occupants attached to the nearest surviving parent.
+            await query("SAVEPOINT destroy_item");
+            try {
+                await query(`UPDATE engine_character_placements SET relation = ?, target = ?, slot = ?, relativePosition = NULL
+                    WHERE target IN (${removed}) AND relation IN ('containing','ontop')`, [relation, target, slot, itemId]);
+                if (!recursive) {
+                    await query(`UPDATE engine_items SET relation = ?, target = ?, slot = ?
+                        WHERE target = ? AND relation IN ('containing','ontop')`, [relation, target, slot, itemId]);
+                }
+                await query(`DELETE FROM engine_items WHERE id IN (${removed})`, [itemId]);
+                await query("RELEASE destroy_item");
+            } catch (error) {
+                await query("ROLLBACK TO destroy_item");
+                await query("RELEASE destroy_item");
+                throw error;
+            }
+        });
+    }
+
     /** Create every table and index before engine operations begin. */
     async newDatabase() {
         await super.newDatabase();
@@ -305,6 +852,7 @@ export class SQLiteBridge extends BaseDataManager {
                         value TEXT NOT NULL
                     )`,
                     conversationalEmbeddingsTable,
+                    ...placementSchema,
                     `CREATE TABLE IF NOT EXISTS engine_conversations (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         ${columnDefinitions(conversationFields)}
@@ -359,6 +907,9 @@ export class SQLiteBridge extends BaseDataManager {
                     )
                 `);
                 await this.ensurePerspectiveSchema(id);
+                // Both placement tables are part of the save format.
+                await this.databaseController.runQuery(id, "SELECT id FROM engine_items LIMIT 0");
+                await this.databaseController.runQuery(id, "SELECT id FROM engine_character_placements LIMIT 0");
                 const additions = [
                     ["engine_conversation_messages", "canOnlyBeSeenByCharacters",
                         "TEXT CHECK (canOnlyBeSeenByCharacters IS NULL OR json_valid(canOnlyBeSeenByCharacters))"],

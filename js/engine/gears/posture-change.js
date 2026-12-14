@@ -159,7 +159,7 @@ export default async function calculatePostureChange(engine, character) {
     }
 
     if (foundAPostureChange) {
-        const narration = getExternalDescriptionOfCharacterPostureOnlyChanged(engine.deObject, character.id, character.id);
+        const narration = await getExternalDescriptionOfCharacterPostureOnlyChanged(engine.deObject, character.id, character.id);
         const narrationParsed = await engine.deObject.utils.narrationAndDialogue.parseNarration(narration, null);
 
         const characterState = engine.deObject.stateFor[character.id];
@@ -175,7 +175,7 @@ export default async function calculatePostureChange(engine, character) {
 
             if (conversation) {
                 for (const participant of conversation.participants) {
-                    const whatCanTheyMakeOfTheOtherCharacter = whatCanTheyMakeOfAnotherCharacter(engine.deObject, character, engine.deObject.characters[participant]);
+                    const whatCanTheyMakeOfTheOtherCharacter = await whatCanTheyMakeOfAnotherCharacter(engine.deObject, character, engine.deObject.characters[participant]);
                     const blindness = engine.deObject.characters[participant].blindness;
                     const canSeePosture = blindness === "partial-good" || blindness === "no" || blindness === "partial-bad" && (whatCanTheyMakeOfTheOtherCharacter.hasHighPerception);
                     if (canSeePosture) {

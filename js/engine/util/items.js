@@ -1,17 +1,58 @@
 import { DEngine } from "../index.js";
 
+/** @typedef {Map<string, {containing: DEItem[], ontop: DEItem[], containingCharacters: DECharacterPosition[], ontopCharacters: DECharacterPosition[]}>} ItemChildren */
+
 /**
- * Compares two items for equality, ignoring their `id` fields (at every level,
- * including nested items in `containing` and `ontop`). Every other property
- * difference matters. Returns true only if the items are structurally identical
- * apart from their ids.
- *
+ * Build a short-lived child index for a traversal. No rows are attached to a DEItem.
+ * @param {DEDatabase} database
+ * @param {DEItem[]} roots
+ * @returns {Promise<ItemChildren>}
+ */
+export async function loadItemChildren(database, roots) {
+    /** @type {ItemChildren} */
+    const children = new Map();
+    if (!roots.length) return children;
+    /** @param {string} parentId */
+    function listsFor(parentId) {
+        let lists = children.get(parentId);
+        if (!lists) {
+            lists = { containing: [], ontop: [], containingCharacters: [], ontopCharacters: [] };
+            children.set(parentId, lists);
+        }
+        return lists;
+    }
+    const ids = roots.map(item => item.id);
+    for (const { parentId, relation, item } of await database.getItemDescendants(ids)) {
+        listsFor(parentId)[relation].push(item);
+        ids.push(item.id);
+    }
+    for (const { parentId, relation, ...position } of await database.getCharactersOnItems(ids)) {
+        listsFor(parentId)[relation === "ontop" ? "ontopCharacters" : "containingCharacters"].push(position);
+    }
+    return children;
+}
+
+/**
+ * Compare flat records and their ordered children, ignoring IDs.
  * @param {DEItem} a
  * @param {DEItem} b
+ * @param {ItemChildren} [children]
  * @returns {boolean}
  */
-export function itemsEqualIgnoringId(a, b) {
-    return deepEqualIgnoringId(a, b);
+export function itemsEqualIgnoringId(a, b, children) {
+    if (!deepEqualIgnoringId(a, b)) return false;
+    if (!children) return true;
+    const left = children.get(a.id);
+    const right = children.get(b.id);
+    if (!left || !right) return left === right;
+    // A character can only occupy one parent, so distinct occupied items cannot match.
+    if (a.id !== b.id && (left.ontopCharacters.length || left.containingCharacters.length ||
+        right.ontopCharacters.length || right.containingCharacters.length)) return false;
+    for (const relation of /** @type {const} */ (["containing", "ontop"])) {
+        if (left[relation].length !== right[relation].length ||
+            !left[relation].every((item, i) => itemsEqualIgnoringId(item, right[relation][i], children))) return false;
+    }
+    return true;
 }
 
 /**
@@ -75,6 +116,7 @@ function deepEqualIgnoringId(a, b) {
  * 
  * @param {DEItem[]} items
  * @param {number} [minRangeCount=3]
+ * @param {ItemChildren} [children]
  * @returns {Array<{
  *    representative: DEItem;
  *    amount: number;
@@ -82,12 +124,12 @@ function deepEqualIgnoringId(a, b) {
  *    usesRangedMode: boolean;
  * }>}
  */
-export function getItemsContiguousDescription(items, minRangeCount = 3) {
+export function getItemsContiguousDescription(items, minRangeCount = 3, children) {
     // Group items that are identical except for their id.
     /** @type {DEItem[][]} */
     const groups = [];
     for (const item of items) {
-        const existingGroup = groups.find(group => itemsEqualIgnoringId(group[0], item));
+        const existingGroup = groups.find(group => itemsEqualIgnoringId(group[0], item, children));
         if (existingGroup) {
             existingGroup.push(item);
         } else {
@@ -187,9 +229,9 @@ function sortIds(ids, numericSuffixPattern) {
 /**
  * @param {DEngine} engine
  * @param {string} characterId
- * @return {{complete: string, cheapList: string[], usedRangedMode: boolean}}
+ * @return {Promise<{complete: string, cheapList: string[], usedRangedMode: boolean}>}
  */
-export function describeItemsAvailableToCharacterForInference(engine, characterId) {
+export async function describeItemsAvailableToCharacterForInference(engine, characterId) {
     /**
      * @type {string[]}
      */
@@ -201,21 +243,33 @@ export function describeItemsAvailableToCharacterForInference(engine, characterI
     if (!characterState) {
         throw new Error(`Character state for ${characterId} not found.`);
     }
-    const locationId = characterState.location;
+    const { location: locationId } = await engine.deObject.database.getCharacterLocationAndLocationSlot(characterId);
+    if (!locationId) throw new Error("Cannot describe a location for an unplaced character.");
 
     const location = engine.deObject.world.locations[locationId];
     if (!location) {
         throw new Error(`Location ${locationId} not found.`);
     }
     const slotIds = Object.keys(location.slots);
-    let noItemsInAnySlot = true;
+    const db = engine.deObject.database;
+    /** @type {Map<string, DEItem[]>} */
+    const slotItems = new Map();
     for (const slotId of slotIds) {
-        const slot = location.slots[slotId];
-        if (slot.items.length > 0) {
-            noItemsInAnySlot = false;
-            break;
+        slotItems.set(slotId, await db.getItemsDirectlyAtLocationSlot(locationId, slotId));
+    }
+    const noItemsInAnySlot = [...slotItems.values()].every(items => !items.length);
+    /** @type {Map<string, {wearing: DEItem[], carrying: DEItem[]}>} */
+    const inventories = new Map();
+    for (const id of await db.getAllCharactersAtLocation(locationId)) {
+        const state = engine.deObject.stateFor[id];
+        if (id === characterId || !state.deadEnded || state.dead) {
+            inventories.set(id, { wearing: await db.getWearingItems(id), carrying: await db.getCarryingItems(id) });
         }
     }
+    const children = await loadItemChildren(db, [
+        ...[...slotItems.values()].flat(),
+        ...[...inventories.values()].flatMap(inventory => [...inventory.wearing, ...inventory.carrying]),
+    ]);
 
     let message = "# Items at the location:\n";
 
@@ -234,127 +288,59 @@ export function describeItemsAvailableToCharacterForInference(engine, characterI
             message += `${space}  Position: ${representativeItem.relativePosition}\n`;
         }
 
-        if (representativeItem.containing.length !== 0) {
+        const { containing = [], ontop = [] } = children.get(representativeItem.id) || {};
+        if (containing.length !== 0) {
             if (amount === 1) {
                 message += `${space}  Contains:\n`;
             } else {
                 message += `${space}  Each ${representativeItem.name} Containing:\n`;
             }
 
-            const groupedContainedItems = getItemsContiguousDescription(representativeItem.containing);
-            for (const containedItem of groupedContainedItems) {
-                if (containedItem.usesRangedMode) {
-                    usedRangedMode = true;
-                }
-                listItems(space + "  ", containedItem.representative, containedItem.amount, containedItem.range);
-            }
+            listGroup(containing, space + "  ");
         }
 
-        if (representativeItem.ontop.length !== 0) {
+        if (ontop.length !== 0) {
             if (amount === 1) {
                 message += `${space}  On Top:\n`;
             } else {
                 message += `${space}  Each ${representativeItem.name} has on top:\n`;
             }
 
-            const groupedOntopItems = getItemsContiguousDescription(representativeItem.ontop);
-            for (const ontopItem of groupedOntopItems) {
-                if (ontopItem.usesRangedMode) {
-                    usedRangedMode = true;
-                }
-                listItems(space + "  ", ontopItem.representative, ontopItem.amount, ontopItem.range);
-            }
+            listGroup(ontop, space + "  ");
         }
         cheapList.push(`${representativeItem.owner ? representativeItem.owner + "'s " : ""}${representativeItem.name}${amount >= 2 ? " x" + amount : ""}`);
     }
 
+    /** @param {DEItem[]} items */
+    function listGroup(items, space = "") {
+        for (const group of getItemsContiguousDescription(items, 3, children)) {
+            usedRangedMode ||= group.usesRangedMode;
+            listItems(space, group.representative, group.amount, group.range);
+        }
+    }
     if (noItemsInAnySlot) {
         message += "No items available at the location.\n";
     } else {
-        for (const slotId of slotIds) {
-            const slot = location.slots[slotId];
-            const slotName = engine.deObject.utils.templates.formatLocationSlotName(slot, characterId, { type: "default" });
-            message += `\n## Items at ${slotName}:\n`;
-
-            const groupedItems = getItemsContiguousDescription(slot.items);
-            for (const groupedItem of groupedItems) {
-                if (groupedItem.usesRangedMode) {
-                    usedRangedMode = true;
-                }
-                listItems("", groupedItem.representative, groupedItem.amount, groupedItem.range);
-            }
+        for (const [slotId, items] of slotItems) {
+            const slotName = engine.deObject.utils.templates.formatLocationSlotName(location.slots[slotId], characterId, { type: "default" });
+            message += '\n## Items at ' + slotName + ':\n';
+            listGroup(items);
         }
     }
 
-    // now let's check each character excluding our own for now
-    for (const otherCharacterId in engine.deObject.stateFor) {
-        if (otherCharacterId === characterId) continue;
-        const otherCharState = engine.deObject.stateFor[otherCharacterId];
-
-        // dead ended characters that are not dead should not be listed, as they are no longer active in the story
-        if (otherCharState.deadEnded && !otherCharState.dead) {
-            continue;
-        }
-
-        if (otherCharState.location === locationId) {
-            const deceasedAddition = otherCharState.dead ? " (Deceased)" : "";
-            const otherCharName = engine.deObject.utils.templates.formatCharacterName(otherCharacterId, characterId, { type: "definite" });
-            message += `\n## Items worn by ${otherCharName}${deceasedAddition}:\n`;
-            if (otherCharState.wearing.length === 0) {
-                message += `${otherCharName} is currently naked.\n`;
-            } else {
-                const groupedWearingItems = getItemsContiguousDescription(otherCharState.wearing);
-                for (const groupedItem of groupedWearingItems) {
-                    if (groupedItem.usesRangedMode) {
-                        usedRangedMode = true;
-                    }
-                    listItems("", groupedItem.representative, groupedItem.amount, groupedItem.range);
-                }
-            }
-            
-            message += `\n## Items carried by ${otherCharName}${deceasedAddition}:\n`;
-            if (otherCharState.carrying.length === 0) {
-                message += `No items carried by ${otherCharName}${deceasedAddition}.\n`;
-            } else {
-                const groupedCarryingItems = getItemsContiguousDescription(otherCharState.carrying);
-                for (const groupedItem of groupedCarryingItems) {
-                    if (groupedItem.usesRangedMode) {
-                        usedRangedMode = true;
-                    }
-                    listItems("", groupedItem.representative, groupedItem.amount, groupedItem.range);
-                }
-            }
-        }
-    }
-
-    const characterName = engine.deObject.utils.templates.formatCharacterName(characterId, characterId, { type: "definite" });
-
-    // now let's do our own character
-    const deceasedAddition = characterState.dead ? " (Deceased)" : "";
-    message += `\n## Items worn by ${characterName}${deceasedAddition}:\n`;
-    if (characterState.wearing.length === 0) {
-        message += `${characterName} Is currently naked.\n`;
-    } else {
-        const groupedWearingItems = getItemsContiguousDescription(characterState.wearing);
-        for (const groupedItem of groupedWearingItems) {
-            if (groupedItem.usesRangedMode) {
-                usedRangedMode = true;
-            }
-            listItems("", groupedItem.representative, groupedItem.amount, groupedItem.range);
-        }
-    }
-
-    message += `\n## Items carried by ${characterName}${deceasedAddition}:\n`;
-    if (characterState.carrying.length === 0) {
-        message += `No items or characters carried by ${characterName}.\n`;
-    } else {
-        const groupedCarryingItems = getItemsContiguousDescription(characterState.carrying);
-        for (const groupedItem of groupedCarryingItems) {
-            if (groupedItem.usesRangedMode) {
-                usedRangedMode = true;
-            }
-            listItems("", groupedItem.representative, groupedItem.amount, groupedItem.range);
-        }
+    // List the observer last.
+    const ids = [...inventories.keys()].filter(id => id !== characterId);
+    for (const id of [...ids, characterId]) {
+        const inventory = inventories.get(id);
+        if (!inventory) continue;
+        const deceased = engine.deObject.stateFor[id].dead ? " (Deceased)" : "";
+        const name = engine.deObject.utils.templates.formatCharacterName(id, characterId, { type: "definite" });
+        message += '\n## Items worn by ' + name + deceased + ':\n';
+        if (!inventory.wearing.length) message += name + ' is currently naked.\n';
+        listGroup(inventory.wearing);
+        message += '\n## Items carried by ' + name + deceased + ':\n';
+        if (!inventory.carrying.length) message += 'No items carried by ' + name + deceased + '.\n';
+        listGroup(inventory.carrying);
     }
 
     return { complete: message, cheapList, usedRangedMode };
@@ -413,19 +399,35 @@ const irregularPlurals = {
 };
 
 /**
- * @param {DEObject} deObject
- * @param {string|null} locationToCheckOneOfAKind
- * @param {boolean} oneOfAKind
- * @param {boolean} common
- * @param {string|null} owner
- * @param {number} amount 
- * @param {string} itemName
- * @param {string} itemId
- * @param {boolean} [capitalize] whether to capitalize the first letter of the item, this is used for example when the item is at the beginning of a sentence, so we want to make sure the message looks good
- * @param {boolean} [forceThe] whether to force "the" in front of the item, this is used for example when we want to refer to a specific item that we know is present, so we want to make sure the message reflects that, even if there is only one of that item, for example "the apple" instead of just "an apple"
- * @param {boolean} [forcePlain] whether to force the item to be plain, this is used for example when we want to refer to a specific item that we know is present, so we want to make sure the message reflects that, even if there is only one of that item, for example "apple" instead of just "an apple"
+ * Only fetch nearby names if an uncommon item needs a uniqueness check.
+ * A traversal can share the lookup without caching across turns or writes.
+ * @param {DEObject} DE
+ * @param {string} locationId
  */
-export function utilItemCount(deObject, locationToCheckOneOfAKind, oneOfAKind, common, owner, amount, itemName, itemId, capitalize = false, forceThe = false, forcePlain = false) {
+export function createItemNameFormatter(DE, locationId) {
+    /** @type {Awaited<ReturnType<typeof locationItemNames>> | undefined} */
+    let names;
+    /** @param {DEItemInPerspective} item @param {number} amount @param {string} id */
+    return async (item, amount, id) => {
+        let unique = !!item.oneOfAKind && amount === 1;
+        if (!unique && amount === 1 && !item.common && !item.owner) {
+            names ??= await locationItemNames(DE, locationId);
+            unique = isUniqueName(names, item.name, id);
+        }
+        return formatItemCount(unique, item.owner, amount, item.name, true, false, true);
+    };
+}
+
+/**
+ * @param {boolean} oneOfAKind
+ * @param {string|null} owner
+ * @param {number} amount
+ * @param {string} itemName
+ * @param {boolean} [capitalize]
+ * @param {boolean} [forceThe]
+ * @param {boolean} [forcePlain]
+ */
+export function formatItemCount(oneOfAKind, owner, amount, itemName, capitalize = false, forceThe = false, forcePlain = false) {
     const itemTrimmedLower = itemName.trim().toLowerCase();
     const itemIsAlreadyPlural = isAlreadyPlural(itemTrimmedLower);
     const itemIsSingularOfPlural = isSingularOfPlural(itemTrimmedLower);
@@ -442,8 +444,7 @@ export function utilItemCount(deObject, locationToCheckOneOfAKind, oneOfAKind, c
     } else if (amount === 1) {
         if (itemIsSingularOfPlural) {
             // "pair of glasses" -> "the pair of glasses" or "a pair of glasses"
-            const isOneOfAKind = oneOfAKind || (!locationToCheckOneOfAKind ? false : (common ? false : checkItemIsOneOfAKindAtLocation(deObject, locationToCheckOneOfAKind, itemName, itemId)));
-            if (forceThe || isOneOfAKind) {
+            if (forceThe || oneOfAKind) {
                 toReturn = `the ${itemName}`;
             } else if (forcePlain) {
                 toReturn = `${itemName}`;
@@ -456,8 +457,7 @@ export function utilItemCount(deObject, locationToCheckOneOfAKind, oneOfAKind, c
             // "glasses" -> "the glasses" (can't say "a glasses")
             toReturn = `the ${itemName}`;
         } else {
-            const isOneOfAKind = oneOfAKind || (!locationToCheckOneOfAKind ? false : (common ? false : checkItemIsOneOfAKindAtLocation(deObject, locationToCheckOneOfAKind, itemName, itemId)));
-            if (forceThe || isOneOfAKind) {
+            if (forceThe || oneOfAKind) {
                 toReturn = `the ${itemName}`;
             } else if (forcePlain) {
                 toReturn = `${itemName}`;
@@ -608,90 +608,35 @@ export function isSingularOfPlural(itemNameLower) {
  * @param {string} locationId
  * @param {string} itemName
  * @param {string} itemId
- * @returns {boolean} true if the item is one of a kind at the location, false otherwise
+ * @returns {Promise<boolean>} true if the item is one of a kind at the location, false otherwise
  */
-export function checkItemIsOneOfAKindAtLocation(deObject, locationId, itemName, itemId) {
-    let foundAnother = false
-    const itemTrimmedLower = itemName.trim().toLowerCase();
+export async function checkItemIsOneOfAKindAtLocation(deObject, locationId, itemName, itemId) {
+    return isUniqueName(await locationItemNames(deObject, locationId), itemName, itemId);
+}
 
-    /**
-     * @param {DEItem[]} itemList 
-     */
-    const countInList = (itemList) => {
-        for (const itemInList of itemList) {
-            if (itemInList.name.trim().toLowerCase() === itemTrimmedLower && itemInList.id !== itemId) {
-                foundAnother = true;
-                return;
-            } else if (itemInList.name.trim().toLowerCase().includes(itemTrimmedLower) && itemInList.id !== itemId) {
-                // we also check if the item name includes the item we are looking for, this is just to increase the chances of finding
-                foundAnother = true;
-                return;
-            }
-            if (foundAnother) {
-                return;
-            }
-            countInList(itemInList.containing);
-            if (foundAnother) {
-                return;
-            }
-            countInList(itemInList.ontop);
-            if (foundAnother) {
-                return;
-            }
-        }
-    }
+/** @param {{id: string, name: string}[]} names @param {string} itemName @param {string} itemId */
+function isUniqueName(names, itemName, itemId) {
+    const name = itemName.trim().toLowerCase();
+    return !names.some(other => other.id !== itemId && other.name.includes(name));
+}
 
-    if (foundAnother) {
-        return false;
-    }
-
-    const allCharactersToCheck = [];
-    for (const charName in deObject.characters) {
-        const charState = deObject.stateFor[charName];
-
-        if (charState.deadEnded && !charState.dead) {
-            continue;
-        }
-
-        if (charState.location === locationId) {
-            allCharactersToCheck.push(charName);
-        }
-    }
-    for (const charName of allCharactersToCheck) {
-        const characterState = deObject.stateFor[charName];
-
-        if (characterState.deadEnded && !characterState.dead) {
-            continue;
-        }
-
-        countInList(characterState.carrying);
-        if (foundAnother) {
-            return false;
-        }
-        countInList(characterState.wearing);
-        if (foundAnother) {
-            return false;
-        }
-    }
-    for (const [slotName, slot] of Object.entries(deObject.world.locations[locationId].slots)) {
-        countInList(slot.items);
-        if (foundAnother) {
-            return false;
-        }
-    }
-
-    return !foundAnother;
+/** @param {DEObject} deObject @param {string} locationId */
+async function locationItemNames(deObject, locationId) {
+    const items = await deObject.database.getItemsAtLocation(locationId);
+    return items.map(({ id, name }) => ({
+        id, name: name.trim().toLowerCase(),
+    }));
 }
 
 /**
  * @param {DEObject} deObject
  * @param {string} itemName
  * @param {string} itemId
- * @returns {boolean}
+ * @returns {Promise<boolean>}
  */
-export function checkItemIsOneOfAKindAtWorld(deObject, itemName, itemId) {
+export async function checkItemIsOneOfAKindAtWorld(deObject, itemName, itemId) {
     for (const locationId in deObject.world.locations) {
-        if (checkItemIsOneOfAKindAtLocation(deObject, locationId, itemName, itemId) === false) {
+        if (await checkItemIsOneOfAKindAtLocation(deObject, locationId, itemName, itemId) === false) {
             return false;
         }
     }

@@ -505,8 +505,8 @@ export async function talk(engine, character, options) {
 
                 const isHumanoid = participantCharacterObject.speciesType === "humanoid";
 
-                const isBottomNaked = engine.deObject.utils.characterInfo.isBottomNaked(participantId);
-                const isTopNaked = engine.deObject.utils.characterInfo.isTopNaked(participantId);
+                const isBottomNaked = await engine.deObject.utils.characterInfo.isBottomNaked(participantId);
+                const isTopNaked = await engine.deObject.utils.characterInfo.isTopNaked(participantId);
                 const isFullyNaked = isBottomNaked && isTopNaked;
 
                 const andIsAStranger = engine.deObject.utils.bonds.isStrangersWith(character.id, participantId);
@@ -709,7 +709,7 @@ export async function talk(engine, character, options) {
 
     if (deadEndAction) {
         console.log(`Finalizing dead end action for character ${character.id}`);
-        markCharacterAsDeadEnded(engine.deObject, character, deadEndAction.action ? "Executing action: " + deadEndAction.action : "Unknown reason", deadEndAction.actionObject.deadEndIsDeath || false);
+        await markCharacterAsDeadEnded(engine.deObject, character, deadEndAction.action ? "Executing action: " + deadEndAction.action : "Unknown reason", deadEndAction.actionObject.deadEndIsDeath || false);
     }
 
     if (baseVoice.narrationStyle?.contagion) {

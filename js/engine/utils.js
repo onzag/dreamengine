@@ -1,10 +1,10 @@
-import { getSurroundingCharacters, getPowerLevelFromCharacter, getExternalDescriptionOfCharacter, whatCanTheyMakeOfALocation, whatCanTheyMakeOfAnotherCharacter, whatCanTheyMakeOfAnItem, getCharacterExactLocation, getExternalDescriptionOfCharacterPostureOnly, getInternalDescriptionOfCharacter } from "./util/character-info.js";
+import { getItemContext, itemVisibility, isTopNaked, isBottomNaked, getSurroundingCharacters, getPowerLevelFromCharacter, getExternalDescriptionOfCharacter, whatCanTheyMakeOfALocation, whatCanTheyMakeOfAnotherCharacter, whatCanTheyMakeOfAnItem, getCharacterExactLocation, getExternalDescriptionOfCharacterPostureOnly, getInternalDescriptionOfCharacter } from "./util/character-info.js";
 import { generateIntSeedFromString, weightedRandomByLikelihood } from "../util/random.js";
 import { getCharacterVolume, getCharacterWeight } from "./util/weight-and-volume.js";
 import { emotions } from "./util/emotions.js";
 import { DEngine } from "./index.js";
 import { convertContentToSimpleList, convertMessagesToSimpleList, getNameIdentificationForOneCharacterTowardsAnotherOnlyName, getStoryFragment } from "./util/messages.js";
-import { itemsEqualIgnoringId, utilItemCount } from "./util/items.js";
+import { itemsEqualIgnoringId, loadItemChildren, formatItemCount } from "./util/items.js";
 import { getSizeVisibility, getPerceivedItemLabel } from "./util/visibility.js";
 import { findBestIdentifier } from "./util/identifiers.js";
 import { convertFragmentToAnalyzableClaims, isEquivalentNarration, parseNarration, parseDialogue, putNarrationInPerspective, putDialogueInPerspective, establishAndSimplifyStatment } from "./util/narration-and-dialogue.js";
@@ -113,60 +113,9 @@ async function findVisibleConversationMessage(DE, characterId, conversation, sta
 /**
  * @param {DEObject} DE
  * @param {DEItem | string} item
- * @returns {DEItem | undefined}
  */
-function resolveItem(DE, item) {
-    if (!item) return undefined;
-    if (typeof item === "object") {
-        return item;
-    }
-
-    /**
-     * @param {DEItem[]} items
-     * @returns {DEItem | null}
-     */
-    const findItemInArray = (items) => {
-        for (const i of items) {
-            if (i.id === item) {
-                return i;
-            }
-            if (i.containing) {
-                const foundInContaining = findItemInArray(i.containing);
-                if (foundInContaining) {
-                    return foundInContaining;
-                }
-            }
-            if (i.ontop) {
-                const foundInOntop = findItemInArray(i.ontop);
-                if (foundInOntop) {
-                    return foundInOntop;
-                }
-            }
-        }
-        return null;
-    }
-
-    // find it on a character
-    for (const charId of Object.keys(DE.stateFor)) {
-        const charState = DE.stateFor[charId];
-        if (!charState) continue;
-        const foundItem = findItemInArray(charState.carrying) || findItemInArray(charState.wearing);
-        if (foundItem) {
-            return foundItem;
-        }
-    }
-
-    // find it everywhere
-    for (const locationId of Object.keys(DE.world.locations)) {
-        const location = DE.world.locations[locationId];
-        for (const slotId of Object.keys(location.slots)) {
-            const slot = location.slots[slotId];
-            const foundItem = findItemInArray(slot.items);
-            if (foundItem) {
-                return foundItem;
-            }
-        }
-    }
+async function resolveItem(DE, item) {
+    return typeof item === "string" ? DE.database.getItem(item) : item;
 }
 
 /**
@@ -202,34 +151,19 @@ function requireCharacter(DE, character) {
 /**
  * @param {DEObject} DE
  * @param {DEItem | string} item
- * @returns {DEItem}
+ * @returns {Promise<DEItem>}
  */
-function requireItem(DE, item) {
-    const resolved = resolveItem(DE, item);
+async function requireItem(DE, item) {
+    const resolved = await resolveItem(DE, item);
     if (!resolved) throw new Error(`Item ${item} not found`);
     return resolved;
 }
 
-/**
- * Contact identifies items throughout the observer's worn/carried inventory.
- * @param {DEObject} DE
- * @param {DEItem} item
- * @param {DECompleteCharacterReference | undefined} observer
- * @returns {boolean}
- */
-function isItemCarriedOrWorn(DE, item, observer) {
-    const state = observer && DE.stateFor[observer.id];
-    if (!state) return false;
-    const pending = [...state.carrying, ...state.wearing];
-    const visited = new Set();
-    while (pending.length) {
-        const candidate = pending.pop();
-        if (!candidate || visited.has(candidate)) continue;
-        if (candidate.id === item.id) return true;
-        visited.add(candidate);
-        pending.push(...(candidate.containing || []), ...(candidate.ontop || []));
-    }
-    return false;
+/** @param {DEObject} DE @param {DEItem} item @param {DECompleteCharacterReference | undefined} observer */
+async function isItemCarriedOrWorn(DE, item, observer) {
+    if (!observer) return false;
+    const root = (await DE.database.getItemPath(item.id))[0]?.placement;
+    return !!root && "charId" in root && root.charId === observer.id;
 }
 
 /**
@@ -317,14 +251,15 @@ function getPronounHelperLocalSimple(DE, charsOrig, they, he, she, theySingular)
 
 /**
  * Groups structurally identical items, ignoring ids, in first-seen order.
+ * @param {DEObject} DE
  * @param {DEItem[]} items
- * @returns {Array<{ item: DEItem, amount: number }>}
  */
-function getRepresentativeItems(items) {
+async function getRepresentativeItems(DE, items) {
+    const children = await loadItemChildren(DE.database, items);
     /** @type {Array<{ item: DEItem, amount: number }>} */
     const representatives = [];
     for (const item of items) {
-        const existing = representatives.find(group => itemsEqualIgnoringId(group.item, item));
+        const existing = representatives.find(group => itemsEqualIgnoringId(group.item, item, children));
         if (existing) {
             existing.amount++;
         } else {
@@ -518,11 +453,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
             DE.counters.characters = (DE.counters.characters || 0) + 1;
             return "character-" + DE.counters.characters;
         },
-        itemIdGenerator(itemName) {
-            const normalizedItemName = itemName ? itemName.toLowerCase().replace(/\s+/g, "-") : "item";
-            DE.counters.itemId[normalizedItemName] = (DE.counters.itemId[normalizedItemName] || 0) + 1;
-            return "item-" + normalizedItemName + "-" + DE.counters.itemId[normalizedItemName];
-        },
         locationIdGenerator(locationName) {
             const normalizedLocationName = locationName ? locationName.toLowerCase().replace(/\s+/g, "-") : "location";
             DE.counters.locationId[normalizedLocationName] = (DE.counters.locationId[normalizedLocationName] || 0) + 1;
@@ -531,209 +461,88 @@ export const deEngineUtilsFn = (DE, engine) => ({
     },
 
     items: {
-        whatCanTheyMakeOfAnItem(item, inPerspectiveOf) {
-            return whatCanTheyMakeOfAnItem(DE, requireItem(DE, item), requireCharacter(DE, inPerspectiveOf));
+        async whatCanTheyMakeOfAnItem(item, inPerspectiveOf) {
+            return whatCanTheyMakeOfAnItem(DE, await requireItem(DE, item), requireCharacter(DE, inPerspectiveOf));
         },
         getItemById(itemId) {
-            return resolveItem(DE, itemId) || null;
+            return DE.database.getItem(itemId);
         },
-        getRepresentativeContents(item) {
-            return getRepresentativeItems(requireItem(DE, item).containing || []);
+        async getRepresentativeContents(item) {
+            return getRepresentativeItems(DE, await DE.database.getItemsInsideOfItem((await requireItem(DE, item)).id));
         },
-        getRepresentativeOntop(item) {
-            return getRepresentativeItems(requireItem(DE, item).ontop || []);
+        async getRepresentativeOntop(item) {
+            return getRepresentativeItems(DE, await DE.database.getItemsOnTopOfItem((await requireItem(DE, item)).id));
         },
-        getDescriptionOfItem(item, inPerspectiveOf) {
-            const itemResolved = resolveItem(DE, item);
+        async getDescriptionOfItem(item, inPerspectiveOf) {
+            const itemResolved = await resolveItem(DE, item);
             if (!itemResolved) {
                 throw new Error(`Item ${item} not found`);
             }
-            const sizeVisibility = DE.utils.items.canSeeItem(itemResolved, inPerspectiveOf);
+            const sizeVisibility = await DE.utils.items.canSeeItem(itemResolved, inPerspectiveOf);
             const perspectiveCharacter = resolveCharacter(DE, inPerspectiveOf ?? null);
             if (!perspectiveCharacter) {
                 throw new Error(`Character ${inPerspectiveOf} not found`);
             }
-            if (isItemCarriedOrWorn(DE, itemResolved, perspectiveCharacter)) {
+            if (await isItemCarriedOrWorn(DE, itemResolved, perspectiveCharacter)) {
                 return itemResolved.description;
             }
             const perspectiveCharacterName = DE.utils.templates.formatCharacterName(perspectiveCharacter, perspectiveCharacter, { capitalize: true });
             if (sizeVisibility === "invisible") {
-                return perspectiveCharacterName + " cannot see " + DE.utils.templates.formatItemName(itemResolved, perspectiveCharacter, { capitalize: false });
+                return perspectiveCharacterName + " cannot see " + await DE.utils.templates.formatItemName(itemResolved, perspectiveCharacter, { capitalize: false });
             } else if (sizeVisibility === "perceived") {
-                return perspectiveCharacterName + " knows but cannot see " + DE.utils.templates.formatItemName(itemResolved, perspectiveCharacter, { capitalize: false });
+                return perspectiveCharacterName + " knows but cannot see " + await DE.utils.templates.formatItemName(itemResolved, perspectiveCharacter, { capitalize: false });
             } else {
                 return itemResolved.description;
             }
         },
-        canSeeItem(item, inPerspectiveOf) {
-            const resolvedItem = requireItem(DE, item);
+        async canSeeItem(item, inPerspectiveOf) {
+            const resolvedItem = await requireItem(DE, item);
             const observer = resolveCharacter(DE, inPerspectiveOf ?? null);
             if (inPerspectiveOf && !observer) throw new Error(`Character ${inPerspectiveOf} not found`);
 
-            const sizeVisibility = getSizeVisibility(resolvedItem.volumeLiters, observer || null);
-
-            if (observer) {
-                const observerLocation = DE.stateFor[observer.id].location;
-
-                /**
-                 * @param {DEItem[]} items
-                 * @param {Array<string | DEItem>} accumulator
-                 * @returns {Array<string | DEItem> | null}
-                 */
-                const findItemInList = (items, accumulator) => {
-                    for (const i of items) {
-                        if (i.id === resolvedItem.id) {
-                            return accumulator;
-                        }
-
-                        if (i.containing) {
-                            const currentPath = [...accumulator, i, "containing"];
-                            const foundInContaining = findItemInList(i.containing, currentPath);
-                            if (foundInContaining) {
-                                return foundInContaining;
-                            }
-                        }
-
-                        if (i.ontop) {
-                            const currentPath = [...accumulator, i, "ontop"];
-                            const foundInOntop = findItemInList(i.ontop, currentPath);
-                            if (foundInOntop) {
-                                return foundInOntop;
-                            }
-                        }
-                    }
-                    return null;
-                };
-
-                /**
-                 * @type {Array<string | DEItem> | null}
-                 */
-                let foundAtLocation = null;
-                for (const slot of Object.keys(DE.world.locations[observerLocation].slots)) {
-                    foundAtLocation = findItemInList(DE.world.locations[observerLocation].slots[slot].items, ["slots", slot, "items"]);
-                    if (foundAtLocation) {
-                        break;
-                    }
-                }
-
-                if (!foundAtLocation) {
-                    const charactersAtLocation = DE.utils.world.allCharactersAtLocation(observerLocation);
-                    for (const char of charactersAtLocation) {
-                        foundAtLocation = findItemInList(DE.stateFor[char.id].carrying, ["characters", char.id, "carrying"]) || findItemInList(DE.stateFor[char.id].wearing, ["characters", char.id, "wearing"]);
-                        if (foundAtLocation) {
-                            break;
-                        }
-                    }
-                }
-
-                if (!foundAtLocation) {
-                    return "invisible";
-                }
-
-                // secondly we must check if the observer is carrying that item or wearing it, that guarantees at least a perceived visibility
-                const observerIsCarryingOrWearingIt = foundAtLocation[0] === "characters" && foundAtLocation[1] === observer.id;
-                if (observerIsCarryingOrWearingIt) {
-                    return sizeVisibility === "invisible" ? "perceived" : sizeVisibility;
-                }
-
-                // lastly we must check if the observer is insideOrAtop the item recursively
-                const observerExactLocation = getCharacterExactLocation(DE, observer);
-                if (observerExactLocation.accumulatedItems.some(itemInPath => itemInPath.id === resolvedItem.id)) {
-                    return sizeVisibility === "invisible" ? "perceived" : sizeVisibility;
-                }
-
-                // now to force this invisible situation, if the item is inside a closed opaque container
-                const closedOpaqueContainerInPath = foundAtLocation.some((pathElement, index) => {
-                    if (typeof pathElement === "string") return false;
-
-                    // not a container
-                    if (!pathElement.containerProperties) return false;
-
-                    // not a container that can be open and closed
-                    if (!pathElement.containerProperties.openable) return false;
-
-                    const nextPathElement = foundAtLocation[index + 1];
-                    // not inside the container
-                    if (nextPathElement !== "containing") return false;
-
-                    // closed and opaque, so the observer cannot see inside it
-                    return (!pathElement.state.opened && !pathElement.containerProperties.canSeeContentsFromOutside);
-                });
-
-                if (closedOpaqueContainerInPath) {
-                    return "invisible";
-                }
-            }
-
-            return sizeVisibility;
+            if (!observer) return "visible";
+            return itemVisibility(resolvedItem, observer, await getItemContext(DE, resolvedItem, observer));
         },
         newItem(definition) {
-            const id = DE.utils.id.itemIdGenerator(definition.name);
-            return { ...definition, id };
+            return DE.database.newItem(definition);
         },
-        newClonableItemFactory(definitionFn) {
-            return (amount) => {
-                if (amount <= 0) {
-                    return [];
-                }
+        newClonableItemFactory(definitionFn, populate) {
+            return async amount => {
                 const clones = [];
                 for (let i = 0; i < amount; i++) {
-                    const definition = definitionFn();
-                    const newId = DE.utils.id.itemIdGenerator(definition.name);
-                    /** @type {DEItem} */
-                    const newItem = { ...definition, id: newId, containingCharacters: [], ontopCharacters: [] };
-                    clones.push(newItem);
+                    const item = await DE.database.newItem(definitionFn());
+                    if (populate) await populate(item);
+                    clones.push(item);
                 }
                 return clones;
             };
         },
-        cloneItem(item, amount) {
-            if (amount <= 0) {
-                return [];
-            }
-            item = requireItem(DE, item);
+        async cloneItem(item, amount) {
+            if (amount <= 0) return [];
+            const source = await requireItem(DE, item);
+            const children = await loadItemChildren(DE.database, [source]);
+            /** @param {DEItem} original @returns {Promise<DEItem>} */
+            const copy = async original => {
+                const [clone] = await DE.utils.items.shallowCloneItem(original, 1);
+                const lists = children.get(original.id);
+                if (lists) {
+                    for (const child of lists.containing) {
+                        await DE.database.moveItemToBeInsideOfItem((await copy(child)).id, clone.id);
+                    }
+                    for (const child of lists.ontop) {
+                        await DE.database.moveItemToBeOnTopOfItem((await copy(child)).id, clone.id);
+                    }
+                }
+                return clone;
+            };
             const clones = [];
-            for (let i = 0; i < amount; i++) {
-                const newId = DE.utils.id.itemIdGenerator(item.name);
-                /**
-                 * @type {DEItem}
-                 */
-                const newItem = { ...item, id: newId, containing: [], ontop: [], containingCharacters: [], ontopCharacters: [] };
-                if (item.containing) {
-                    for (const containedItem of item.containing) {
-                        const singleClone = DE.utils.items.cloneItem(containedItem, 1)[0];
-                        if (singleClone) {
-                            newItem.containing.push(singleClone);
-                        }
-                    }
-                }
-                if (item.ontop) {
-                    for (const ontopItem of item.ontop) {
-                        const singleClone = DE.utils.items.cloneItem(ontopItem, 1)[0];
-                        if (singleClone) {
-                            newItem.ontop.push(singleClone);
-                        }
-                    }
-                }
-                clones.push(newItem);
-            }
+            for (let i = 0; i < amount; i++) clones.push(await copy(source));
             return clones;
         },
-        shallowCloneItem(item, amount) {
-            if (amount <= 0) {
-                return [];
-            }
-            item = requireItem(DE, item);
-            const clones = [];
-            for (let i = 0; i < amount; i++) {
-                const newId = DE.utils.id.itemIdGenerator(item.name);
-                /**
-                 * @type {DEItem}
-                 */
-                const newItem = { ...item, id: newId, containing: [], ontop: [], containingCharacters: [], ontopCharacters: [] };
-                clones.push(newItem);
-            }
-            return clones;
+        async shallowCloneItem(item, amount) {
+            if (amount <= 0) return [];
+            const { id, ...definition } = await requireItem(DE, item);
+            return DE.utils.items.newClonableItemFactory(() => definition)(amount);
         },
     },
 
@@ -748,22 +557,20 @@ export const deEngineUtilsFn = (DE, engine) => ({
         getLocationSlotById(slotId) {
             return resolveLocationSlot(DE, slotId) || null;
         },
-        getCharacterIdsAtLocationSlot(slot) {
+        async getCharacterIdsAtLocationSlot(slot) {
             const resolvedSlot = resolveLocationSlot(DE, slot);
             if (!resolvedSlot) throw new Error(`Location slot ${slot} not found`);
-            return Object.keys(DE.stateFor).filter(id => {
-                const state = DE.stateFor[id];
-                if ((state.deadEnded && !state.dead) || !DE.characters[id]) return false;
-                const location = getCharacterExactLocation(DE, DE.characters[id]);
-                const slotId = location.itemPath?.[0] === 'slots' ? location.itemPath[1]
-                    : location.beingCarriedById ? DE.stateFor[location.beingCarriedById].locationSlot : state.locationSlot;
-                return slotId === resolvedSlot.id;
-            });
+            const location = Object.values(DE.world.locations).find(location => location.slots[resolvedSlot.id]);
+            if (!location) throw new Error("Unknown location for slot " + resolvedSlot.id);
+            const ids = await DE.database.getAllCharactersAtLocationSlot(location.id, resolvedSlot.id);
+            return ids.filter(id => !DE.stateFor[id].deadEnded || DE.stateFor[id].dead);
         },
-        getRepresentativeItemsAtLocationSlot(slot) {
+        async getRepresentativeItemsAtLocationSlot(slot) {
             const resolvedSlot = resolveLocationSlot(DE, slot);
             if (!resolvedSlot) throw new Error(`Location slot ${slot} not found`);
-            return getRepresentativeItems(resolvedSlot.items);
+            const location = Object.values(DE.world.locations).find(location => location.slots[resolvedSlot.id]);
+            if (!location) throw new Error('Unknown location for slot ' + resolvedSlot.id);
+            return getRepresentativeItems(DE, await DE.database.getItemsDirectlyAtLocationSlot(location.id, resolvedSlot.id));
         },
         async getDescriptionOfLocation(location, inPerspectiveOf) {
             const resolvedLocation = resolveLocation(DE, location);
@@ -814,7 +621,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 const slotsObj = {};
 
                 for (const slot of slots()) {
-                    const slotId = DE.utils.id.locationIdGenerator(slot.name);
+                    const existing = withId && Object.values(DE.world.locations[withId].slots)
+                        .find(existing => existing.name === slot.name && !slotsObj[existing.id]);
+                    const slotId = existing ? existing.id : DE.utils.id.locationIdGenerator(slot.name);
                     slotsObj[slotId] = {
                         ...slot,
                         id: slotId,
@@ -856,7 +665,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         alreadyExistingLocation.slots[slotId] = statefulLocation.slots[slotId];
                     } else {
                         for (const property of Object.keys(statefulLocation.slots[slotId])) {
-                            if (!["id", "state", "internalState", "items"].includes(property)) {
+                            if (!["id", "state", "internalState"].includes(property)) {
                                 // @ts-ignore
                                 alreadyExistingLocation.slots[slotId][property] = statefulLocation.slots[slotId][property];
                             }
@@ -900,23 +709,17 @@ export const deEngineUtilsFn = (DE, engine) => ({
         allWorldCharactersButUser() {
             return Object.keys(DE.stateFor).filter(id => id !== DE.user && !DE.stateFor[id].deadEnded).map(id => DE.characters[id]);
         },
-        currentLocation() {
-            return DE.world.currentLocation;
+        async currentLocation() {
+            if (!DE.characters[DE.user]) return null;
+            return (await DE.database.getCharacterLocationAndLocationSlot(DE.user)).location;
         },
-        currentLocationIsSafe() {
-            return DE.world.locations[DE.world.currentLocation]?.isSafe || false;
+        async currentLocationIsSafe() {
+            const location = await DE.utils.world.currentLocation();
+            return !!location && DE.utils.world.locationIsSafe(location);
         },
-        allCharactersAtLocation(locationId) {
-            locationId = typeof locationId === "string" ? locationId : locationId.id;
-            const result = [];
-            for (const charId of Object.keys(DE.stateFor)) {
-                if (DE.stateFor[charId].location === locationId) {
-                    if (DE.stateFor[charId].deadEnded && !DE.stateFor[charId].dead) continue;
-                    const charRef = DE.characters[charId];
-                    if (charRef) result.push(charRef);
-                }
-            }
-            return result;
+        async allCharactersAtLocation(locationId) {
+            const ids = await DE.database.getAllCharactersAtLocation(typeof locationId === "string" ? locationId : locationId.id);
+            return ids.filter(id => !DE.stateFor[id].deadEnded || DE.stateFor[id].dead).map(id => DE.characters[id]);
         },
         locationIsSafe(locationId) {
             return resolveLocation(DE, locationId)?.isSafe || false;
@@ -924,14 +727,14 @@ export const deEngineUtilsFn = (DE, engine) => ({
     },
 
     characters: {
-        newCharacter(characterDef, scriptGivenId) {
+        async newCharacter(characterDef, scriptGivenId) {
             const actualScriptGivenId = scriptGivenId || characterDef.script + ":" + characterDef.name;
             // Search for an existing character that has the same id
             const existingChar = Object.values(DE.characters).find(c => c.scriptGivenId === actualScriptGivenId);
             if (!existingChar) {
                 const id = DE.utils.id.characterIdGenerator(characterDef.name);
                 const charWithId = { ...characterDef, id, scriptGivenId: actualScriptGivenId };
-                DE.characters[id] = charWithId;
+                await engine.addCharacter(charWithId);
                 return charWithId;
             }
 
@@ -1267,7 +1070,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
         },
         getAllConversationsAtLocation: async function (locationId) {
             // this already removes dead ended characters
-            const allCharactersAtLocation = DE.utils.world.allCharactersAtLocation(locationId);
+            const allCharactersAtLocation = await DE.utils.world.allCharactersAtLocation(locationId);
             const allConversationIds = new Set();
             for (const character of allCharactersAtLocation) {
                 const charState = DE.stateFor[character.id];
@@ -1331,58 +1134,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         throw new Error(`Participant ${participantId} does not have a state in DE.stateFor`);
                     }
                     if (charState) {
-                        let expectedLocationId = charState.location;
-                        let expectedLocationSlotId = charState.locationSlot;
-                        let expectedLocationSlotIdIsRandomlyChosen = false;
-                        if (options.teleportParticipantsTo) {
-                            if (typeof options.teleportParticipantsTo === "string") {
-                                expectedLocationId = options.teleportParticipantsTo;
-                                // pick a random slot in the location
-                                const location = DE.world.locations[expectedLocationId];
-                                if (!location) {
-                                    throw new Error(`Location ${expectedLocationId} does not exist in DE.world.locations`);
-                                }
-                                expectedLocationSlotId = Object.keys(location.slots)[Math.floor(Math.random() * Object.keys(location.slots).length)];
-                                expectedLocationSlotIdIsRandomlyChosen = true;
-                            } else if (Array.isArray(options.teleportParticipantsTo)) {
-                                expectedLocationId = options.teleportParticipantsTo[0];
-                                expectedLocationSlotId = options.teleportParticipantsTo[1];
-                            } else if (typeof options.teleportParticipantsTo === "function") {
-                                const value = options.teleportParticipantsTo(DE.characters[participantId]);
-                                if (typeof value === "string") {
-                                    expectedLocationId = value;
-                                    const location = DE.world.locations[expectedLocationId];
-                                    if (!location) {
-                                        throw new Error(`Location ${expectedLocationId} does not exist in DE.world.locations`);
-                                    }
-                                    expectedLocationSlotId = Object.keys(location.slots)[Math.floor(Math.random() * Object.keys(location.slots).length)];
-                                    expectedLocationSlotIdIsRandomlyChosen = true;
-                                } else if (Array.isArray(value)) {
-                                    expectedLocationId = value[0];
-                                    expectedLocationSlotId = value[1];
-                                } else if (value === null) {
-                                    // do not teleport
-                                } else {
-                                    throw new Error(`Invalid teleportParticipantsTo value for participant ${participantId}`);
-                                }
-                            } else {
-                                throw new Error(`Invalid teleportParticipantsTo value`);
-                            }
-
-                            if (expectedLocationSlotIdIsRandomlyChosen ? (charState.location !== expectedLocationId) : (charState.location !== expectedLocationId || charState.locationSlot !== expectedLocationSlotId)) {
-                                // teleport them
-                                charState.location = expectedLocationId;
-                                charState.locationSlot = expectedLocationSlotId;
-                            }
-                        }
-                        locationsRecord[participantId] = {
-                            // A location-only teleport keeps the current slot when already
-                            // there. Record the actual position, not the unused random slot.
-                            locationId: charState.location,
-                            locationNameAtTheTime: DE.world.locations[charState.location]?.name || "Unknown Location",
-                            locationSlotId: charState.locationSlot,
-                            locationSlotNameAtTheTime: DE.world.locations[charState.location]?.slots?.[charState.locationSlot]?.name || "Unknown Place",
-                        };
+                        locationsRecord[participantId] = await placeConversationParticipant(DE, participantId, options.teleportParticipantsTo);
                     }
                 }
             }
@@ -1872,58 +1624,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     throw new Error(`Participant character state not found for participant ${participantId}`);
                 }
 
-                let expectedLocationId = participantChar.location;
-                let expectedLocationSlotId = participantChar.locationSlot;
-                let expectedLocationSlotIdIsRandomlyChosen = false;
-
-                if (options.teleportParticipantsTo) {
-                    if (typeof options.teleportParticipantsTo === "string") {
-                        expectedLocationId = options.teleportParticipantsTo;
-                        // pick a random slot in the location
-                        const location = DE.world.locations[expectedLocationId];
-                        if (!location) {
-                            throw new Error(`Location ${expectedLocationId} does not exist in DE.world.locations`);
-                        }
-                        expectedLocationSlotId = Object.keys(location.slots)[Math.floor(Math.random() * Object.keys(location.slots).length)];
-                        expectedLocationSlotIdIsRandomlyChosen = true;
-                    } else if (Array.isArray(options.teleportParticipantsTo)) {
-                        expectedLocationId = options.teleportParticipantsTo[0];
-                        expectedLocationSlotId = options.teleportParticipantsTo[1];
-                    } else if (typeof options.teleportParticipantsTo === "function") {
-                        const value = options.teleportParticipantsTo(DE.characters[participantId]);
-                        if (typeof value === "string") {
-                            expectedLocationId = value;
-                            const location = DE.world.locations[expectedLocationId];
-                            if (!location) {
-                                throw new Error(`Location ${expectedLocationId} does not exist in DE.world.locations`);
-                            }
-                            expectedLocationSlotId = Object.keys(location.slots)[Math.floor(Math.random() * Object.keys(location.slots).length)];
-                            expectedLocationSlotIdIsRandomlyChosen = true;
-                        } else if (Array.isArray(value)) {
-                            expectedLocationId = value[0];
-                            expectedLocationSlotId = value[1];
-                        } else if (value === null) {
-                            // do not teleport
-                        } else {
-                            throw new Error(`Invalid teleportParticipantsTo value for participant ${participantId}`);
-                        }
-                    } else {
-                        throw new Error(`Invalid teleportParticipantsTo value`);
-                    }
-                }
-
-                if (expectedLocationSlotIdIsRandomlyChosen ? (participantChar.location !== expectedLocationId) : (participantChar.location !== expectedLocationId || participantChar.locationSlot !== expectedLocationSlotId)) {
-                    // teleport them
-                    participantChar.location = expectedLocationId;
-                    participantChar.locationSlot = expectedLocationSlotId;
-                }
-
-                newLocationsOfParticipants[participantId] = {
-                    locationId: participantChar.location,
-                    locationNameAtTheTime: DE.world.locations[participantChar.location]?.name || "Unknown Location",
-                    locationSlotId: participantChar.locationSlot,
-                    locationSlotNameAtTheTime: DE.world.locations[participantChar.location]?.slots?.[participantChar.locationSlot]?.name || "Unknown Place",
-                };
+                newLocationsOfParticipants[participantId] = await placeConversationParticipant(DE, participantId, options.teleportParticipantsTo);
             }
 
             const currentConversationOfTarget = currentConversationIdOfTarget ? await getConversation(currentConversationIdOfTarget) : null;
@@ -1982,10 +1683,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
             /** @type {Array<{ message: DEConversationMessage }>} */
             const finalConversationeMessages = [];
 
-            messagesToBroadcast.forEach(async m => {
+            for (const m of messagesToBroadcast) {
                 // Keys in stateFor are character ids
                 // this will also filter out dead-ended characters but not dead, we need to filter again
-                const allCharactersInLocation = DE.utils.world.allCharactersAtLocation(m.location).filter(char => {
+                const allCharactersInLocation = (await DE.utils.world.allCharactersAtLocation(m.location)).filter(char => {
                     const charState = DE.stateFor[char.id];
                     return !charState.deadEnded && !charState.dead;
                 }).map(char => char.id);
@@ -2007,7 +1708,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 for (const charId of charactersWithoutConversation) {
                     finalConversationeMessages.push(await DE.utils.conversations.addMessageIntoCharactersConversation(charId, m.message, { unsafeMode: true, ghost: true, lyricism, lyricalEffects, delusionalCharacters }));
                 }
-            });
+            }
 
             return finalConversationeMessages;
         },
@@ -2025,18 +1726,18 @@ export const deEngineUtilsFn = (DE, engine) => ({
         getStoredPerspective(perspectiveId) {
             return DE.database.getPerspectiveById(perspectiveId);
         },
-        getRepresentativeCarrying(char) {
+        async getRepresentativeCarrying(char) {
             const character = requireCharacter(DE, char);
-            return getRepresentativeItems(DE.stateFor[character.id].carrying);
+            return getRepresentativeItems(DE, await DE.database.getCarryingItems(character.id));
         },
-        getRepresentativeWearing(char) {
+        async getRepresentativeWearing(char) {
             const character = requireCharacter(DE, char);
-            return getRepresentativeItems(DE.stateFor[character.id].wearing);
+            return getRepresentativeItems(DE, await DE.database.getWearingItems(character.id));
         },
         whatCanTheyMakeOfAnotherCharacter(char, inPerspectiveOf) {
             return whatCanTheyMakeOfAnotherCharacter(DE, requireCharacter(DE, char), requireCharacter(DE, inPerspectiveOf));
         },
-        canSeeCharacter(char, inPerspectiveOf) {
+        async canSeeCharacter(char, inPerspectiveOf) {
             const target = resolveCharacter(DE, char);
             const observer = resolveCharacter(DE, inPerspectiveOf ?? null);
             if (!target) throw new Error(`Character ${char} not found`);
@@ -2049,20 +1750,12 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return "invisible";
             }
 
-            if (observer) {
-                const observerState = DE.stateFor[observer.id];
-
-                // if the target and observer are not in the same location, then the target is invisible to the observer
-                if (targetState.location !== observerState.location) {
-                    return "invisible";
-                }
-            }
-
             const sizeVisibility = getSizeVisibility(target.weightKg, observer || null);
 
             if (observer) {
-                const characterLocation = getCharacterExactLocation(DE, target);
-                const observerLocation = getCharacterExactLocation(DE, observer);
+                const characterLocation = await getCharacterExactLocation(DE, target);
+                const observerLocation = await getCharacterExactLocation(DE, observer);
+                if (!observerLocation.location || characterLocation.location !== observerLocation.location) return "invisible";
 
                 // if our observer is carrying the target or vice-versa, then they can perceive them regardless of size visibility
                 if (characterLocation.beingCarriedById === observer.id || observerLocation.beingCarriedById === target.id) {
@@ -2147,7 +1840,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
             return false;
         },
-        isAloneWith(char1, char2) {
+        async isAloneWith(char1, char2) {
             if (char1 === null || char2 === null) {
                 console.warn(`Cannot check if alone with because one of the characters is null`);
                 return false;
@@ -2160,9 +1853,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return false;
             }
 
-            // stateFor keyed by character id
-            const char1Location = DE.stateFor[char1Ref.id].location;
-            const char2Location = DE.stateFor[char2Ref.id].location;
+            const { location: char1Location } = await DE.database.getCharacterLocationAndLocationSlot(char1Ref.id);
+            if (!char1Location) return false;
+            const { location: char2Location } = await DE.database.getCharacterLocationAndLocationSlot(char2Ref.id);
+            if (!char2Location) return false;
 
             const char1DeadEnded = DE.stateFor[char1Ref.id].deadEnded && !DE.stateFor[char1Ref.id].dead;
             const char2DeadEnded = DE.stateFor[char2Ref.id].deadEnded && !DE.stateFor[char2Ref.id].dead;
@@ -2176,9 +1870,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return false;
             }
 
-            for (const memberId of Object.keys(DE.stateFor)) {
+            for (const memberId of await DE.database.getAllCharactersAtLocation(char1Location)) {
                 if (memberId !== char1Ref.id && memberId !== char2Ref.id) {
-                    if (DE.stateFor[memberId].location === char1Location && !(DE.stateFor[memberId].deadEnded && !DE.stateFor[memberId].dead)) {
+                    if (!(DE.stateFor[memberId].deadEnded && !DE.stateFor[memberId].dead)) {
                         return false;
                     }
                 }
@@ -2186,14 +1880,15 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             return true;
         },
-        isInPrivateLocation(char) {
+        async isInPrivateLocation(char) {
             const charRef = resolveCharacter(DE, char);
             if (!charRef) {
                 console.warn(`Character reference not found when checking if in private location`);
                 return false;
             }
 
-            const charLocation = DE.stateFor[charRef.id].location;
+            const { location: charLocation } = await DE.database.getCharacterLocationAndLocationSlot(charRef.id);
+            if (!charLocation) return false;
             const locationRef = DE.world.locations[charLocation];
             if (!locationRef) {
                 console.warn(`Location reference for ${charLocation} not found when checking if in private location`);
@@ -2202,7 +1897,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
 
             return locationRef.isPrivate || false;
         },
-        isAroundFriendsOrBetter(char1, options) {
+        async isAroundFriendsOrBetter(char1, options) {
             const char1Ref = resolveCharacter(DE, char1);
             if (!char1Ref) {
                 console.warn(`Character reference not found when checking if around friends or better`);
@@ -2214,12 +1909,13 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return false;
             }
 
-            const char1Location = DE.stateFor[char1Ref.id].location;
+            const { location: char1Location } = await DE.database.getCharacterLocationAndLocationSlot(char1Ref.id);
+            if (!char1Location) return false;
             // excludes may be character id strings or references
             const excludes = options?.exclude || [];
             const excludesAsAssuredArray = (Array.isArray(excludes) ? excludes : [excludes]).map(e => typeof e === "string" ? e : e.id);
 
-            for (const memberId of Object.keys(DE.stateFor)) {
+            for (const memberId of await DE.database.getAllCharactersAtLocation(char1Location)) {
                 const bondTowards = DE.bonds[char1Ref.id].list.find(b => b.towards === memberId);
                 const isFamilyMember = !!bondTowards?.seesAsFamilyRelation;
                 if (!bondTowards) {
@@ -2231,45 +1927,42 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     if (isDeadEndedOrDead) {
                         continue;
                     }
-                    if (DE.stateFor[memberId].location === char1Location) {
-                        const friendsThreshold = char1Ref.bondSystem.bondGraduation(bondTowards.bondValue);
-                        if (["friend", "goodFriend", "closeFriend", "bestFriend"].includes(friendsThreshold)) {
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        },
-        believesIsAroundFamily(char1, options) {
-            const char1Ref = resolveCharacter(DE, char1);
-            if (!char1Ref) {
-                console.warn(`Character reference not found when checking if around family`);
-                return false;
-            }
-
-            const char1Location = DE.stateFor[char1Ref.id].location;
-            const excludes = options?.exclude || [];
-            const excludesAsAssuredArray = (Array.isArray(excludes) ? excludes : [excludes]).map(e => typeof e === "string" ? e : e.id);
-
-            for (const memberId of Object.keys(DE.stateFor)) {
-                if (memberId === char1Ref.id || excludesAsAssuredArray.includes(memberId)) {
-                    continue;
-                }
-                if (DE.stateFor[memberId].location === char1Location) {
-                    const isDeadEndedOrDead = DE.stateFor[memberId].deadEnded;
-                    if (isDeadEndedOrDead) {
-                        continue;
-                    }
-                    const existingBond = DE.bonds[char1Ref.id].list.find(b => b.towards === memberId);
-                    if (existingBond?.seesAsFamilyRelation) {
+                    const friendsThreshold = char1Ref.bondSystem.bondGraduation(bondTowards.bondValue);
+                    if (["friend", "goodFriend", "closeFriend", "bestFriend"].includes(friendsThreshold)) {
                         return true;
                     }
                 }
             }
             return false;
         },
-        isTopNaked(char) {
+        async believesIsAroundFamily(char1, options) {
+            const char1Ref = resolveCharacter(DE, char1);
+            if (!char1Ref) {
+                console.warn(`Character reference not found when checking if around family`);
+                return false;
+            }
+
+            const { location: char1Location } = await DE.database.getCharacterLocationAndLocationSlot(char1Ref.id);
+            if (!char1Location) return false;
+            const excludes = options?.exclude || [];
+            const excludesAsAssuredArray = (Array.isArray(excludes) ? excludes : [excludes]).map(e => typeof e === "string" ? e : e.id);
+
+            for (const memberId of await DE.database.getAllCharactersAtLocation(char1Location)) {
+                if (memberId === char1Ref.id || excludesAsAssuredArray.includes(memberId)) {
+                    continue;
+                }
+                const isDeadEndedOrDead = DE.stateFor[memberId].deadEnded;
+                if (isDeadEndedOrDead) {
+                    continue;
+                }
+                const existingBond = DE.bonds[char1Ref.id].list.find(b => b.towards === memberId);
+                if (existingBond?.seesAsFamilyRelation) {
+                    return true;
+                }
+            }
+            return false;
+        },
+        async isTopNaked(char) {
             if (!char) return false;
 
             const charRef = resolveCharacter(DE, char);
@@ -2284,9 +1977,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return false;
             }
 
-            return !charState.wearing.find((i) => i.wearableProperties?.coversTopNakedness);
+            return isTopNaked(DE, charRef.id);
         },
-        isBottomNaked(char) {
+        async isBottomNaked(char) {
             if (!char) return false;
 
             const charRef = resolveCharacter(DE, char);
@@ -2301,23 +1994,23 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return false;
             }
 
-            return !charState.wearing.find((i) => i.wearableProperties?.coversBottomNakedness);
+            return isBottomNaked(DE, charRef.id);
         },
-        getCarryWeight(char) {
+        async getCarryWeight(char) {
             const charRef = resolveCharacter(DE, char);
             if (!charRef) {
                 console.warn(`Character reference for ${char} not found when checking carry weight`);
                 return 0;
             }
-            return getCharacterWeight(DE, charRef.id).weight;
+            return (await getCharacterWeight(DE, charRef.id)).weight;
         },
-        getCarryVolume(char) {
+        async getCarryVolume(char) {
             const charRef = resolveCharacter(DE, char);
             if (!charRef) {
                 console.warn(`Character reference for ${char} not found when checking carry volume`);
                 return 0;
             }
-            return getCharacterVolume(DE, charRef.id).volume;
+            return (await getCharacterVolume(DE, charRef.id)).volume;
         },
         getPowerLevel(char) {
             const charRef = resolveCharacter(DE, char);
@@ -2373,33 +2066,35 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
             return charState.deadEnded;
         },
-        isIndoors(char) {
+        async isIndoors(char) {
             const charRef = resolveCharacter(DE, char);
             if (!charRef) {
                 console.warn(`Character reference for ${char} not found when checking if indoors`);
                 return false;
             }
-            const locationOfChar = DE.stateFor[charRef.id].location;
+            const { location: locationOfChar } = await DE.database.getCharacterLocationAndLocationSlot(charRef.id);
+            if (!locationOfChar) return false;
             const locationInfo = DE.world.locations[locationOfChar];
             return locationInfo ? locationInfo.isIndoors : false;
         },
-        isOutdoors(char) {
+        async isOutdoors(char) {
             const charRef = resolveCharacter(DE, char);
             if (!charRef) {
                 console.warn(`Character reference for ${char} not found when checking if outdoors`);
                 return false;
             }
-            const locationOfChar = DE.stateFor[charRef.id].location;
+            const { location: locationOfChar } = await DE.database.getCharacterLocationAndLocationSlot(charRef.id);
+            if (!locationOfChar) return false;
             const locationInfo = DE.world.locations[locationOfChar];
             return locationInfo ? !locationInfo.isIndoors : false;
         },
-        hasItem(char, item) {
+        async hasItem(char, item) {
             const charRef = resolveCharacter(DE, char);
             if (!charRef) {
                 console.warn(`Character reference for ${char} not found when checking if has item ${typeof item === "string" ? item : item.id}`);
                 return false;
             }
-            return DE.stateFor[charRef.id].carrying.some(carried => typeof item === "string"
+            return (await DE.database.getCarryingItems(charRef.id)).some(carried => typeof item === "string"
                 ? carried.name === item || carried.id === item
                 : carried.id === item.id);
         },
@@ -2929,7 +2624,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return;
             }
 
-            // stateFor keyed by character id
             let activeState = DE.stateFor[characterRef.id].states.find(s => s.state === stateName);
 
             const conflictingActiveStates = DE.stateFor[characterRef.id].states.filter(s => s.intensity > 0 && DE.characters[characterRef.id].stateDefinitions[s.state].conflictStates.includes(stateName));
@@ -3340,17 +3034,17 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
             return "<" + ourChar.id + ":" + nameGiven + ">";
         },
-        formatItemName(item, inPerspectiveOf, options) {
-            item = requireItem(DE, item);
-            const visibility = options?.alwaysVisible ? "visible" : DE.utils.items.canSeeItem(item, inPerspectiveOf);
+        async formatItemName(item, inPerspectiveOf, options) {
+            item = await requireItem(DE, item);
+            const visibility = options?.alwaysVisible ? "visible" : await DE.utils.items.canSeeItem(item, inPerspectiveOf);
             const observer = resolveCharacter(DE, inPerspectiveOf ?? null);
-            if (visibility !== "visible" && !isItemCarriedOrWorn(DE, item, observer)) {
+            if (visibility !== "visible" && !await isItemCarriedOrWorn(DE, item, observer)) {
                 const label = visibility === "invisible" || !observer ? "invisible item" : getPerceivedItemLabel(item, observer);
                 let nameGiven = options?.type === "definite" ? "the " + label : (/^[aeiou]/i.test(label) ? "an " : "a ") + label;
                 if (options?.capitalize) nameGiven = nameGiven.charAt(0).toUpperCase() + nameGiven.slice(1);
                 return options?.justName ? nameGiven : "<" + item.id + ":" + nameGiven + ">";
             }
-            const nameGiven = utilItemCount(DE, null, item.oneOfAKind || false, item.common, item.owner, options?.amount || 1, item.name, item.id, options?.capitalize, options?.type === "definite", options?.type === "plain");
+            const nameGiven = formatItemCount(item.oneOfAKind || false, item.owner, options?.amount || 1, item.name, options?.capitalize, options?.type === "definite", options?.type === "plain");
             return options?.justName ? nameGiven : "<" + item.id + ":" + nameGiven + ">";
         },
         formatLocationName(location, inPerspectiveOf, options) {
@@ -3442,7 +3136,7 @@ async function makeCharacterConversationStoryMasterMessage(deObject, stateName, 
     } else {
         const participantIds = conversation.participants;
         for (const participantId of participantIds) {
-            const whatCanTheyMakeOf = whatCanTheyMakeOfAnotherCharacter(deObject, character, deObject.characters[participantId]);
+            const whatCanTheyMakeOf = await whatCanTheyMakeOfAnotherCharacter(deObject, character, deObject.characters[participantId]);
 
             if (whatCanTheyMakeOf.canTellStates) {
                 canOnlyBeSeenBy.push(participantId);
@@ -3586,7 +3280,7 @@ async function onStateTriggeredOnCharacter(deObject, character, stateName) {
             await makeCharacterConversationStoryMasterMessage(deObject, stateName, characterStateDescription, character, `${characterName} is forever gone.\n\n${deadEndPotential}.`);
         }
 
-        markCharacterAsDeadEnded(deObject, character, deadEndPotential, characterStateDescription.deadEndIsDeath || false);
+        await markCharacterAsDeadEnded(deObject, character, deadEndPotential, characterStateDescription.deadEndIsDeath || false);
     }
 }
 
@@ -3597,7 +3291,7 @@ async function onStateTriggeredOnCharacter(deObject, character, stateName) {
  * @param {string} reason 
  * @param {boolean} isDeath 
  */
-export function markCharacterAsDeadEnded(deObject, character, reason, isDeath) {
+export async function markCharacterAsDeadEnded(deObject, character, reason, isDeath) {
     deObject.stateFor[character.id].deadEnded = true;
     deObject.stateFor[character.id].dead = isDeath;
     deObject.stateFor[character.id].deadEndReason = reason;
@@ -3606,41 +3300,8 @@ export function markCharacterAsDeadEnded(deObject, character, reason, isDeath) {
         console.log(`The user character ${character.name} has reached a dead-end: ${reason}, game over.`);
     }
 
-    if (!isDeath && deObject.stateFor[character.id].location) {
-        console.log(`Character ${character.name} has reached a dead-end: ${reason}`);
-        /**
-         * Removes the character from any item list.
-         * @param {DEItem[]} items 
-         */
-        const removeCharFromAnyItemList = (items) => {
-            for (const item of items) {
-                if (item.containingCharacters.some(c => c.id === character.id)) {
-                    item.containingCharacters = item.containingCharacters.filter((char) => char.id !== character.id);
-                }
-                if (item.ontopCharacters.some(c => c.id === character.id)) {
-                    item.ontopCharacters = item.ontopCharacters.filter((char) => char.id !== character.id);
-                }
-                removeCharFromAnyItemList(item.containing);
-                removeCharFromAnyItemList(item.ontop);
-            }
-        };
-
-        // yes the removal only happens at the current slot because that is exactly where the character should be
-        // if it is somewhere else that is up to some state corruption more than anything else
-        removeCharFromAnyItemList(deObject.world.locations[deObject.stateFor[character.id].location].slots[deObject.stateFor[character.id].locationSlot].items);
-
-        for (const charId in deObject.characters) {
-            const otherCharacterState = deObject.stateFor[charId];
-            if (otherCharacterState.location === deObject.stateFor[character.id].location && otherCharacterState.locationSlot === deObject.stateFor[character.id].locationSlot) {
-                removeCharFromAnyItemList(otherCharacterState.carrying);
-                removeCharFromAnyItemList(otherCharacterState.wearing);
-                if (otherCharacterState.carryingCharactersDirectly.some(c => c.id === character.id)) {
-                    otherCharacterState.carryingCharactersDirectly = otherCharacterState.carryingCharactersDirectly.filter((c) => c.id !== character.id);
-                }
-            }
-        }
-    } else {
-
+    if (!isDeath) {
+        await deObject.database.moveCharacterToUnplaced(character.id);
     }
 
     deObject.party = deObject.party.filter((charId) => charId !== character.id);
@@ -3829,4 +3490,37 @@ export async function onStateRelievedOnCharacter(deObject, character, stateName)
             }
         }
     }
+}
+
+
+/**
+ * @param {DEObject} DE
+ * @param {string} participantId
+ * @param {string | [string, string] | ((participant: DECompleteCharacterReference) => string | [string, string] | null)} [teleport]
+ */
+async function placeConversationParticipant(DE, participantId, teleport) {
+    const destination = typeof teleport === "function" ? teleport(DE.characters[participantId]) : teleport;
+    if (destination != null && typeof destination !== "string" && !Array.isArray(destination)) {
+        throw new Error("Invalid conversation destination.");
+    }
+    let { location, locationSlot } = await DE.database.getCharacterLocationAndLocationSlot(participantId);
+    if (destination != null) {
+        const [nextLocation, nextSlot] = typeof destination === "string" ? [destination, null] : destination;
+        if (nextLocation !== location || (typeof destination !== "string" && nextSlot !== locationSlot)) {
+            const slots = Object.keys(DE.world.locations[nextLocation]?.slots ?? {});
+            const slot = typeof destination === "string" ? slots[Math.floor(Math.random() * slots.length)] : nextSlot;
+            if (!slot) throw new Error("Conversation destination requires a valid slot.");
+            await DE.database.moveCharacterToLocationSlot(participantId, nextLocation, slot);
+            location = nextLocation;
+            locationSlot = slot;
+        }
+    }
+    if (!location || !locationSlot) throw new Error("Unplaced conversation participant " + participantId);
+    const place = DE.world.locations[location];
+    return {
+        locationId: location,
+        locationNameAtTheTime: place.name,
+        locationSlotId: locationSlot,
+        locationSlotNameAtTheTime: place.slots[locationSlot].name,
+    };
 }

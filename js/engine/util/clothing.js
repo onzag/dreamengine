@@ -97,42 +97,26 @@ function buildClothingSearchOrder(world, startLocationId) {
 }
 
 /**
- * Recursively collects all items from an item tree (containing + ontop) that
- * satisfy `matchFn`.
- * @param {DEItem} item
- * @param {(item: DEItem) => boolean} matchFn
- * @param {DEItem[]} out
- */
-function collectMatchingItems(item, matchFn, out) {
-    if (matchFn(item)) out.push(item);
-    for (const child of item.containing) collectMatchingItems(child, matchFn, out);
-    for (const child of item.ontop) collectMatchingItems(child, matchFn, out);
-}
-
-/**
  * Searches every location in `searchOrder` for an item that satisfies `matchFn`.
  * Items within each location are checked in a randomised order so different
  * calls return variety even when the same location is visited.
  *
- * @param {DEWorld} world
+ * @param {DEObject} DE
  * @param {string[]} searchOrder
  * @param {(item: DEItem) => boolean} matchFn
- * @returns {DEItem | null}
+ * @returns {Promise<DEItem | null>}
  */
-function findClothingItem(world, searchOrder, matchFn) {
+async function findClothingItem(DE, searchOrder, matchFn) {
     for (const locationId of searchOrder) {
-        const location = world.locations[locationId];
+        const location = DE.world.locations[locationId];
         if (!location) continue;
 
-        /**
-         * @type {DEItem[]}
-         */
-        const candidates = [];
+        const roots = [];
         for (const slot of Object.values(location.slots)) {
-            for (const item of slot.items) {
-                collectMatchingItems(item, matchFn, candidates);
-            }
+            roots.push(...await DE.database.getItemsDirectlyAtLocationSlot(locationId, slot.id));
         }
+        const descendants = await DE.database.getItemDescendants(roots.map(item => item.id));
+        const candidates = [...roots, ...descendants.map(entry => entry.item)].filter(matchFn);
 
         if (candidates.length > 0) {
             return candidates[Math.floor(Math.random() * candidates.length)];
@@ -142,20 +126,31 @@ function findClothingItem(world, searchOrder, matchFn) {
 }
 
 /**
- * @param {DEUtils} utils
+ * @param {DEObject} DE
  * @param {DEItem} item 
  * @param {DECompleteCharacterReference} character
  * @param {"tight" | "loose" | "normal"} fitment
  */
-export function resizeClothingItem(utils, item, character, fitment) {
-    const newItem = utils.items.cloneItem(item, 1)[0];
-    if (!newItem.wearableProperties) return newItem; // narrows type; structuredClone doesn't carry through the guard above
+export async function resizeClothingItem(DE, item, character, fitment) {
+    const [clone] = await DE.utils.items.cloneItem(item, 1);
+    adjustFit(clone, character, fitment);
+    await DE.database.updateItem(clone.id, { wearableProperties: clone.wearableProperties });
+    return clone;
+}
+
+/**
+ * @param {DEItem} newItem
+ * @param {DECompleteCharacterReference} character
+ * @param {"tight" | "loose" | "normal"} fitment
+ */
+function adjustFit(newItem, character, fitment) {
+    if (!newItem.wearableProperties) return;
     const idealWeightForItem = (newItem.wearableProperties.volumeRangeMaxLiters + newItem.wearableProperties.volumeRangeMinLiters) / 2;
     const step = (newItem.wearableProperties.volumeRangeMaxLiters - newItem.wearableProperties.volumeRangeMinLiters);
     const scaleFactor = character.weightKg / idealWeightForItem;
     if (fitment === "normal") {
         const alreadyFits = character.weightKg >= newItem.wearableProperties.volumeRangeMinLiters && character.weightKg <= newItem.wearableProperties.volumeRangeMaxLiters;
-        if (alreadyFits) return newItem;
+        if (alreadyFits) return;
         newItem.wearableProperties.volumeRangeMaxLiters *= scaleFactor;
         newItem.wearableProperties.volumeRangeMinLiters *= scaleFactor;
         newItem.wearableProperties.volumeRangeFlexibilityLeewaySnug *= scaleFactor;
@@ -166,7 +161,7 @@ export function resizeClothingItem(utils, item, character, fitment) {
             const actualMinWeightForItem = newItem.wearableProperties.volumeRangeMinLiters - newItem.wearableProperties.volumeRangeFlexibilityLeewaySnug;
 
             const alreadyFitsTightly = character.weightKg > actualMinWeightForItem && character.weightKg < actualMaxWeightForItem;
-            if (alreadyFitsTightly) return newItem;
+            if (alreadyFitsTightly) return;
 
             const idealTightWeightForItem = (actualMaxWeightForItem + actualMinWeightForItem) / 2;
             const tightScaleFactor = character.weightKg / idealTightWeightForItem;
@@ -188,7 +183,7 @@ export function resizeClothingItem(utils, item, character, fitment) {
             const actualMinWeightForItem = newItem.wearableProperties.volumeRangeMaxLiters;
 
             const alreadyFitsLoosely = character.weightKg > actualMinWeightForItem && character.weightKg < actualMaxWeightForItem;
-            if (alreadyFitsLoosely) return newItem;
+            if (alreadyFitsLoosely) return;
 
             const idealLooseWeightForItem = (actualMaxWeightForItem + actualMinWeightForItem) / 2;
             const looseScaleFactor = character.weightKg / idealLooseWeightForItem;
@@ -205,23 +200,26 @@ export function resizeClothingItem(utils, item, character, fitment) {
             newItem.wearableProperties.volumeRangeFlexibilityLeewayLoose *= looseScaleFactor;
         }
     }
-    return newItem;
 }
 
 /**
- * @param {DEUtils} utils
+ * @param {DEObject} DE
  * @param {DECompleteCharacterReference} character
- * @param {DEStateForCharacter} charState
- * @param {DEWorld} world
  * @param {"tight" | "loose" | "normal"} fitment
  */
-export function giveCharacterRandomClothing(utils, character, charState, world, fitment) {
-    let isNotWearingBottomClothes = !charState.wearing.some(item => item.wearableProperties?.coversBottomNakedness && !item.wearableProperties.underwear);
-    let isNotWearingBottomUnderwear = !charState.wearing.some(item => item.wearableProperties?.coversBottomNakedness && item.wearableProperties.underwear);
-    let isNotWearingTopClothes = !charState.wearing.some(item => item.wearableProperties?.coversTopNakedness && !item.wearableProperties.underwear);
+export async function giveCharacterRandomClothing(DE, character, fitment) {
+    const wearing = await DE.database.getWearingItems(character.id);
+    /** @param {DEItem} item */
+    async function wear(item) {
+        const clone = await resizeClothingItem(DE, item, character, fitment);
+        await DE.database.moveItemToBeWornByCharacter(clone.id, character.id);
+    }
+    let isNotWearingBottomClothes = !wearing.some(item => item.wearableProperties?.coversBottomNakedness && !item.wearableProperties.underwear);
+    let isNotWearingBottomUnderwear = !wearing.some(item => item.wearableProperties?.coversBottomNakedness && item.wearableProperties.underwear);
+    let isNotWearingTopClothes = !wearing.some(item => item.wearableProperties?.coversTopNakedness && !item.wearableProperties.underwear);
 
     // we don't want to give a male or ambiguous character top underwear so it defaults to true for male
-    let isNotWearingTopUnderwear = character.genderAppearance <= 0.75 ? false : !charState.wearing.some(item => item.wearableProperties?.coversTopNakedness && item.wearableProperties.underwear);
+    let isNotWearingTopUnderwear = character.genderAppearance <= 0.75 ? false : !wearing.some(item => item.wearableProperties?.coversTopNakedness && item.wearableProperties.underwear);
 
     /**
      * Returns true when the item's preferred gender is compatible with this character.
@@ -237,10 +235,12 @@ export function giveCharacterRandomClothing(utils, character, charState, world, 
         return preferred === "male" ? character.genderAppearance <= 0.25 : preferred === "female" ? character.genderAppearance >= 0.75 : true;
     };
 
-    const searchOrder = buildClothingSearchOrder(world, charState.location);
+    const { location } = await DE.database.getCharacterLocationAndLocationSlot(character.id);
+    if (!location) return;
+    const searchOrder = buildClothingSearchOrder(DE.world, location);
 
     if (isNotWearingBottomClothes) {
-        let item = findClothingItem(world, searchOrder, (item) =>
+        let item = await findClothingItem(DE, searchOrder, (item) =>
             !!item.wearableProperties &&
             item.wearableProperties.coversBottomNakedness &&
             !item.wearableProperties.underwear &&
@@ -250,7 +250,7 @@ export function giveCharacterRandomClothing(utils, character, charState, world, 
         );
         if (!item && fitment !== "normal") {
             // If we didn't find a tight/loose bottom clothing item, try again without the fitment requirement.
-            item = findClothingItem(world, searchOrder, (item) =>
+            item = await findClothingItem(DE, searchOrder, (item) =>
                 !!item.wearableProperties &&
                 item.wearableProperties.coversBottomNakedness &&
                 !item.wearableProperties.underwear &&
@@ -259,7 +259,7 @@ export function giveCharacterRandomClothing(utils, character, charState, world, 
             );
         }
         if (item) {
-            charState.wearing.push(resizeClothingItem(utils, item, character, fitment));
+            await wear(item);
             if (item.wearableProperties?.coversTopNakedness) {
                 isNotWearingTopClothes = false;
             }
@@ -267,7 +267,7 @@ export function giveCharacterRandomClothing(utils, character, charState, world, 
     }
 
     if (isNotWearingBottomUnderwear) {
-        const item = findClothingItem(world, searchOrder, (item) =>
+        const item = await findClothingItem(DE, searchOrder, (item) =>
             !!item.wearableProperties &&
             item.wearableProperties.coversBottomNakedness &&
             item.wearableProperties.underwear &&
@@ -275,7 +275,7 @@ export function giveCharacterRandomClothing(utils, character, charState, world, 
             isGenderCompatible(item)
         );
         if (item) {
-            charState.wearing.push(resizeClothingItem(utils, item, character, fitment));
+            await wear(item);
             if (item.wearableProperties?.coversTopNakedness) {
                 isNotWearingTopUnderwear = false;
             }
@@ -283,7 +283,7 @@ export function giveCharacterRandomClothing(utils, character, charState, world, 
     }
 
     if (isNotWearingTopClothes) {
-        let item = findClothingItem(world, searchOrder, (item) =>
+        let item = await findClothingItem(DE, searchOrder, (item) =>
             !!item.wearableProperties &&
             item.wearableProperties.coversTopNakedness &&
             !item.wearableProperties.underwear &&
@@ -293,7 +293,7 @@ export function giveCharacterRandomClothing(utils, character, charState, world, 
         );
         if (!item && fitment !== "normal") {
             // If we didn't find a tight/loose top clothing item, try again without the fitment requirement.
-            item = findClothingItem(world, searchOrder, (item) =>
+            item = await findClothingItem(DE, searchOrder, (item) =>
                 !!item.wearableProperties &&
                 item.wearableProperties.coversTopNakedness &&
                 !item.wearableProperties.underwear &&
@@ -301,20 +301,20 @@ export function giveCharacterRandomClothing(utils, character, charState, world, 
                 isGenderCompatible(item)
             );
         }
-        if (item) charState.wearing.push(resizeClothingItem(utils, item, character, fitment));
+        if (item) await wear(item);
     }
 
     // Top underwear (e.g. bras) is only relevant for non-male characters.
     // isNotWearingTopUnderwear is always true for males (see above), so the
     // extra gender guard here is what actually prevents males from receiving it.
     if (isNotWearingTopUnderwear) {
-        const item = findClothingItem(world, searchOrder, (item) =>
+        const item = await findClothingItem(DE, searchOrder, (item) =>
             !!item.wearableProperties &&
             item.wearableProperties.coversTopNakedness &&
             item.wearableProperties.underwear &&
             !item.wearableProperties.noRandomClothingSpawn &&
             isGenderCompatible(item)
         );
-        if (item) charState.wearing.push(resizeClothingItem(utils, item, character, fitment));
+        if (item) await wear(item);
     }
 }

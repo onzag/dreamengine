@@ -117,12 +117,12 @@ export function loadItemGroups(node, context) {
     const groups = [];
     if (item.containerProperties || item.containing.length || item.containingCharacters.length || item.contentsIsUnclear) {
         const items = item.canSeeContents
-            ? [...item.containing.map(item => itemNode(item)), ...characterNodes(item.containingCharacters, context)] : [];
+            ? [...item.containing.map(item => itemNode(item)), ...characterNodes(item.containingCharacters.map(entry => entry.id), context)] : [];
         groups.push({ label: 'Inside', items, message: item.contentsIsUnclear ||
             (!item.canSeeContents ? 'Cannot see inside.' : items.length ? '' : 'There are no items or characters inside.') });
     }
     const items = item.canSeeOntop
-        ? [...item.ontop.map(item => itemNode(item)), ...characterNodes(item.ontopCharacters, context)] : [];
+        ? [...item.ontop.map(item => itemNode(item)), ...characterNodes(item.ontopCharacters.map(entry => entry.id), context)] : [];
     if (items.length || item.ontopIsUnclear || item.maxVolumeOnTopLiters || item.maxWeightOnTopKg) {
         groups.push({ label: 'On top', items, message: item.ontopIsUnclear ||
             (!item.canSeeOntop ? 'Cannot see what is on top.' : items.length ? '' : 'There are no items or characters on top.') });

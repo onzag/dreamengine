@@ -13,11 +13,18 @@ export const commands = {
                 throw new Error("DEngine not initialized");
             }
 
-            return `You are at: ${engine.deObject.utils.templates.formatLocationName(engine.deObject.world.currentLocation, engine.deObject.user)}, at the slot: ${engine.deObject.utils.templates.formatLocationSlotName(engine.deObject.world.locations[engine.deObject.world.currentLocation].slots[engine.deObject.world.currentLocationSlot], engine.deObject.user, { type: "default" })}\n\n` +
-                // @ts-ignore
-                (await engine.deObject.world.locations[engine.deObject.world.currentLocation].description.execute(engine.deObject, engine.userCharacter, undefined, undefined, undefined, undefined) || "No location description available.") + "\n\n" +
-                // @ts-ignore
-                (await engine.deObject.world.locations[engine.deObject.world.currentLocation].slots[engine.deObject.world.currentLocationSlot].description.execute(engine.deObject, engine.userCharacter, undefined, undefined, undefined, undefined) || "No slot description available.");
+            const { location: locationId, locationSlot } = await engine.deObject.database.getCharacterLocationAndLocationSlot(engine.deObject.user);
+            if (!locationId) return "You are unplaced.";
+            const DE = engine.deObject;
+            const location = DE.world.locations[locationId];
+            const slot = location.slots[locationSlot];
+            const info = { char: DE.characters[DE.user] };
+            const placeDescription = typeof location.description === "string" ? location.description : await location.description(info);
+            const slotDescription = typeof slot.description === "string" ? slot.description : await slot.description(info);
+            const placeName = DE.utils.templates.formatLocationName(locationId, DE.user);
+            const slotName = DE.utils.templates.formatLocationSlotName(slot, DE.user, { type: "default" });
+            return [`You are at: ${placeName}, at the slot: ${slotName}`, placeDescription || "No location description available.",
+                slotDescription || "No slot description available."].join("\n\n");
         },
         help: "Displays your current location in the world.",
         cheat: false,
@@ -43,10 +50,12 @@ export const commands = {
             if (!engine.deObject.user) {
                 throw new Error("DEngine has no user character defined");
             }
-            const currentLocation = engine.deObject.world.locations[engine.deObject.world.currentLocation];
+            const { location: locationId, locationSlot } = await engine.deObject.database.getCharacterLocationAndLocationSlot(engine.deObject.user);
+            if (!locationId) return "You are unplaced.";
+            const currentLocation = engine.deObject.world.locations[locationId];
             const currentWeather = currentLocation.internalState.currentWeather;
-            const isSheltered = await isCharacterShelteredFromWeather(engine.deObject, engine.deObject.characters[engine.deObject.user], currentWeather, engine.deObject.world.currentLocation, engine.deObject.world.currentLocationSlot);
-            const weatherSystem = getWeatherSystemForLocationAndWeather(engine.deObject, engine.deObject.world.currentLocation, currentWeather);
+            const isSheltered = await isCharacterShelteredFromWeather(engine.deObject, engine.deObject.characters[engine.deObject.user], currentWeather, locationId, locationSlot);
+            const weatherSystem = getWeatherSystemForLocationAndWeather(engine.deObject, locationId, currentWeather);
             if (isSheltered.fullySheltered) {
                 const noEffectDescription = typeof weatherSystem.noEffectDescription === "string" ? weatherSystem.noEffectDescription : await weatherSystem.noEffectDescription({
                     char: engine.deObject.characters[engine.deObject.user],
@@ -167,10 +176,8 @@ export const commands = {
             if (!character) {
                 return `Character "${characterId}" not found. Use /id <name> to look up a character's id.`;
             }
-            const stateOfCharacter = engine.deObject.stateFor[characterId];
-            if (!stateOfCharacter) {
-                return `No state found for character "${characterId}".`;
-            }
+            const stateOfCharacter = await engine.deObject.database.getCharacterLocationAndLocationSlot(characterId);
+            if (!stateOfCharacter.location) return character.name + " is unplaced.";
             return `"${character.name}" (${characterId}) is currently at: ${stateOfCharacter.location}, at the slot: ${stateOfCharacter.locationSlot}.`;
         },
         help: "Displays the current location of a character in the world by their character id.",
@@ -367,7 +374,8 @@ export const commands = {
                 const character = engine.deObject.characters[charId];
                 if (character.name.toLowerCase() === searchName.toLowerCase()) {
                     const state = engine.deObject.stateFor[charId];
-                    const location = state ? `${state.location} (slot: ${state.locationSlot})` : "unknown location";
+                    const position = await engine.deObject.database.getCharacterLocationAndLocationSlot(charId);
+                    const location = position.location ? `${position.location} (slot: ${position.locationSlot})` : "unplaced";
                     const status = state?.deadEnded ? " [DEAD ENDED]" : state?.dead ? " [DEAD]" : "";
                     results.push(`ID: ${charId}\n  Name: ${character.name}\n  Location: ${location}${status}`);
                 }

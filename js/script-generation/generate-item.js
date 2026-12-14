@@ -5,7 +5,7 @@ import { DEngine } from '../engine/index.js';
  * @param {import('./base.js').ScriptTypeGenerator} scriptgenerator
  * @param {import('./base.js').ScriptTypeGuider} guider
  * @param {{forceClothing: boolean}} options
- * @return {Promise<DEItem>}
+ * @return {Promise<Omit<DEItem, "id">>}
  */
 export async function generateItem(engine, scriptgenerator, guider, options) {
     const inferenceAdapter = engine.inferenceAdapter;
@@ -38,7 +38,7 @@ export async function generateItem(engine, scriptgenerator, guider, options) {
     }
 
     /**
-     * @type {DEItem}
+     * @type {Omit<DEItem, "id">}
      */
     const baseItem = {
         owner: null,
@@ -46,14 +46,11 @@ export async function generateItem(engine, scriptgenerator, guider, options) {
         volumeLiters: 0,
         weightKg: 0,
         name: "Unnamed Item",
-        amount: 1,
+        common: true,
+        metadata: {},
         description: "No description",
-        containing: [],
-        ontop: [],
-        containingCharacters: [],
         maxVolumeOnTopLiters: 0,
         maxWeightOnTopKg: 0,
-        ontopCharacters: [],
     };
 
     const firstQuestion = options.forceClothing ? "What is the name of the clothing item?" : "What is the name of the item?";

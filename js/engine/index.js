@@ -1,3 +1,4 @@
+import { loadItemChildren } from "./util/items.js";
 import { emotions } from "./util/emotions.js";
 import { consumeAccumulatedSideEffectsReadyFunctions, deEngineUtilsFn } from "./utils.js";
 import { commands } from "./commands.js";
@@ -5,7 +6,7 @@ import { BaseInferenceAdapter } from "./inference/base.js";
 import calculateStateChange from "./gears/state-change.js";
 import calculateBondsChange from "./gears/bond-change.js";
 import learnNames from "./gears/name-learn.js";
-import { getCharacterVolume, getCharacterWeight, getItemVolume, getItemWeight, getWearableFitment, locationPathToMessage } from "./util/weight-and-volume.js";
+import { getCharacterVolume, getCharacterWeight, getItemVolume, getItemWeight } from "./util/weight-and-volume.js";
 import { DEJSEngine } from "../jsengine/index.js";
 import calculatePostureChange from "./gears/posture-change.js";
 import { rerollWorldWeather, timeForwardsToNewTime } from "./gears/time-forwards.js";
@@ -163,6 +164,7 @@ export function createCharacterFromUser(user) {
             interactions: {
                 fewMemories: "",
                 noMemories: "",
+                noMemoriesButBond: "",
             },
         },
         bondSystem: {
@@ -352,6 +354,8 @@ export class DEngine {
      */
     setDataManager(dataManager) {
         this.dataManager = dataManager;
+        // Resolve character and slot IDs against the current world, including after rollback.
+        dataManager.getLiveDE = () => this.deObject;
     }
 
     /**
@@ -396,20 +400,7 @@ export class DEngine {
             await this.jsEngine.importScript("@ROOT", script.split("/")[0] || '', script.split("/")[1] || '');
         }
 
-        await this.runInitializationScripts();
-
-        const hasStartedClock = !!this.deObject.world.selectedScene;
-        if (hasStartedClock) {
-            /**
-             * @type {Array<{script: DEScript, scriptKey: string}>}
-             */
-            const allScripts =
-                // @ts-ignore typescript bugs
-                this.jsEngine.scriptOrder.map(scriptKey => ({ script: this.jsEngine.scriptCache[scriptKey], scriptKey }));
-            await this.callFunctionInScripts(allScripts, (script) => `Running onWorldClockReady for script ${script.scriptKey}`, "onWorldClockReady", { untilTrue: false }, this.deObject);
-        }
-
-        this.initialized = true;
+        await this.runInitializationScripts(false);
     }
 
     /**
@@ -480,8 +471,6 @@ export class DEngine {
                 metadata: {},
                 name: "Unnamed World",
                 connections: {},
-                currentLocation: /** @type {string} */ (/** @type {unknown} */ (null)),
-                currentLocationSlot: /** @type {string} */ (/** @type {unknown} */ (null)),
                 scenes: {},
                 initialScenes: [],
                 locations: {},
@@ -518,7 +507,6 @@ export class DEngine {
             stability: 0,
             counters: {
                 characters: 0,
-                itemId: {},
                 locationId: {},
             },
             userMode,
@@ -547,7 +535,7 @@ export class DEngine {
             throw new Error("JS Engine not set, cannot import scripts");
         }
 
-        await this.runInitializationScripts();
+        await this.runInitializationScripts(true);
     }
 
     async endSimulation() {
@@ -580,8 +568,6 @@ export class DEngine {
         }
 
         this.deObject.user = characterId;
-        this.deObject.world.currentLocation = this.deObject.stateFor[characterId].location;
-        this.deObject.world.currentLocationSlot = this.deObject.stateFor[characterId].locationSlot;
 
         this.informDEObjectUpdated();
     }
@@ -633,6 +619,7 @@ export class DEngine {
         }
 
         this.deObject = this.deObjectSafeBackup;
+        this.deObject.utils = deEngineUtilsFn(this.deObject, this);
         this.deObjectSafeBackup = null;
         await this.dataManager.rollbackTransaction();
     }
@@ -763,12 +750,44 @@ export class DEngine {
         return { handled };
     }
 
-    async runInitializationScripts() {
+    /**
+     * Initialization and standalone commands can access items outside a scene turn.
+     * @template T
+     * @param {() => Promise<T>} operation
+     */
+    async withEngineTransaction(operation) {
+        const db = this.getDEObject().database;
+        if (db.hasActiveTransaction()) return operation();
+        await db.newTransaction();
+        try {
+            const result = await operation();
+            await db.commitTransaction();
+            return result;
+        } catch (error) {
+            if (db.hasActiveTransaction()) await db.rollbackTransaction();
+            throw error;
+        }
+    }
+
+    /** @param {boolean} isNewGame */
+    async runInitializationScripts(isNewGame) {
+        await this.withEngineTransaction(() => this.initializeWorld(isNewGame));
+        this.initialized = true;
+    }
+
+    /** @param {boolean} isNewGame */
+    async initializeWorld(isNewGame) {
         if (!this.deObject) {
             throw new Error("DEngine not initialized");
         } else if (!this.jsEngine) {
             throw new Error("JS Engine not set, cannot run initialization scripts");
         }
+        const db = this.deObject.database;
+        const savedCharacters = new Set(isNewGame ? [] : Object.keys(this.deObject.characters));
+        if (isNewGame && this.deObject.characters[this.deObject.user]) {
+            await db.moveCharacterToUnplaced(this.deObject.user);
+        }
+
         const orderOfExecution = [
             "world",
             "characters",
@@ -793,7 +812,7 @@ export class DEngine {
                 throw new Error(`At least one script of type ${type} is required.`);
             }
 
-            await this.callFunctionInScripts(scripts, (script) => `Initializing script ${script.scriptKey} of type ${type}`, "initialize", { untilTrue: false }, this.deObject);
+            await this.callFunctionInScripts(scripts, (script) => `Initializing script ${script.scriptKey} of type ${type}`, "initialize", { untilTrue: false }, this.deObject, isNewGame);
 
             for (const charId in this.deObject.characters) {
                 const character = this.deObject.characters[charId];
@@ -806,36 +825,17 @@ export class DEngine {
                     throw new Error(`Character name ${character.name} is invalid. It must start with a capital letter and contain only letters and spaces.`);
                 }
 
-                const charState = this.deObject.stateFor[charId];
-                if (!charState) {
-                    // adding a char state for this character by default
-                    const futureLocation = this.pickRandomLocationForCharacter(character);
-                    this.deObject.stateFor[charId] = {
-                        hp: 100,
-                        carrying: [],
-                        carryingCharactersDirectly: [],
-                        heardIdentifiers: [],
-                        conversationId: null,
-                        dead: false,
-                        deadEnded: false,
-                        deadEndReason: null,
-                        location: futureLocation.location,
-                        locationSlot: futureLocation.locationSlot,
-                        posture: "standing",
-                        states: [],
-                        wearing: [],
-                        primaryEmotion: "neutral",
-                        emotionalRange: [],
-                    }
-                }
-
-                const bonds = this.deObject.bonds[charId];
-                if (!bonds) {
-                    this.deObject.bonds[charId] = {
-                        list: [],
-                    };
-                }
+                this.deObject.stateFor[charId] ??= initialCharacterState();
+                this.deObject.bonds[charId] ??= { list: [] };
             }
+        }
+
+        // Only newly created, still unplaced roots need a starting slot.
+        // Leave saved characters and explicit script placements alone.
+        for (const id of await db.getUnplacedCharacters()) {
+            if (savedCharacters.has(id)) continue;
+            const { location, locationSlot } = await this.pickRandomLocationForCharacter(this.deObject.characters[id]);
+            await db.moveCharacterToLocationSlot(id, location, locationSlot);
         }
 
         // delete invalid characters that have not been owned by a script
@@ -864,14 +864,22 @@ export class DEngine {
             await this.callFunctionInScripts(scripts, (script) => `Calling onWorldInitialized script ${script.scriptKey} of type ${type}`, "onWorldInitialized", { untilTrue: false }, this.deObject);
         }
 
-        this.initialized = true;
+        if (!isNewGame && this.deObject.world.selectedScene) {
+            /**
+             * @type {Array<{script: DEScript, scriptKey: string}>}
+             */
+            const allScripts =
+                // @ts-ignore typescript bugs
+                this.jsEngine.scriptOrder.map(scriptKey => ({ script: this.jsEngine.scriptCache[scriptKey], scriptKey }));
+            await this.callFunctionInScripts(allScripts, (script) => `Running onWorldClockReady for script ${script.scriptKey}`, "onWorldClockReady", { untilTrue: false }, this.deObject);
+        }
     }
 
     /**
      * @param {DEMinimalCharacterReference} char 
      * @returns 
      */
-    pickRandomLocationForCharacter(char) {
+    async pickRandomLocationForCharacter(char) {
         if (!this.deObject) {
             throw new Error("DEngine not initialized");
         }
@@ -882,7 +890,7 @@ export class DEngine {
 
         const charHeight = char.heightCm;
 
-        const viableLocations = locationIds.map(locationId => {
+        const viableLocations = (await Promise.all(locationIds.map(async locationId => {
             // @ts-ignore
             const allSlots = this.deObject.world.locations[locationId].slots;
             const viableSlots = [];
@@ -904,32 +912,22 @@ export class DEngine {
                 let allItemWeight = 0;
                 let allItemVolume = 0;
 
-                const measuredCharacters = [];
-                for (const item of slot.items) {
-                    const weight = getItemWeight(this.getDEObject(), item);
-                    measuredCharacters.push(...weight.allCharactersInvolved);
+                const DE = this.getDEObject();
+                const db = DE.database;
+                const items = await db.getItemsDirectlyAtLocationSlot(locationId, slotName);
+                const children = await loadItemChildren(db, items);
+                for (const item of items) {
+                    const weight = await getItemWeight(DE, item, children);
                     allItemWeight += weight.completeWeight;
-                    const volume = getItemVolume(this.getDEObject(), item);
-                    measuredCharacters.push(...volume.allCharactersInvolved);
+                    const volume = await getItemVolume(DE, item, children);
                     allItemVolume += volume.completeVolume;
                 }
 
-                if (!this.deObject) {
-                    throw new Error("DEngine not initialized");
-                }
-
-                for (const charId in this.deObject.stateFor) {
-                    const charState = this.deObject.stateFor[charId];
-                    if (charState.deadEnded && !charState.dead) {
-                        continue;
-                    }
-                    if (charState.location === locationId && charState.locationSlot === slotName) {
-                        if (measuredCharacters.includes(charId)) {
-                            continue;
-                        }
-                        allItemWeight += getCharacterWeight(this.getDEObject(), charId).weight;
-                        allItemVolume += getCharacterVolume(this.getDEObject(), charId).volume;
-                    }
+                for (const charId of await db.getAllCharactersAtLocationSlot(locationId, slotName)) {
+                    // Item and carrier totals already include their occupants.
+                    if ((await db.getCharacterPlacement(charId))?.relation !== "slot") continue;
+                    allItemWeight += (await getCharacterWeight(DE, charId)).weight;
+                    allItemVolume += (await getCharacterVolume(DE, charId)).volume;
                 }
 
                 const remainingWeight = slot.maxWeightKg - allItemWeight;
@@ -948,7 +946,7 @@ export class DEngine {
                 location: locationId,
                 viableSlots,
             };
-        }).filter(loc => loc.viableSlots.length > 0);
+        }))).filter(loc => loc.viableSlots.length > 0);
 
         const randomViableLocation = viableLocations[Math.floor(Math.random() * viableLocations.length)];
 
@@ -991,10 +989,10 @@ export class DEngine {
 
     /**
      * @param {DECompleteCharacterReference} character
-     * @param {string} location
-     * @param {string} locationSlot
+     * @param {string|null} [location]
+     * @param {string|null} [locationSlot]
      */
-    addCharacter(character, location, locationSlot) {
+    async addCharacter(character, location = null, locationSlot = null) {
         if (!this.deObject) {
             throw new Error("DEngine not initialized");
         }
@@ -1016,34 +1014,20 @@ export class DEngine {
             }
         }
 
-        this.deObject.characters[character.id] = character;
-        this.deObject.bonds[character.id] = {
-            list: [],
-        };
-
-        this.deObject.stateFor[character.id] = {
-            hp: 100,
-            dead: false,
-            deadEnded: false,
-            deadEndReason: null,
-            location: location,
-            locationSlot: locationSlot,
-            states: [],
-            conversationId: null,
-            posture: "standing",
-            emotionalRange: [],
-            primaryEmotion: "neutral",
-
-            heardIdentifiers: [],
-
-            // chars start out empty handed
-            carrying: [],
-            carryingCharactersDirectly: [],
-
-            // chars start up naked
-            // hopefully they give them some clothes soon :)
-            wearing: [],
-        };
+        const DE = this.deObject;
+        if (DE.characters[character.id]) throw new Error("Character already exists.");
+        if ((location === null) !== (locationSlot === null)) throw new Error("A location and slot must be supplied together.");
+        DE.characters[character.id] = character;
+        try {
+            await this.withEngineTransaction(() => location === null || locationSlot === null
+                ? DE.database.moveCharacterToUnplaced(character.id)
+                : DE.database.moveCharacterToLocationSlot(character.id, location, locationSlot));
+        } catch (error) {
+            delete DE.characters[character.id];
+            throw error;
+        }
+        DE.bonds[character.id] = { list: [] };
+        DE.stateFor[character.id] = initialCharacterState();
     }
 
     /**
@@ -1983,16 +1967,10 @@ export class DEngine {
                 rerollWorldWeather(this);
             }
 
-            this.deObject.stateFor[this.deObject.user].location = sceneObject.location;
-            this.deObject.stateFor[this.deObject.user].locationSlot = sceneObject.locationSlot;
-
-            this.deObject.world.currentLocation = sceneObject.location;
-            this.deObject.world.currentLocationSlot = sceneObject.locationSlot;
-
             const expectedParticipants = (sceneObject.engagedCharacters ? (
                 typeof sceneObject.engagedCharacters === "function" ? sceneObject.engagedCharacters() : sceneObject.engagedCharacters
             ) : []).map((v) => typeof v === "string" ? v : v.id);
-            expectedParticipants.push(this.deObject.user);
+            if (!expectedParticipants.includes(this.deObject.user)) expectedParticipants.push(this.deObject.user);
 
             // ensure these are at the given location, if not, teleport them there
             for (const participantId of expectedParticipants) {
@@ -2000,8 +1978,7 @@ export class DEngine {
                     throw new Error(`Participant character ${participantId} not found in DEObject characters.`);
                 }
 
-                this.deObject.stateFor[participantId].location = sceneObject.location;
-                this.deObject.stateFor[participantId].locationSlot = sceneObject.locationSlot;
+                await this.deObject.database.moveCharacterToLocationSlot(participantId, sceneObject.location, sceneObject.locationSlot);
             }
 
             this.deObject.world.selectedScene = optionName;
@@ -2028,9 +2005,8 @@ export class DEngine {
                     const info = await this.callFunctionInScripts(allScripts, (script) => `Running onCharacterNeedsClothing for script ${script.scriptKey} for character ${charName}`, "onCharacterNeedsClothing", { untilTrue: true }, this.deObject, char, fitment);
                     if (!info.handled) {
                         // check if the character is naked and humanoid, if so try to find some clothes at least
-                        const charState = this.deObject.stateFor[charName];
                         if (char.speciesType === "humanoid") {
-                            giveCharacterRandomClothing(this.deObject.utils, char, charState, this.deObject.world, fitment);
+                            await giveCharacterRandomClothing(this.deObject, char, fitment);
                         }
                     }
                 }
@@ -2352,7 +2328,8 @@ export class DEngine {
             }
         } else if (commands[command]) {
             try {
-                message = await commands[command].run(this, commandText.split(" ").slice(1).join(" ").split(",").map(s => s.trim()));
+                const args = commandText.split(" ").slice(1).join(" ").split(",").map(s => s.trim());
+                message = await this.withEngineTransaction(() => commands[command].run(this, args));
             } catch (error) {
                 // @ts-ignore
                 message = `Error executing command /${command}: ${error.message}`;
@@ -2409,4 +2386,21 @@ export function deepCopyNoHistory(obj) {
         copy[key] = deepCopy(value);
     }
     return copy;
+}
+
+
+/** @returns {DEStateForCharacter} */
+function initialCharacterState() {
+    return {
+        hp: 100,
+        dead: false,
+        deadEnded: false,
+        deadEndReason: null,
+        states: [],
+        conversationId: null,
+        posture: "standing",
+        emotionalRange: [],
+        primaryEmotion: "neutral",
+        heardIdentifiers: [],
+    };
 }

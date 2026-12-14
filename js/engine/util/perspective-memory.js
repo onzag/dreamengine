@@ -1,4 +1,4 @@
-import { utilItemCount } from './items.js';
+import { formatItemCount } from './items.js';
 import { millisecondsToDuration, millisecondsToTime } from './time.js';
 
 /** @param {DEPerspectiveMemory} memory @param {number} currentTime */
@@ -16,20 +16,21 @@ export function isPerspectiveMemoryRetained(memory, currentTime) {
  * Search concrete IDs in stacks and nested items, first in the last scene and
  * inventories, then in remembered locations. No live world data is consulted.
  * @param {DEPerspective | null} perspective
- * @param {string} itemId
- * @returns {DEItemInPerspective[]}
+ * @returns {Map<string, DEItemInPerspective>}
  */
-function findItemSightings(perspective, itemId) {
-    if (!perspective) return [];
-    /** @type {DEItemInPerspective[]} */
-    const result = [];
+export function indexPerspectiveItems(perspective) {
+    /** @type {Map<string, DEItemInPerspective>} */
+    const result = new Map();
+    if (!perspective) return result;
     const visited = new Set();
     /** @param {DEItemInPerspective[]} items */
     function visit(items) {
         for (const item of items) {
             if (visited.has(item)) continue;
             visited.add(item);
-            if (item.ids.some(entry => entry.id === itemId)) result.push(item);
+            for (const { id } of item.ids) {
+                if (!result.has(id)) result.set(id, item);
+            }
             visit(item.containing);
             visit(item.ontop);
         }
@@ -58,7 +59,7 @@ function findItemSightings(perspective, itemId) {
 
 /** @param {DEPerspective | null} perspective @param {string} itemId @returns {DEItemInPerspective | null} */
 export function findItemInPerspective(perspective, itemId) {
-    return findItemSightings(perspective, itemId)[0] ?? null;
+    return indexPerspectiveItems(perspective).get(itemId) ?? null;
 }
 
 /**
@@ -304,8 +305,8 @@ function convertItemToMemory(item) {
         maxWeightOnTopKg: null,
         containing: item.containing.map(convertItemToMemory),
         ontop: item.ontop.map(convertItemToMemory),
-        containingCharacters: [...item.containingCharacters],
-        ontopCharacters: [...item.ontopCharacters],
+        containingCharacters: item.containingCharacters.map(entry => ({ ...entry })),
+        ontopCharacters: item.ontopCharacters.map(entry => ({ ...entry })),
         canSeeContents: item.canSeeContents,
         contentsIsUnclear: item.contentsIsUnclear,
         canSeeOntop: item.canSeeOntop,
@@ -468,12 +469,14 @@ export function passPerspectiveThroughMemory(DE, perspective, previousPerspectiv
 
     /**
      * 
-     * @param {Array<string>} characters
+     * @template {string | DECharacterPosition} T
+     * @param {T[]} characters
      * @param {boolean} removeIfPresentInCurrentPerspective
-     * @returns {Array<string>}
+     * @returns {T[]}
      */
     const filterCharacters = (characters, removeIfPresentInCurrentPerspective) => {
-        return characters.filter(c => {
+        return characters.filter(entry => {
+            const c = typeof entry === "string" ? entry : entry.id;
             const isPresentInCurrentPerspective = perspective.perspectiveCharacters.some(pc => pc.characterId === c);
             const isRemembered = perspective.rememberedCharacters.some(rc => rc.characterId === c);
             if (removeIfPresentInCurrentPerspective && isPresentInCurrentPerspective) {
@@ -533,8 +536,9 @@ export function passPerspectiveThroughMemory(DE, perspective, previousPerspectiv
 
             if (survivingIds.length !== i.ids.length) {
                 i.ids = survivingIds;
-                i.amount = survivingIds.length;
-                i.nameInAmount = utilItemCount(DE, null, !!i.oneOfAKind && i.ids.length === 1, i.common, i.owner, i.ids.length, i.name, i.ids[0].id, true, false, true);
+                const parent = survivingIds[0].parent;
+                i.amount = survivingIds.filter(entry => entry.parent === parent).length;
+                i.nameInAmount = formatItemCount(!!i.oneOfAKind && i.amount === 1, i.owner, i.amount, i.name, true, false, true);
             }
 
             i.containing = filterItems(i.containing, removedArrayIds, removeIfPresentInCurrentPerspective, latestItems);

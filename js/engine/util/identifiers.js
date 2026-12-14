@@ -136,24 +136,11 @@ function startsWithBasicPrefix(idLower) {
  * @param {DEObject} DE
  * @param {string} nameLower
  * @param {string|null} characterIdThatEmittedTheIdentifier
- * @returns {DECompleteCharacterReference|null}
+ * @returns {Promise<DECompleteCharacterReference|null>}
  */
-function findACharacterWithTheName(DE, nameLower, characterIdThatEmittedTheIdentifier) {
-    /**
-     * @type {DECompleteCharacterReference[]}
-     */
-    const allCharacterAtLocation = [];
-
-    for (const characterId in DE.stateFor) {
-        const character = DE.characters[characterId];
-        if (character && DE.stateFor[characterId].location === DE.world.currentLocation) {
-            const isDeadEnded = DE.stateFor[characterId].deadEnded && !DE.stateFor[characterId].dead;
-            if (isDeadEnded) {
-                continue;
-            }
-            allCharacterAtLocation.push(character);
-        }
-    }
+async function findACharacterWithTheName(DE, nameLower, characterIdThatEmittedTheIdentifier) {
+    const location = await DE.utils.world.currentLocation();
+    const allCharacterAtLocation = location ? await DE.utils.world.allCharactersAtLocation(location) : [];
 
     for (const character of allCharacterAtLocation) {
         if (character.name.toLowerCase() === nameLower) {
@@ -242,15 +229,15 @@ export async function findBestIdentifier(DE, ids, name, characterIdThatEmittedTh
     const idsLowerSplit = idsLower.split(/\s*[,|]\s*/);
     const needsLabel = !nameLower && idsLowerSplit.every(startsWithBasicPrefix);
     if (needsLabel) {
-        const labels = idsLowerSplit.map(id => {
+        const labels = await Promise.all(idsLowerSplit.map(async id => {
             if (id.startsWith("character-")) {
                 return DE.utils.templates.formatCharacterName(id, characterIdThatEmittedTheIdentifier, {
                     type: "definite", justName: true,
                 });
             }
-            if (id.startsWith("item-")) return DE.utils.items.getItemById(id)?.name || "Unknown Item";
+            if (id.startsWith("item-")) return (await DE.database.getItem(id))?.name || "Unknown Item";
             return DE.world.locations[id]?.name || DE.utils.world.getLocationSlotById(id)?.name || "Unknown Location";
-        });
+        }));
         name = DE.utils.templates.formatAnd(labels);
     }
     const shouldReverse = nameLower.startsWith("character-") || nameLower.startsWith("item-") || nameLower.startsWith("location-");
@@ -290,7 +277,7 @@ export async function findBestIdentifier(DE, ids, name, characterIdThatEmittedTh
     // okay now we are stuck we cannot quite find what it is, let's do our last resort
     const shouldBeSingleCharacter = actualIds1.length === 1 && actualIds1[0].startsWith("character-");
     if (shouldBeSingleCharacter) {
-        const potentialCharacter = findACharacterWithTheName(DE, actualName1.toLowerCase().trim(), characterIdThatEmittedTheIdentifier);
+        const potentialCharacter = await findACharacterWithTheName(DE, actualName1.toLowerCase().trim(), characterIdThatEmittedTheIdentifier);
         if (potentialCharacter) {
             return {
                 identifiers: [potentialCharacter.id],

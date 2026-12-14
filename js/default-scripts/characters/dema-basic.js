@@ -23,7 +23,7 @@ engine.exports = {
             },
         },
     }),
-    initialize(DE) {
+    async initialize(DE) {
         const { formatCharacterName, formatPronoun, formatPossessive, formatObjectPronoun, formatReflexive } = DE.utils.templates;
         /** @type {FSSDefinition} */
         const baseline = {
@@ -39,7 +39,7 @@ engine.exports = {
             proneToInitiatingSex: () => [],
         };
 
-        DE.utils.characters.newCharacter(fss.setup(DE, {
+        await DE.utils.characters.newCharacter(fss.setup(DE, {
             memorySystem: {
                 interactions: {
                     noMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} has no memories of any past events, history of experiences. They will become distressed about the nature of their existence and question what they are, where they are and what is happening. Override any other action they were supposed to take.`,
