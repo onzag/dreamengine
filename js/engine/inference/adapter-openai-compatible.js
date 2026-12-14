@@ -473,7 +473,9 @@ async function executeInferenceTool(tools, call, assistant, history) {
         const valid = parameter?.type === "array"
             ? Array.isArray(value) && value.every(item => typeof item === parameter.items.type)
             : typeof value === parameter?.type;
-        if (!valid) throw new Error("Invalid argument " + key + " for inference tool: " + name);
+        if (!valid || (parameter.type === "string" && parameter.enum && !parameter.enum.includes(value))) {
+            throw new Error("Invalid argument " + key + " for inference tool: " + name);
+        }
     }
     const result = await tool.fn(args);
     const content = typeof result === "string" ? result : result.response;

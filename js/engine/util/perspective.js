@@ -25,7 +25,7 @@ import { buildPerspectiveRelationship } from './perspective-relationship.js';
 function countIdentifierMentions(message, id) {
     if (!message) return 0;
     /**
-     * @param {DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought} fragment
+     * @param {DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination} fragment
      * @returns {number}
      */
     function count(fragment) {

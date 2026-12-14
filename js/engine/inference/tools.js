@@ -35,11 +35,20 @@ export function getToolsForPerspective(DE, perspective) {
     const characterNameFormatted = `<${perspective.ownId}:${perspective.ownName}>`;
     return {
         search_in_memory: {
-            description: "Search the memory of " + characterNameFormatted + " for relevant information about the story, characters, or beliefs. Use this tool to retrieve information that can inform your next action or response.",
+            description: "Search the memory of " + characterNameFormatted + " for relevant information about the story, characters, or beliefs. Use this tool to retrieve information that can inform your next action or response, to search about a character use the optimized search_in_memory_about_character tool instead.",
             parameters: {
                 "query": {
                     type: "string",
                     description: "The query to search the memory of " + characterNameFormatted
+                },
+                "type": {
+                    type: "string",
+                    description: "The type of memory to search for, e.g., ",
+                    enum: [
+                        "belief",
+                        "event",
+                        "promise",
+                    ],
                 },
             },
             requiredParameters: ["query"],
@@ -51,6 +60,60 @@ export function getToolsForPerspective(DE, perspective) {
                 });
                 return "There are no memories stored about " + JSON.stringify(query) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + specificBehaviour; 
             },
+        },
+        search_in_memory_about_character: {
+            description: "Search the memory of " + characterNameFormatted + " for relevant information about another character in the story. Use this tool to retrieve information that can inform your next action or response.",
+            parameters: {
+                "other_character_id": {
+                    type: "string",
+                    description: "The unique identifier of the other character in the story for which you want to retrieve information from " + characterNameFormatted + "'s memory"
+                },
+                "query": {
+                    type: "string",
+                    description: "The query to search the memory of " + characterNameFormatted + " about the other character, might be omitted if you want to search for the most relevant information about the other character in general"
+                },
+            },
+            requiredParameters: ["other_character_id"],
+            fn: async (params) => {
+                const otherCharacterId = params.other_character_id;
+                const query = params.query;
+
+                const specificBehaviourNoGeneralMemories = async () => typeof character.memorySystem.interactions.noMemories === "string" ? character.memorySystem.interactions.noMemories : await character.memorySystem.interactions.noMemories({
+                    char: character,
+                });
+
+                const bond = DE.utils.bonds.getBondTowards(character, DE.characters[otherCharacterId]);
+                const nameByBondSystem = character.bondSystem.relationshipName ? await character.bondSystem.relationshipName(bond.bondValue, character, DE.characters[otherCharacterId]) : null;
+
+                const hasBond = character.bondSystem.bondGraduation(bond.bondValue);
+                const hasADevelopedBond = hasBond !== "strangerBad" && hasBond !== "strangerGood" && hasBond !== "strangerNeutral";
+
+                const specificBehaviourNoMemoriesAboutCharacter = async () => typeof character.memorySystem.interactions.noMemoriesButBond === "string" ? character.memorySystem.interactions.noMemoriesButBond : await character.memorySystem.interactions.noMemoriesButBond({
+                    char: character,
+                    other: DE.characters[otherCharacterId],
+                    otherFamilyRelation: bond.seesAsFamilyRelation,
+                    otherRelationship: bond.relationshipNameOverride || nameByBondSystem,
+                });
+
+                const existing = perspective.perspectiveCharacters.find(c => c.characterId === otherCharacterId) || perspective.rememberedCharacters.find(c => c.characterId === otherCharacterId);
+                const characterNameFormatted = `<${perspective.ownId}:${perspective.ownName}>`;
+
+                if (hasADevelopedBond) {
+                    const noMemoriesAboutAnythingEver = true;
+                    if (!noMemoriesAboutAnythingEver) {
+                        return "There are no relevant memories stored about " + JSON.stringify(characterNameFormatted) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + await specificBehaviourNoMemoriesAboutCharacter();
+                    }
+
+                    return "There are no memories stored about " + JSON.stringify(query) + " regarding character ID: " + otherCharacterId + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + await specificBehaviourNoMemoriesAboutCharacter() + ". " + await specificBehaviourNoGeneralMemories();
+                } else {
+                    const noMemoriesAboutAnythingEver = true;
+                    if (noMemoriesAboutAnythingEver) {
+                        return "There are no relevant memories stored about " + JSON.stringify(characterNameFormatted) + ", which is reasonable since they are a stranger, however " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + await specificBehaviourNoGeneralMemories();
+                    }
+
+                    return "There are no memories stored about " + JSON.stringify(query) + " regarding character ID: " + otherCharacterId + ", which is reasonable since they are a stranger";
+                }
+            }
         },
         // TODO get_physical_comparison_with
         // TODO get_outcome_of_trying_to_get_inside_of_item

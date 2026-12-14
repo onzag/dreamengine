@@ -1677,8 +1677,19 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
      */
     memorySystem: {
         interactions: {
+            /**
+             * Amnesia reaction
+             */
             noMemories: DEStringTemplateCharOnly,
+            /**
+             * Few memories in general about everything
+             */
             fewMemories: DEStringTemplateCharOnly,
+            /**
+             * No memories of a character but a bond exist
+             * Their memories are gone but they remember a friendship or enemyship with the character, they may not remember the character's name or face but they remember that they are friends or enemies
+             */
+            noMemoriesButBond: DEStringTemplateCharAndOther,
         },
     };
 }
@@ -4961,6 +4972,8 @@ declare interface DEInferenceToolBooleanParameter {
 declare interface DEInferenceToolStringParameter {
     type: "string";
     description: string;
+    /** Allowed values. Omit to accept any string. */
+    enum?: readonly string[];
 }
 
 declare interface DEInferenceToolNumberParameter {

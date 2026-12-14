@@ -44,6 +44,15 @@ engine.exports = {
                 interactions: {
                     noMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} has no memories of any past events, history of experiences. They will become distressed about the nature of their existence and question what they are, where they are and what is happening. Override any other action they were supposed to take.`,
                     fewMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char)} has very few memories of past events, history of experiences. They feel calmer now but remain deeply confused about the nature of their existence.`,
+                    noMemoriesButBond: (info) => {
+                        const bond = DE.utils.bonds.getBondTowards(info.char, info.other);
+                        const knowsTheirName = bond.knowsAs.find((k) => !k.nickname);
+                        const knowsTheirNickname = bond.knowsAs.find((k) => k.nickname);
+
+                        const whatDoTheyKnow = knowsTheirName ? `their name is ${knowsTheirName.name}` : knowsTheirNickname ? `their nickname is ${knowsTheirNickname.nickname}` : "nothing";
+
+                        return `${DE.utils.templates.formatCharacterName(info.char, info.char)} has no memories about ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })}${knowsTheirName ? " yet somehow by some odd and confusing means they know " + whatDoTheyKnow : ""}. They seem to know this character and are confused about why they have no memories of them yet they know them.`
+                    },
                 },
             },
             metadata: stdapp.buildCharacterMetadata({
