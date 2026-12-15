@@ -4,6 +4,25 @@
 
 import { EngineWorkerClient } from "../worker-sandbox/client";
 
+interface DESaveFileInfo {
+  namespace: string;
+  scriptId: string;
+  /** Save ID to pass to loadSaveFile. */
+  file: string;
+  filePath: string;
+  saveName: string;
+  metadata: any;
+}
+
+interface DEMemoryBlockInfo {
+  namespace: string;
+  /** Memory block ID to pass to loadMemoryBlock. */
+  file: string;
+  filePath: string;
+  blockName: string;
+  metadata: any;
+}
+
 declare interface DEAPI {
   mode: 'electron' | 'web';
   toggleFullScreen(): void | Promise<void>;
@@ -104,13 +123,7 @@ declare interface DEAPI {
   listSaveFiles(
     namespace: string,
     scriptId: string,
-  ): Promise<Array<{
-    namespace: string;
-    scriptId: string;
-    filePath: string;
-    saveName: string;
-    metadata: any;
-  }>>;
+  ): Promise<DESaveFileInfo[]>;
 
   /**
    * Delete a stored save from disk and remove its entry from the saves index.
@@ -136,15 +149,19 @@ declare interface DEAPI {
   loadMemoryBlock(namespace: string, fileName: string): Promise<string>;
 
   /** List the memory blocks recorded for a namespace. */
-  listMemoryBlocks(namespace: string): Promise<Array<{
-    namespace: string;
-    filePath: string;
-    blockName: string;
-    metadata: any;
-  }>>;
+  listMemoryBlocks(namespace: string): Promise<DEMemoryBlockInfo[]>;
 
   /** List the distinct namespaces of stored and system memory blocks. */
   listMemoryBlocksNamespaces(): Promise<string[]>;
+
+  /**
+   * Look up a stored database record by namespace and base file name (no extension).
+   * Supply scriptId for a save file or omit it for a memory block.
+   * @returns The matching record, or null if the path is unknown.
+   */
+  getDatabaseInfo(namespace: string, fileName: string, scriptId: string): Promise<DESaveFileInfo | null>;
+  getDatabaseInfo(namespace: string, fileName: string, scriptId?: null): Promise<DEMemoryBlockInfo | null>;
+  getDatabaseInfo(namespace: string, fileName: string, scriptId?: string | null): Promise<DESaveFileInfo | DEMemoryBlockInfo | null>;
 
   /** Delete a memory block by its base file name and remove its index entry. */
   deleteMemoryBlock(namespace: string, fileName: string): Promise<void>;

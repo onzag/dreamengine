@@ -323,8 +323,7 @@ h3 { font-weight: 400; }
             list.replaceChildren();
             if (saves.length === 0) list.textContent = 'No saves found for this world.';
             for (const save of saves) {
-                const saveId = save.filePath.split(/[\\/]/).pop()?.replace(/\.gz$/, '') || '';
-                if (!saveId) continue;
+                const saveId = save.file;
                 const item = document.createElement('button');
                 item.type = 'button';
                 item.className = 'save-item';

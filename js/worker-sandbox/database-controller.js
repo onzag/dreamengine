@@ -29,22 +29,17 @@ export function createDatabaseController(call) {
 }
 
 /**
- * Paths are relative to the saves folder, as returned by the API's saveDatabaseAsSaveFile.
- * Accept both OS path separators and the optional stored .gz suffix.
+ * A save reference contains the namespace, script ID, and file ID.
  * @param {string} savePath
  */
 function parseSavePath(savePath) {
     const parts = savePath.replace(/\\/g, "/").split("/");
     if (parts.length < 3 || parts.some(part => !part || part === "." || part === "..")) {
-        throw new Error("Expected a save path: namespace/scriptId/fileName[.gz]");
+        throw new Error("Expected a save reference: namespace/scriptId/file");
     }
     // Only scriptId and fileName are single components; namespaces can nest.
     const namespace = parts.slice(0, -2).join("/");
     const scriptId = parts[parts.length - 2];
-    const storedName = parts[parts.length - 1];
-    const fileName = storedName.endsWith(".gz") ? storedName.slice(0, -3) : storedName;
-    if (!fileName || fileName === "." || fileName === "..") {
-        throw new Error("Save path must include a file name");
-    }
+    const fileName = parts[parts.length - 1];
     return { namespace, scriptId, fileName };
 }

@@ -417,6 +417,15 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
             return requestDatabase('memoryblock/namespaces', 'listMemoryBlocksNamespaces');
         },
 
+        getDatabaseInfo: (namespace, fileName, scriptId) => {
+            const params = new URLSearchParams({ namespace, fileName });
+            if (scriptId != null) {
+                params.set('scriptId', scriptId);
+                return requestDatabase(`save/info?${params}`, `getDatabaseInfo("${namespace}/${scriptId}/${fileName}")`);
+            }
+            return requestDatabase(`memoryblock/info?${params}`, `getDatabaseInfo("${namespace}/${fileName}")`);
+        },
+
         deleteSaveFile: async (namespace, scriptId, fileName) => {
             await requestDatabase(
                 'save/delete', `deleteSaveFile("${namespace}/${scriptId}/${fileName}")`,

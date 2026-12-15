@@ -14,6 +14,7 @@ import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
  * @typedef {Object} SaveEntry
  * @property {string} namespace - Script namespace the save belongs to.
  * @property {string} scriptId - Script id the save belongs to.
+ * @property {string} file - Save ID supplied when saving.
  * @property {string} filePath - Stored file path, relative to the saves root (POSIX separators).
  * @property {string} saveName - Human-readable name of the save.
  * @property {any} metadata - Arbitrary JSON metadata, or null.
@@ -22,6 +23,7 @@ import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
 /**
  * @typedef {Object} BlockEntry
  * @property {string} namespace - Script namespace the save belongs to.
+ * @property {string} file - Memory block ID supplied when saving.
  * @property {string} filePath - Stored file path, relative to the saves root (POSIX separators).
  * @property {string} blockName - Human-readable name of the save.
  * @property {any} metadata - Arbitrary JSON metadata, or null.
@@ -55,6 +57,7 @@ function getIndexDb(savesRoot) {
     CREATE TABLE IF NOT EXISTS saves (
       namespace TEXT NOT NULL,
       script_id TEXT NOT NULL,
+      file TEXT NOT NULL,
       file_path TEXT NOT NULL,
       save_name TEXT NOT NULL,
       metadata  TEXT,
@@ -62,12 +65,28 @@ function getIndexDb(savesRoot) {
     );
     CREATE TABLE IF NOT EXISTS blocks (
       namespace TEXT NOT NULL,
+      file TEXT NOT NULL,
       file_path TEXT NOT NULL,
       block_name TEXT NOT NULL,
       metadata TEXT,
       PRIMARY KEY (namespace, file_path)
     );
   `);
+  // Add file IDs to existing indexes before reading or writing records.
+  db.transaction(() => {
+    for (const [table, directory] of [
+      ["saves", "namespace || '/' || script_id || '/'"],
+      ["blocks", "namespace || '/'"],
+    ]) {
+      const columns = /** @type {{ name: string }[]} */ (db.pragma(`table_info(${table})`));
+      if (columns.some(({ name }) => name === "file")) continue;
+      db.exec(`
+        ALTER TABLE ${table} ADD COLUMN file TEXT NOT NULL DEFAULT '';
+        UPDATE ${table}
+        SET file = substr(substr(file_path, 1, length(file_path) - ${ZIP_EXT.length}), length(${directory}) + 1);
+      `);
+    }
+  }).immediate();
   indexDbs.set(resolved, db);
   return db;
 }
@@ -179,23 +198,25 @@ export async function saveDatabase(type, id, savesRoot, namespace, scriptId, sav
   if (type === "savefile") {
     getIndexDb(savesRoot)
       .prepare(`
-        INSERT INTO saves (namespace, script_id, file_path, save_name, metadata)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO saves (namespace, script_id, file, file_path, save_name, metadata)
+        VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(namespace, script_id, file_path) DO UPDATE SET
+          file      = excluded.file,
           save_name = excluded.save_name,
           metadata  = excluded.metadata;
       `)
-      .run(namespace, scriptId, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
+      .run(namespace, scriptId, fileName, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
   } else if (type === "memoryblock") {
     getIndexDb(savesRoot)
       .prepare(`
-        INSERT INTO blocks (namespace, file_path, block_name, metadata)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO blocks (namespace, file, file_path, block_name, metadata)
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(namespace, file_path) DO UPDATE SET
+          file       = excluded.file,
           block_name = excluded.block_name,
           metadata  = excluded.metadata;
       `)
-      .run(namespace, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
+      .run(namespace, fileName, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
   }
 
   return { filePath: relPosix };
@@ -272,7 +293,7 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
     const rows = /** @type {any[]} */ (
       getIndexDb(savesRoot)
         .prepare(`
-        SELECT namespace, script_id, file_path, save_name, metadata
+        SELECT namespace, script_id, file, file_path, save_name, metadata
         FROM saves
         WHERE namespace = ? AND script_id = ?
         ORDER BY save_name;
@@ -282,6 +303,7 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
     return rows.map((r) => ({
       namespace: r.namespace,
       scriptId: r.script_id,
+      file: r.file,
       filePath: r.file_path,
       saveName: r.save_name,
       metadata: r.metadata ? JSON.parse(r.metadata) : null,
@@ -290,12 +312,12 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
     const rows = /** @type {any[]} */ (
       getIndexDb(savesRoot)
         .prepare(type === "memoryblock" ? `
-        SELECT namespace, file_path, block_name, metadata
+        SELECT namespace, file, file_path, block_name, metadata
         FROM blocks
         WHERE namespace = ?
         ORDER BY block_name;
       ` : `
-        SELECT namespace, script_id, file_path, save_name, metadata
+        SELECT namespace, script_id, file, file_path, save_name, metadata
         FROM saves
         WHERE namespace = ? AND script_id = ?
         ORDER BY save_name;
@@ -307,6 +329,7 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
      */
     const resultsExpecting = rows.map((r) => ({
       namespace: r.namespace,
+      file: r.file,
       filePath: r.file_path,
       blockName: r.block_name,
       metadata: r.metadata ? JSON.parse(r.metadata) : null,
@@ -317,6 +340,38 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
     // because these are memory blocks there are actually also system memoryblocks
     return [...resultsExpecting, ...systemMemoryBlocksFiltered];
   }
+}
+
+/**
+ * Look up the indexed record for a stored database path.
+ * @param {string} savesRoot - Absolute path to the saves or memoryblocks folder.
+ * @param {string} namespace
+ * @param {string} fileName - Base file name supplied when saving (no extension).
+ * @param {string | null} [scriptId] - Script id for a save file. Omit for a memory block.
+ * @returns {SaveEntry | BlockEntry | null}
+ */
+export function getDatabaseInfo(savesRoot, namespace, fileName, scriptId) {
+  const index = getIndexDb(savesRoot);
+  if (scriptId != null) {
+    const filePath = path.posix.join(namespace, scriptId, fileName + ZIP_EXT);
+    const entry = /** @type {SaveEntry | undefined} */ (index.prepare(`
+      SELECT namespace, script_id AS scriptId, file, file_path AS filePath, save_name AS saveName, metadata
+      FROM saves
+      WHERE namespace = ? AND script_id = ? AND file_path = ?
+    `).get(namespace, scriptId, filePath));
+    return entry ? { ...entry, metadata: entry.metadata ? JSON.parse(entry.metadata) : null } : null;
+  }
+
+  const filePath = path.posix.join(namespace, fileName + ZIP_EXT);
+  const entry = /** @type {BlockEntry | undefined} */ (index.prepare(`
+    SELECT namespace, file, file_path AS filePath, block_name AS blockName, metadata
+    FROM blocks
+    WHERE namespace = ? AND file_path = ?
+  `).get(namespace, filePath));
+  if (entry) {
+    return { ...entry, metadata: entry.metadata ? JSON.parse(entry.metadata) : null };
+  }
+  return SYSTEM_MEMORYBLOCKS.find(block => block.namespace === namespace && block.file === fileName) ?? null;
 }
 
 /**

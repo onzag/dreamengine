@@ -6,7 +6,7 @@ import { execFile, spawn } from 'child_process';
 import { buildDreamEngineHomeSync } from './util/build-dreamengine-home.js';
 import buildTypes from './util/build-types.js';
 import { watchScripts } from './util/watch-scripts.js';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, listDatabases, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
+import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
 
 // @ts-ignore
 const __filename = fileURLToPath(import.meta.url);
@@ -832,6 +832,16 @@ ipcMain.handle('db:listMemoryBlocks', (_event, namespace) => {
 
 ipcMain.handle('db:listMemoryBlocksNamespaces', () => {
     return listMemoryBlocksNamespaces(MEMORYBLOCKS_FOLDER);
+});
+
+ipcMain.handle('db:getDatabaseInfo', (_event, namespace, fileName, scriptId) => {
+    validateDbSegment(namespace, 'namespace');
+    validateDbSegment(fileName, 'file name');
+    if (scriptId != null) {
+        validateDbSegment(scriptId, 'script id');
+        return getDatabaseInfo(SAVES_FOLDER, namespace, fileName, scriptId);
+    }
+    return getDatabaseInfo(MEMORYBLOCKS_FOLDER, namespace, fileName);
 });
 
 ipcMain.handle('db:deleteSaveFile', (_event, namespace, scriptId, fileName) => {

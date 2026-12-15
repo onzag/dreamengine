@@ -17,7 +17,7 @@ import https from 'https';
 import { buildDreamEngineHome } from './util/build-dreamengine-home.js';
 import { watchScripts } from './util/watch-scripts.js';
 import express from 'express';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, listDatabases, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
+import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -899,6 +899,19 @@ async function startWebServer(creds) {
         }
     });
 
+    app.get('/api/db/save/info', (/** @type {any} */ req, /** @type {any} */ res) => {
+        try {
+            const { namespace, fileName, scriptId } = req.query;
+            validateDbSegment(namespace, 'namespace');
+            validateDbSegment(fileName, 'file name');
+            validateDbSegment(scriptId, 'script id');
+            res.json(getDatabaseInfo(SAVES_FOLDER, namespace, fileName, scriptId));
+        } catch (err) {
+            // @ts-ignore
+            res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
     app.post('/api/db/save/delete', (/** @type {any} */ req, /** @type {any} */ res) => {
         try {
             const { namespace, scriptId, fileName } = req.body || {};
@@ -948,6 +961,18 @@ async function startWebServer(creds) {
             const { namespace } = req.query;
             validateDbSegment(namespace, 'namespace');
             res.json(listDatabases('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null));
+        } catch (err) {
+            // @ts-ignore
+            res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
+    app.get('/api/db/memoryblock/info', (/** @type {any} */ req, /** @type {any} */ res) => {
+        try {
+            const { namespace, fileName } = req.query;
+            validateDbSegment(namespace, 'namespace');
+            validateDbSegment(fileName, 'file name');
+            res.json(getDatabaseInfo(MEMORYBLOCKS_FOLDER, namespace, fileName));
         } catch (err) {
             // @ts-ignore
             res.status(400).json({ error: err?.message || String(err) });

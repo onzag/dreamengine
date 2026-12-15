@@ -235,7 +235,7 @@ contextBridge.exposeInMainWorld('eAPI', {
      * List the saves recorded for a given script namespace/id.
      * @param {string} namespace - Script namespace to filter by.
      * @param {string} scriptId - Script id to filter by.
-     * @returns {Promise<Array<{ namespace: string, scriptId: string, filePath: string, saveName: string, metadata: any }>>}
+     * @returns {Promise<import('./db.js').SaveEntry[]>}
      */
     listSaveFiles: (namespace, scriptId) => {
         return ipcRenderer.invoke('db:listSaveFiles', namespace, scriptId);
@@ -244,7 +244,7 @@ contextBridge.exposeInMainWorld('eAPI', {
     /**
      * List the memory blocks recorded for a given namespace.
      * @param {string} namespace - Script namespace to filter by.
-     * @returns {Promise<Array<{ namespace: string, filePath: string, blockName: string, metadata: any }>>}
+     * @returns {Promise<import('./db.js').BlockEntry[]>}
      */
     listMemoryBlocks: (namespace) => {
         return ipcRenderer.invoke('db:listMemoryBlocks', namespace);
@@ -256,6 +256,17 @@ contextBridge.exposeInMainWorld('eAPI', {
      */
     listMemoryBlocksNamespaces: () => {
         return ipcRenderer.invoke('db:listMemoryBlocksNamespaces');
+    },
+
+    /**
+     * Look up a stored database record. Omit scriptId for a memory block.
+     * @param {string} namespace
+     * @param {string} fileName - Base file name supplied when saving (no extension).
+     * @param {string | null} [scriptId]
+     * @returns {Promise<import('./db.js').SaveEntry | import('./db.js').BlockEntry | null>}
+     */
+    getDatabaseInfo: (namespace, fileName, scriptId) => {
+        return ipcRenderer.invoke('db:getDatabaseInfo', namespace, fileName, scriptId);
     },
 
     /**
