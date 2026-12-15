@@ -31,11 +31,20 @@ declare interface DEMinimalCharacterReference {
     /**
      * Name of the character
      */
-    name: Readonly<string>;
+    name: string;
     /**
-     * The name of the character when they are unknown to the player, this is used for the player to refer to the character when they are unknown, for example "Mysterious Stranger" or "Unknown Person"
+     * The name of the character when they are unknown to another, this is used for the player to refer to the character when they are unknown, for example "Mysterious Stranger" or "Unknown Person"
      */
-    unknownName: Readonly<string>;
+    unknownName: string;
+    /**
+     * The name of the character when they have forgotten their own name, a form of a generic, but they use to refer to themselves
+     * within their own perspective, usually unknownName is like "stranger", this could be something more like "unnamed person" instead
+     */
+    unknownSelfName: string;
+    /**
+     * Whether the character starts not knowing their own name, lacking an identity, this is useful for characters that are amnesiac or have lost their memory
+     */
+    startsWithoutName: boolean;
     /**
      * Biological sex of the character
      */
@@ -2091,9 +2100,11 @@ declare interface DECharacterBondIdentity {
      */
     name: string;
     /**
-     * Whether the name is a nickname or a title, if true, the name is a nickname or a title, if false, the name is the character's real name
+     * Whether the name is a nickname or a title.
      */
     nickname?: boolean;
+    /** True when the bond owner chose this name for the other character, regardless of acceptance. */
+    assignedNotTold?: boolean;
     /**
      * Whether this is the primary name this character uses to refer to the other character, if true, this is the primary name, if false, this is a secondary name
      */
@@ -2119,7 +2130,7 @@ declare interface DEBond {
     towards: string;
 
     /**
-     * The names that the character knows the other character as, depends on introduction and how they introduce themselves
+     * Names the character learned or chose for the other character.
      */
     knowsAs: DECharacterBondIdentity[];
 
@@ -2724,6 +2735,10 @@ declare interface DEStateForCharacter {
      * If the character has deadEnded, the reason why it happened
      */
     deadEndReason: string | null;
+    /**
+     * What the character believes their own name is
+     */
+    believedOwnName: string | null;
 }
 
 declare interface DELocationSlot {
@@ -4011,6 +4026,7 @@ declare interface DECharacterPerception {
 }
 
 declare interface DEPerspectiveCharacter {
+    type: "character";
     /** Memory retention of this sighting, using the same levels as items. */
     memory: DEPerspectiveMemory;
     /**
@@ -4048,7 +4064,7 @@ declare interface DEPerspectiveCharacter {
     /**
      * All the names of the character as known by the perspective character at the time, this includes nicknames, aliases, and other names that the character might be known by
      */
-    allNames: Array<{ name: string, isNickname: boolean }>;
+    allNames: Array<{ name: string, isNickname: boolean, assignedNotTold: boolean }>;
     /**
      * The perceived gender of the character as known by the perspective character at the time, this includes male, female, ambiguous, and unknown.
      * unknown is often due to bad perception
@@ -4221,9 +4237,10 @@ declare interface DEPerspectiveCharacterRelationship {
 };
 
 declare interface DEPerspectiveCharacterMemory {
+    type: "character-memory";
     relationship: DEPerspectiveCharacterRelationship;
-    /** Names currently known to the observer. Older snapshots may omit this list. */
-    allNames?: DEPerspectiveCharacter['allNames'];
+    /** Names currently known to the observer */
+    allNames: DEPerspectiveCharacter['allNames'];
     /** Total time in view across all known encounters, excluding time apart. */
     timeSpentTogetherTotal: DETimeDurationDescription;
     /** Earliest known sighting, preserved across subsequent encounters. */
@@ -4238,22 +4255,22 @@ declare interface DEPerspectiveCharacterMemory {
      * Name of the character as known by the perspective character at the time
      * complex form with nicknames and aliases, this is the most complete form of the character's name
      */
-    characterNameComplex: string;
+    nameComplex: string;
     /**
      * Name of the character as known by the perspective character at the time
      * simple form as how the character would usually refer to them
      */
-    characterNameSimple: string;
+    nameSimple: string;
     /**
      * Name of the character in the definite form
      * will be the same as characterName if the character is known by the perspective character at the time, otherwise it will be a generic name such as "the person" or "the stranger"
      */
-    characterNameDefinite: string;
+    nameDefinite: string;
     /**
      * Name of the character in the indefinite form
      * will be the same as characterName if the character is known by the perspective character at the time, otherwise it will be a generic name such as "a person" or "a stranger"
      */
-    characterNameIndefinite: string;
+    nameIndefinite: string;
     /**
      * Whether the character was percieved or right away seen as visible
      * self is always visible
@@ -4626,6 +4643,18 @@ declare interface DEPerspective {
      */
     ownName: string;
     /**
+     * Definite form of the name, potentially starts with "the" if unknown, otherwise it will be the character name
+     */
+    ownNameDefinite: string;
+    /**
+     * Whether they know their own name or they are using an unknown label such as "unnamed person" to refer to themselves
+     */
+    ownNameIsUnknown: boolean;
+    /**
+     * Definite form of the name, potentially starts with "The" if unknown, otherwise it will be the character name
+     */
+    ownNameDefiniteCapitalized: string;
+    /**
      * The character location ID of the character that is in perspective at that moment in time
      */
     ownLocationId: string;
@@ -4748,11 +4777,14 @@ declare interface DEPerspective {
              */
             description: string;
         }>;
+        /** The observer's newly acquired name, or null if no name was acquired. */
+        ownNameChanged: string | null;
         /** Names the observer newly knows for perceived or remembered characters. */
         charactersLearnedNames: Array<{
             id: string;
             learnedName: string;
             isNickname: boolean;
+            assignedNotTold: boolean;
         }>;
         /**
          * An array of items that moved on their own, this includes items that moved due to gravity, items that moved due to being pushed or pulled by other items, and items that moved due to being carried by other characters

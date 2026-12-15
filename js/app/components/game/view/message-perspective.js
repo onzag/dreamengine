@@ -46,10 +46,19 @@ export function getChangeNotifications(changes) {
     for (const [key, label] of groups) {
         for (const entry of changes[key] || []) entries.push({ label, description: entry.description });
     }
-    for (const { learnedName, isNickname } of changes.charactersLearnedNames || []) {
+    if (changes.ownNameChanged) {
         entries.push({
-            label: isNickname ? 'Nickname learned' : 'Name learned',
-            description: `You learned the ${isNickname ? 'nickname' : 'name'} “${learnedName}”.`,
+            label: 'Identity acquired',
+            description: `Your new identity is ${changes.ownNameChanged}.`,
+            plainText: true,
+        });
+    }
+    for (const { learnedName, isNickname, assignedNotTold } of changes.charactersLearnedNames || []) {
+        entries.push({
+            label: `${isNickname ? 'Nickname' : 'Name'} ${assignedNotTold ? 'given' : 'learned'}`,
+            description: assignedNotTold
+                ? `You have given a ${isNickname ? 'nickname' : 'name'} to someone else, ${learnedName}.`
+                : `You learned the ${isNickname ? 'nickname' : 'name'} “${learnedName}”.`,
             plainText: true,
         });
     }

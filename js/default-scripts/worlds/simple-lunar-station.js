@@ -117,8 +117,8 @@ engine.exports = {
             ],
             applyingStatesDuringNoEffect: [],
             applyStatesInOrder: false,
-            fullEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${info.char.name}`,
-            partialEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${info.char.name}`,
+            fullEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} very quickly`,
+            partialEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})}`,
             maxDurationInHours: 0,
             minDurationInHours: 0,
             negativelyAffectingStates: [],
@@ -131,14 +131,14 @@ engine.exports = {
             partiallyProtectingCarriedItems: [],
             fullyProtectedTemplate: (info) => {
                 if (info.char?.state["IS_ROBOT"]) {
-                    return `"${info.char.name}" is a robot and is inpervious to the vaccuum of space`;
+                    return `"${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite", capitalize: true})}" is a robot and is inpervious to the vaccuum of space`;
                 }
                 return "";
             },
             partiallyProtectingWornItems: [],
             negativelyAffectingCarriedItems: [],
-            noEffectDescription: (info) => `${info.char.name} is safe from the vaccuum`,
-            negativelyExposedDescription: (info) => `The lack of atmosphere specially asphixiates and freezes ${info.char.name} very quickly`,
+            noEffectDescription: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} is safe from the vaccuum`,
+            negativelyExposedDescription: (info) => `The lack of atmosphere specially asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} very quickly`,
 
             applyingStatesDuringFullEffect: [
                 {
@@ -748,7 +748,7 @@ engine.exports = {
         DE.utils.characters.newTriggerInAllCharacters({
             reality: "actual",
             type: "yes_no",
-            question: () => ({ question: (info) => `has ${info.char.name} returned to a pressurized environment successfully?` }),
+            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} returned to a pressurized environment successfully?` }),
             runIf: (char) => {
                 return DE.utils.states.charHasState(char, "Asphyxiating in the Vaccuum")
             },
@@ -763,7 +763,7 @@ engine.exports = {
         DE.utils.characters.newTriggerInAllCharacters({
             reality: "actual",
             type: "yes_no",
-            question: () => ({ question: (info) => `has ${info.char.name} put on a space suit?` }),
+            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} put on a space suit?` }),
             runIf: (char) => {
                 return DE.utils.states.charHasState(char, "Asphyxiating in the Vaccuum") || DE.utils.states.charHasState(char, "Freezing in the Vaccuum");
             },
@@ -778,7 +778,7 @@ engine.exports = {
         DE.utils.characters.newTriggerInAllCharacters({
             reality: "actual",
             type: "yes_no",
-            question: () => ({ question: (info) => `has ${info.char.name} taken a hot shower or used a heater?` }),
+            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} taken a hot shower or used a heater?` }),
             runIf: (char) => {
                 return DE.utils.states.charIsRelievingState(char, "Freezing in the Vaccuum");
             },
@@ -792,7 +792,7 @@ engine.exports = {
         DE.utils.characters.newTriggerInAllCharacters({
             reality: "actual",
             type: "yes_no",
-            question: () => ({ question: (info) => `has ${info.char.name} put on a blanket, warm clothes or similar?` }),
+            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} put on a blanket, warm clothes or similar?` }),
             runIf: (char) => {
                 return DE.utils.states.charIsRelievingState(char, "Freezing in the Vaccuum");
             },

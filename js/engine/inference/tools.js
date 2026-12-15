@@ -32,7 +32,7 @@ export function getToolsForObjectiveAgent(DE) {
  */
 export function getToolsForPerspective(DE, perspective) {
     const character = DE.characters[perspective.ownId];
-    const characterNameFormatted = `<${perspective.ownId}:${perspective.ownName}>`;
+    const characterNameFormatted = `<${perspective.ownId}:${perspective.ownNameDefinite}>`;
     return {
         search_in_memory: {
             description: "Search the memory of " + characterNameFormatted + " for relevant information about the story, characters, or beliefs. Use this tool to retrieve information that can inform your next action or response, to search about a character use the optimized search_in_memory_about_character tool instead.",
@@ -58,7 +58,8 @@ export function getToolsForPerspective(DE, perspective) {
                 const specificBehaviour = typeof character.memorySystem.interactions.noMemories === "string" ? character.memorySystem.interactions.noMemories : character.memorySystem.interactions.noMemories({
                     char: character,
                 });
-                return "There are no memories stored about " + JSON.stringify(query) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + specificBehaviour; 
+                const knowsOwnName = perspective.ownNameIsUnknown ? characterNameFormatted + " does not even know their own name. " : "However " + characterNameFormatted + " knows their own name as " + perspective.ownName + " which seems to be a contradiction but they do know their name. ";
+                return "There are no memories stored about " + JSON.stringify(query) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + knowsOwnName + specificBehaviour;
             },
         },
         search_in_memory_about_character: {
@@ -96,22 +97,25 @@ export function getToolsForPerspective(DE, perspective) {
                 });
 
                 const existing = perspective.perspectiveCharacters.find(c => c.characterId === otherCharacterId) || perspective.rememberedCharacters.find(c => c.characterId === otherCharacterId);
-                const characterNameFormatted = `<${perspective.ownId}:${perspective.ownName}>`;
+                const characterNameFormatted = `<${perspective.ownId}:${perspective.ownNameDefinite}>`;
+                const otherNameFormatted = existing ? `<${existing.characterId}:${existing.nameDefinite}>` : `<${otherCharacterId}:Unknown Character>`;
+
+                const knowsOwnName = perspective.ownNameIsUnknown ? characterNameFormatted + " does not even know their own name. " : "However " + characterNameFormatted + " knows their own name as " + perspective.ownName + " which seems to be a contradiction but they do know their name. ";
 
                 if (hasADevelopedBond) {
                     const noMemoriesAboutAnythingEver = true;
                     if (!noMemoriesAboutAnythingEver) {
-                        return "There are no relevant memories stored about " + JSON.stringify(characterNameFormatted) + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + await specificBehaviourNoMemoriesAboutCharacter();
+                        return "There are no relevant memories stored about " + JSON.stringify(characterNameFormatted) + ", " + characterNameFormatted + " has no memories whatsoever of anything regarding " + otherNameFormatted + ". Yet somehow they have a developed bond towards the character which is a contradiction. How do they feel they know this character but remember nothing about it? " + await specificBehaviourNoMemoriesAboutCharacter();
                     }
 
-                    return "There are no memories stored about " + JSON.stringify(query) + " regarding character ID: " + otherCharacterId + ", in fact " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + await specificBehaviourNoMemoriesAboutCharacter() + ". " + await specificBehaviourNoGeneralMemories();
+                    return "There are no relevant memories stored about " + JSON.stringify(characterNameFormatted) + ", " + characterNameFormatted + " has no memories whatsoever of anything regarding anything ever occurring and they are aware of it. Yet somehow they have a developed bond towards the character which is a contradiction. How do they feel they know this character but remember nothing about anything? " + knowsOwnName + await specificBehaviourNoMemoriesAboutCharacter() + "." + await specificBehaviourNoGeneralMemories();
                 } else {
                     const noMemoriesAboutAnythingEver = true;
                     if (noMemoriesAboutAnythingEver) {
-                        return "There are no relevant memories stored about " + JSON.stringify(characterNameFormatted) + ", which is reasonable since they are a stranger, however " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. " + await specificBehaviourNoGeneralMemories();
+                        return "There are no relevant memories stored about " + JSON.stringify(characterNameFormatted) + ", which is reasonable since they are a stranger, however " + characterNameFormatted + " has no memories whatsoever of anything ever occurring and they are aware of it. Is " + JSON.stringify(characterNameFormatted) + " truly a stranger? Or do they know something about the situation? " + knowsOwnName + await specificBehaviourNoGeneralMemories();
                     }
 
-                    return "There are no memories stored about " + JSON.stringify(query) + " regarding character ID: " + otherCharacterId + ", which is reasonable since they are a stranger";
+                    return "There are no memories stored about " + JSON.stringify(characterNameFormatted) + ", which is reasonable since they are a stranger";
                 }
             }
         },

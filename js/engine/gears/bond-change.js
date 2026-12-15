@@ -80,7 +80,7 @@ export default async function calculateBondsChange(engine, character) {
     } else if (!engine.inferenceAdapter) {
         throw new Error("Inference adapter not initialized");
     } else if (!character.bondSystem) {
-        throw new Error(`Character ${character.name} has no bondSystem defined.`);
+        throw new Error(`Character ${character.id} has no bondSystem defined.`);
     }
 
     if (!debug.ENABLED_BOND_CHANGE) {

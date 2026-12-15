@@ -153,7 +153,7 @@ h2 { margin: 0 0 1.5vh; font-size: 2.8vh; }
         this.locationId = perspective.ownLocation.locationId;
         this.dataset.blindness = perspective.ownCharacterBlindness;
         const characterButton = /** @type {HTMLButtonElement} */ (this.root.querySelector('.character-name'));
-        characterButton.textContent = perspective.ownName;
+        characterButton.textContent = perspective.ownNameDefiniteCapitalized;
         characterButton.disabled = false;
         const inventory = /** @type {import('./character-items-view.js').CharacterItemsView} */ (document.createElement('app-character-items-view'));
         inventory.setAttribute('character-id', perspective.ownId);

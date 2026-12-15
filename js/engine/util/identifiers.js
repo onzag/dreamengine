@@ -25,7 +25,7 @@ function findIdentifierNaive(DE, ids, name, force) {
         if (everyCharacterExists) {
             return {
                 identifiers: ids,
-                text: name || DE.utils.templates.formatAnd(ids.map(id => DE.characters[id].name)),
+                text: name || DE.utils.templates.formatAnd(ids.map(id => DE.utils.templates.formatCharacterName(id, null, { type: "definite" }))),
                 foundAs: ids.length === 1 ? "single-character" : "characters",
                 type: "identifier",
             };
@@ -91,7 +91,7 @@ function findIdentifierNaive(DE, ids, name, force) {
     const manualCheckMixedTypesNames = ids.map(id => {
         if (id.startsWith("character-")) {
             const character = DE.characters[id];
-            return character ? character.name : "Unknown Character";
+            return character ? DE.utils.templates.formatCharacterName(character, null, {type: "definite"}) : "Unknown Character";
         } else if (id.startsWith("location-")) {
             const location = DE.world.locations[id];
             if (location) {
@@ -143,7 +143,10 @@ async function findACharacterWithTheName(DE, nameLower, characterIdThatEmittedTh
     const allCharacterAtLocation = location ? await DE.utils.world.allCharactersAtLocation(location) : [];
 
     for (const character of allCharacterAtLocation) {
-        if (character.name.toLowerCase() === nameLower) {
+        if (
+            character.name.toLowerCase() === nameLower ||
+            DE.stateFor[character.id].believedOwnName?.toLowerCase() === nameLower
+        ) {
             return character;
         }
     }
@@ -281,7 +284,7 @@ export async function findBestIdentifier(DE, ids, name, characterIdThatEmittedTh
         if (potentialCharacter) {
             return {
                 identifiers: [potentialCharacter.id],
-                text: actualName1 || potentialCharacter.name,
+                text: actualName1 || DE.utils.templates.formatCharacterName(potentialCharacter, characterIdThatEmittedTheIdentifier, { capitalize: true, type: "definite" }),
                 foundAs: "single-character",
                 type: "identifier",
             };

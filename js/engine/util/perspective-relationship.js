@@ -117,14 +117,15 @@ export async function buildPerspectiveRelationship(DE, observer, target, bond) {
     };
     if (observer.id === target.id) return result;
 
-    const selfName = DE.utils.templates.formatCharacterName(observer, observer);
+    const selfName = DE.utils.templates.formatCharacterName(observer, observer, { type: "definite" });
+    const selfNameCapitalized = DE.utils.templates.formatCharacterName(observer, observer, { type: "definite", capitalize: true });
     const otherRef = result.title;
     const perceived = perceivedPower(target, observer.perception, bond);
     const apparentCapability = capability(perceived);
     const actualCapability = capability(target);
     const accuracy = apparentCapability === actualCapability ? 'This is accurate.'
         : `This is inaccurate. In reality, ${otherRef} is ${actualCapability}.`;
-    result.combatDynamics = `${selfName} perceives ${otherRef} to be ${apparentCapability}. ${accuracy}`;
+    result.combatDynamics = `${selfNameCapitalized} perceives ${otherRef} to be ${apparentCapability}. ${accuracy}`;
     const apparentCombat = combatAssessment(observer, perceived, selfName, otherRef);
     const actualCombat = combatAssessment(observer, target, selfName, otherRef);
 

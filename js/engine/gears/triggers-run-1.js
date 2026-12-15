@@ -5,7 +5,7 @@
  * @template {DEAskPerTypeCharacters | "object_causants_of_state" | undefined} TContext
  * @typedef {DEChainedQuestion<Extract<Question, TContext extends undefined ? {askPer?: undefined} : {askPer: TContext}>>} ContextQuestion
  */
-/** @typedef {{type: "character", id: string, name: string} | DEStateCauseCausantObject | null} QuestionTarget */
+/** @typedef {{type: "character", id: string} | DEStateCauseCausantObject | null} QuestionTarget */
 import { getRelationship } from "../util/character-info.js";
 import { isYes, numberGrammar, yesNoGrammar } from "../util/grammar.js";
 import { getStoryFragment } from "../util/messages.js";
@@ -85,13 +85,13 @@ export async function runQuestion(engine, character, question, options) {
             if (conversingCharactersRelevant.length === 0) {
                 return; // skip this question if there are no conversing characters
             }
-            others = conversingCharactersRelevant.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
+            others = conversingCharactersRelevant.map(c => ({ type: "character", id: c }));
         } else if (question.askPer === "conversing_character") {
             const conversingCharactersRelevant = lastCycleMessagesInfo.conversingCharacters.filter(c => c !== character.id);
             if (conversingCharactersRelevant.length === 0) {
                 return; // skip this question if there are no conversing characters
             }
-            others = conversingCharactersRelevant.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
+            others = conversingCharactersRelevant.map(c => ({ type: "character", id: c }));
         } else if (question.askPer === "conversing_family_members") {
             const conversingCharactersRelevant = lastCycleMessagesInfo.conversingCharacters.filter(c => c !== character.id);
             if (conversingCharactersRelevant.length === 0) {
@@ -107,7 +107,7 @@ export async function runQuestion(engine, character, question, options) {
             if (familyMembers.length === 0) {
                 return; // skip this question if there are no family members
             }
-            others = familyMembers.map(c => ({ type: "character", id: c, name: deObject.characters[c]?.name || c }));
+            others = familyMembers.map(c => ({ type: "character", id: c }));
         } else if (question.askPer === "potential_character_causants_of_state") {
             const stateInQuestion = question.askPerState;
             if (!stateInQuestion) {
@@ -127,7 +127,7 @@ export async function runQuestion(engine, character, question, options) {
             const allCharactersInAnalysis = [...new Set(lastCycleMessagesInfo.mentionedCharacters)]
                 .map(c => deObject.characters[c]).filter(c => !!c);
 
-            others = determinePotentialCharacterCausants(engine, character, stateDef, allCharactersInAnalysis).map(c => ({ type: "character", id: c.id, name: c.name }));
+            others = determinePotentialCharacterCausants(engine, character, stateDef, allCharactersInAnalysis).map(c => ({ type: "character", id: c.id }));
         } else if (question.askPer === "character_causants_of_state") {
             const stateForCharacter = deObject.stateFor[character.id];
 

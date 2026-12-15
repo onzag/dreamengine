@@ -141,7 +141,7 @@ section[hidden] { display: none; }
         dialog.setAttribute('dialog-title', 'Assume character identity?');
         dialog.setAttribute('confirmation', 'true');
         dialog.setAttribute('confirm-text', 'Proceed');
-        dialog.textContent = `Warning, you will now take over the mind and body of character ${character.name}, this might leave the character ${this.displayData?.userName || ''} in a vulnerable/confused state if it didn't have its memories, beliefs or bonds properly managed, do you wish to proceed?`;
+        dialog.textContent = `Warning, you will now take over the mind and body of a character, this might leave them in a vulnerable/confused state if it didn't have its memories, beliefs or bonds properly managed, do you wish to proceed?`;
         const close = () => {
             dialog.remove();
             this.identityDialog = null;

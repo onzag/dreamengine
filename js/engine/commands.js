@@ -379,6 +379,15 @@ export const commands = {
                     const status = state?.deadEnded ? " [DEAD ENDED]" : state?.dead ? " [DEAD]" : "";
                     results.push(`ID: ${charId}\n  Name: ${character.name}\n  Location: ${location}${status}`);
                 }
+
+                const believedName = engine.deObject.stateFor[charId]?.believedOwnName;
+                if (believedName && believedName.toLowerCase() === searchName.toLowerCase() && believedName !== character.name) {
+                    const state = engine.deObject.stateFor[charId];
+                    const position = await engine.deObject.database.getCharacterLocationAndLocationSlot(charId);
+                    const location = position.location ? `${position.location} (slot: ${position.locationSlot})` : "unplaced";
+                    const status = state?.deadEnded ? " [DEAD ENDED]" : state?.dead ? " [DEAD]" : "";
+                    results.push(`ID: ${charId}\n  Believed Name: ${believedName}\n  Location: ${location}${status}`);
+                }
             }
             if (results.length === 0) {
                 return `No characters found with name "${searchName}".`;

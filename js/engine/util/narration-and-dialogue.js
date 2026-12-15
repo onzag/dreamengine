@@ -476,7 +476,8 @@ export async function putNarrationInPerspective(DE, message, resolvedEmitter, re
                              */
                             const emitterMightHaveReferredToTargetAsBits = [];
                             if (!resolvedEmitter || resolvedEmitter.id === targetCharacter.id) {
-                                emitterMightHaveReferredToTargetAsBits.push(...splitNameInBits(targetCharacter.name).flat());
+                                const believedOwnName = DE.utils.templates.formatCharacterName(targetCharacter, targetCharacter, { justName: true });
+                                emitterMightHaveReferredToTargetAsBits.push(...splitNameInBits(believedOwnName).flat());
                             } else {
                                 const emitterToTargetBond = DE.bonds[resolvedEmitter.id]?.list.find(b => b.towards === targetCharacter.id);
                                 if (emitterToTargetBond) {
@@ -502,7 +503,8 @@ export async function putNarrationInPerspective(DE, message, resolvedEmitter, re
                                  */
                                 const perspectiveCanReferToTargetAs = [];
                                 if (!resolvedPerspectiveCharacter || resolvedPerspectiveCharacter.id === targetCharacter.id) {
-                                    perspectiveCanReferToTargetAs.push(targetCharacter.name);
+                                    const believedOwnName = DE.utils.templates.formatCharacterName(targetCharacter, targetCharacter, { justName: true, type: "definite" });
+                                    perspectiveCanReferToTargetAs.push(believedOwnName);
                                 } else {
                                     const perspectiveToTargetBond = DE.bonds[resolvedPerspectiveCharacter.id]?.list.find(b => b.towards === targetCharacter.id);
                                     if (perspectiveToTargetBond) {

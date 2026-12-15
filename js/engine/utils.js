@@ -175,7 +175,7 @@ async function describePlace(DE, place, inPerspectiveOf) {
     const observer = requireCharacter(DE, inPerspectiveOf);
     const visibility = whatCanTheyMakeOfALocation(place, observer);
     if (observer.blindness === "full" || visibility.cantSee) {
-        const observerName = DE.utils.templates.formatCharacterName(observer, observer, { capitalize: true });
+        const observerName = DE.utils.templates.formatCharacterName(observer, observer, { capitalize: true, type: "definite" });
         const placeName = "slots" in place
             ? DE.utils.templates.formatLocationName(place, observer)
             : DE.utils.templates.formatLocationSlotName(place, observer);
@@ -410,10 +410,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 useExponentialShrinkingSelectiveContextWindowStrategy: true,
             }) : null;
 
-            const externalDescriptionText = externalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true }) + " external description:\n\n" + externalDescription.description : "";
-            const internalDescriptionText = options.includeInternalDescription && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true }) + " internal description:\n\n" + internalDescription.general : "";
-            const likesText = options.includeLikesAndDislikes && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true }) + " likes:\n\n" + internalDescription.likes.join(", ") : "";
-            const dislikesText = options.includeLikesAndDislikes && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true }) + " dislikes:\n\n" + internalDescription.dislikes.join(", ") : "";
+            const externalDescriptionText = externalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " external description:\n\n" + externalDescription.description : "";
+            const internalDescriptionText = options.includeInternalDescription && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " internal description:\n\n" + internalDescription.general : "";
+            const likesText = options.includeLikesAndDislikes && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " likes:\n\n" + internalDescription.likes.join(", ") : "";
+            const dislikesText = options.includeLikesAndDislikes && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " dislikes:\n\n" + internalDescription.dislikes.join(", ") : "";
 
             let contextInfoBefore = externalDescriptionText;
             if (options.includeInternalDescription && internalDescription) {
@@ -486,7 +486,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             if (await isItemCarriedOrWorn(DE, itemResolved, perspectiveCharacter)) {
                 return itemResolved.description;
             }
-            const perspectiveCharacterName = DE.utils.templates.formatCharacterName(perspectiveCharacter, perspectiveCharacter, { capitalize: true });
+            const perspectiveCharacterName = DE.utils.templates.formatCharacterName(perspectiveCharacter, perspectiveCharacter, { capitalize: true, type: "definite" });
             if (sizeVisibility === "invisible") {
                 return perspectiveCharacterName + " cannot see " + await DE.utils.templates.formatItemName(itemResolved, perspectiveCharacter, { capitalize: false });
             } else if (sizeVisibility === "perceived") {
@@ -2152,18 +2152,19 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 return { level: "none", attracted: false, reasoning: `Cannot check attraction from ${char1} towards ${potentialAttractiveChar2} because one of the characters was not found` };
             }
 
-            const char1Name = DE.utils.templates.formatCharacterName(char1Ref, char1Ref);
+            const char1Name = DE.utils.templates.formatCharacterName(char1Ref, char1Ref, { type: "definite" });
+            const char1NameCapitalized = DE.utils.templates.formatCharacterName(char1Ref, char1Ref, { type: "definite", capitalize: true });
             const char2Name = DE.utils.templates.formatCharacterName(char2Ref, char1Ref, {
                 type: "definite",
             });
 
             if (char1Ref.attractions.length === 0) {
-                return { level: "none", attracted: false, reasoning: `Character ${char1Name} is asexual and therefore not attracted to ${char2Name}` };
+                return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is asexual and therefore not attracted to ${char2Name}` };
             }
 
             if (!char1Ref.bondSystem) {
-                console.warn(`Character ${char1Name} does not have bondSystem property, cannot check attraction towards ${char2Name}`);
-                return { level: "none", attracted: false, reasoning: `Character ${char1Name} has no bondSystem and therefore cannot feel attraction towards ${char2Name}` };
+                console.warn(`${char1NameCapitalized} does not have bondSystem property, cannot check attraction towards ${char2Name}`);
+                return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} has no bondSystem and therefore cannot feel attraction towards ${char2Name}` };
             }
 
             // First impressions can call attraction checks before a bond has been stored.
@@ -2192,7 +2193,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     if (attractionFromBondValue) {
                         return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to their own ${theyAreFamily}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                     }
-                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to their own ${theyAreFamily}` };
+                    return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to their own ${theyAreFamily}` };
                 }
             }
 
@@ -2207,7 +2208,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}` };
+                return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${explanation[char2Ref.speciesType] || "unknown reason"}` };
             }
 
             char1Attractions = char1Attractions.filter(a => !a.species || a.species.includes(char2Ref.species));
@@ -2216,7 +2217,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Ref.species} species, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Ref.species} species` };
+                return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Ref.species} species` };
             }
 
             const oldChar1AttractionsBeforeAgeCheck = char1Attractions;
@@ -2229,9 +2230,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${ageReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (isTooOld) {
-                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too old for them` };
+                    return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too old for them` };
                 } else {
-                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too young for them` };
+                    return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char2Name} is too young for them` };
                 }
             }
 
@@ -2255,7 +2256,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Name}'s gender appearing to be ${char2Gender}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} gender being ${char2Gender}` };
+                return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} gender being ${char2Gender}` };
             }
 
             char1Attractions = char1Attractions.filter(a => !a.sex || a.sex.includes(char2Ref.sex));
@@ -2264,7 +2265,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char1Name} not being attracted to ${char2Name}'s biological sex being ${char2Ref.sex}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} biological sex being ${char2Ref.sex}` };
+                return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} biological sex being ${char2Ref.sex}` };
             }
 
             char1Attractions = char1Attractions.filter(a => !a.race || a.race === char2Ref.race);
@@ -2275,9 +2276,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${raceReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (char1Ref.race) {
-                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} race being ${char2Ref.race}` };
+                    return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char1Name} is not attracted to ${char2Name} race being ${char2Ref.race}` };
                 } else {
-                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} has no racial identity` };
+                    return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char2Name} has no racial identity` };
                 }
             }
 
@@ -2292,10 +2293,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${groupReason}, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
                 if (groupsThatMatter.length === 1) {
-                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to the group of ${groupsThatMatter[0]}` };
+                    return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to the group of ${groupsThatMatter[0]}` };
                 }
                 // @ts-ignore
-                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to any of the following required groups: ${formatOrHelper(groupsThatMatter)}` };
+                return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char2Name} does not belong to any of the following required groups: ${formatOrHelper(groupsThatMatter)}` };
             }
 
             const minPickiness = Math.min(...char1Attractions.map(a => a.pickiness || 0));
@@ -2305,7 +2306,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if (attractionFromBondValue) {
                     return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char2Name} not being attractive enough, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                 }
-                return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because they are not attractive enough for them` };
+                return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because they are not attractive enough for them` };
             }
 
             if (minPickiness > 0.65) {
@@ -2314,7 +2315,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     if (attractionFromBondValue) {
                         return { level: attractionFromBondValue, attracted: true, reasoning: `Despite ${char2Name} lacking charisma, ${char1Name} still feels ${attractionFromBondValue} sexual/romantic attraction towards ${char2Name}` };
                     }
-                    return { level: "none", attracted: false, reasoning: `${char1Name} is not romantically/sexually attracted to ${char2Name} because ${char2Name} lacks charisma` };
+                    return { level: "none", attracted: false, reasoning: `${char1NameCapitalized} is not romantically/sexually attracted to ${char2Name} because ${char2Name} lacks charisma` };
                 }
             }
 
@@ -2332,7 +2333,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             }
 
             if (specialReasons.length > 0) {
-                return { level, attracted: true, reasoning: `${char1Name} is romantically/sexually attracted to ${char2Name} because ${specialReasons.map(a => a.specialReason).join(", ")}` };
+                return { level, attracted: true, reasoning: `${char1NameCapitalized} is romantically/sexually attracted to ${char2Name} because ${specialReasons.map(a => a.specialReason).join(", ")}` };
             }
 
             const levelWithLy = {
@@ -2342,7 +2343,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 "none": "not at all",
             }
 
-            return { level, attracted: true, reasoning: `${char1Name} is ${levelWithLy[level]} romantically/sexually attracted to ${char2Name}` };
+            return { level, attracted: true, reasoning: `${char1NameCapitalized} is ${levelWithLy[level]} romantically/sexually attracted to ${char2Name}` };
         },
         doesNotKnow(char, towardsChar) {
             const charRef = resolveCharacter(DE, char);
@@ -3195,7 +3196,7 @@ async function onStateTriggeredOnCharacter(deObject, character, stateName) {
         stateDescriptionText += ".";
     }
 
-    const characterName = deObject.utils.templates.formatCharacterName(character, character, { capitalize: true });
+    const characterName = deObject.utils.templates.formatCharacterName(character, character, { capitalize: true, type: "definite" });
 
     await makeCharacterConversationStoryMasterMessage(
         deObject,
@@ -3328,7 +3329,8 @@ export async function onStateRemovedOnCharacter(deObject, character, stateName) 
         throw new Error(`Character ${character.name} does not have state description for ${stateName}.`);
     }
 
-    await makeCharacterConversationStoryMasterMessage(deObject, stateName, characterStateDescription, character, `${character.name} is no longer ${stateName}.`);
+    const characterName = deObject.utils.templates.formatCharacterName(character, character, { capitalize: true, type: "definite" });
+    await makeCharacterConversationStoryMasterMessage(deObject, stateName, characterStateDescription, character, `${characterName} is no longer ${stateName}.`);
 
     if (characterStateDescription.triggersStatesOnRemove) {
         for (const triggeredState of Object.keys(characterStateDescription.triggersStatesOnRemove)) {

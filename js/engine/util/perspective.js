@@ -85,7 +85,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
     const locationPerception = DE.utils.world.whatCanTheyMakeOfALocation(locationId, ownId);
 
     const canSeeCharacters = !locationPerception.cantSee;
-    const observerName = DE.utils.templates.formatCharacterName(ownChar, ownChar, { capitalize: true, justName: true });
+    const observerName = DE.utils.templates.formatCharacterName(ownChar, ownChar, { capitalize: true, justName: true, type: "definite" });
 
     /**
      * @type {DESocialGroupsInPerspective}
@@ -208,6 +208,20 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
     const ownExternalDescription = ownExternalDescriptionBase.description;
     const ownExternalDescriptionForUser = ownExternalDescriptionBase.descriptionForUser;
 
+    const unknownSelfName = ownChar.unknownSelfName;
+    
+    let unknownSelfNameDefinite = unknownSelfName;
+    let unknownSelfNameDefiniteCapitalized = unknownSelfName;
+    if (!unknownSelfName.toLowerCase().startsWith("the ")) {
+        unknownSelfNameDefinite = `the ${unknownSelfNameDefinite}`;
+        unknownSelfNameDefiniteCapitalized = `The ${unknownSelfNameDefiniteCapitalized}`;
+    }
+    if (unknownSelfNameDefiniteCapitalized.startsWith("the ")) {
+        unknownSelfNameDefiniteCapitalized = `The ${unknownSelfNameDefiniteCapitalized.slice(4)}`;
+    }
+
+    const believedOwnName = DE.stateFor[ownId].believedOwnName;
+
     /**
      * @type {DEPerspective}
      */
@@ -216,7 +230,10 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
         worldMetadata: DE.world.metadata || {},
         self,
         ownId,
-        ownName: ownChar.name,
+        ownName: believedOwnName || unknownSelfName,
+        ownNameDefinite: believedOwnName || unknownSelfNameDefinite,
+        ownNameDefiniteCapitalized: believedOwnName || unknownSelfNameDefiniteCapitalized,
+        ownNameIsUnknown: !believedOwnName,
         ownLocationId: locationId,
         ownLocationName: location.name,
         ownLocationSlotId: slotId,
@@ -234,6 +251,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
             atNewLocation: { case: false, firstTime: false, description: '' },
             justStartedSpeakingWith: [], itemsMoved: [], itemsDroppedByCharacters: [],
             itemsPickedUpByCharacters: [], charactersArrived: [], charactersLeft: [], charactersMoved: [],
+            ownNameChanged: null,
             charactersLearnedNames: [],
         },
         internalDescription: {
@@ -276,7 +294,9 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
  * @returns {DEPerspectiveCharacter['allNames']}
  */
 function getPerspectiveNames(bond) {
-    return (bond?.knowsAs ?? []).map(({ name, nickname }) => ({ name, isNickname: !!nickname }));
+    return (bond?.knowsAs ?? []).map(({ name, nickname, assignedNotTold }) => ({
+        name, isNickname: !!nickname, assignedNotTold: !!assignedNotTold,
+    }));
 }
 
 /**
@@ -300,13 +320,18 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
         atNewLocation: { case: false, firstTime: false, description: '' },
         justStartedSpeakingWith: [], itemsMoved: [], itemsDroppedByCharacters: [],
         itemsPickedUpByCharacters: [], charactersArrived: [], charactersLeft: [], charactersMoved: [],
+        ownNameChanged: null,
         charactersLearnedNames: [],
     };
     if (!previousPerspective) return changes;
 
+    if (!perspective.ownNameIsUnknown && (previousPerspective.ownNameIsUnknown || previousPerspective.ownName !== perspective.ownName)) {
+        changes.ownNameChanged = perspective.ownName;
+    }
+
     /** @param {string} id @param {string} name */
     const ref = (id, name) => `<${id}:${name}>`;
-    const selfRef = ref(perspective.ownId, perspective.self.nameSimple);
+    const selfRef = ref(perspective.ownId, perspective.ownNameDefinite);
     const locationRef = ref(perspective.ownLocationId, perspective.ownLocationName);
     const changedLocation = perspective.ownLocationId !== previousPerspective.ownLocationId;
     if (changedLocation) {
@@ -333,14 +358,14 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
         /** @type {DEPerspectiveCharacter['allNames'] | string[] | undefined} */
         const previousNames = previous?.allNames;
         // Old saves used strings on sightings and stored only display names on memories.
-        const names = previousNames ?? (previous && 'characterNameSimple' in previous
-            ? [previous.characterNameSimple, previous.characterNameComplex] : []);
+        const names = previousNames ?? (previous && 'nameSimple' in previous
+            ? [previous.nameSimple, previous.nameComplex] : []);
         const known = new Set(names.map(entry => nameKey(typeof entry === 'string' ? entry : entry.name)));
-        for (const { name: learnedName, isNickname } of character.allNames) {
+        for (const { name: learnedName, isNickname, assignedNotTold = false } of character.allNames) {
             const key = nameKey(learnedName);
             if (!key || known.has(key)) continue;
             known.add(key);
-            changes.charactersLearnedNames.push({ id, learnedName, isNickname });
+            changes.charactersLearnedNames.push({ id, learnedName, isNickname, assignedNotTold });
         }
     }
 
@@ -350,8 +375,8 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
         if (!character) continue;
         const firstTimeMeeting = await DE.utils.bonds.justStartedTalkingToEachOther(perspective.ownId, id);
         changes.justStartedSpeakingWith.push({
-            id, name: character.nameSimple, firstTimeMeeting,
-            description: `${selfRef} ${firstTimeMeeting ? 'just met' : 'started speaking with'} ${ref(id, character.nameSimple)}${firstTimeMeeting ? ' for the first time' : ''}`,
+            id, name: character.nameDefinite, firstTimeMeeting,
+            description: `${selfRef} ${firstTimeMeeting ? 'just met' : 'started speaking with'} ${ref(id, character.nameDefinite)}${firstTimeMeeting ? ' for the first time' : ''}`,
         });
     }
 
@@ -372,7 +397,7 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
     if (!changedLocation) {
         for (const [id, character] of newCharacters) {
             if (character.perceptionForm === 'invisible') continue;
-            const characterName = character.nameSimple;
+            const characterName = character.nameDefinite;
             const characterRef = ref(id, characterName);
             if (!oldCharacters.has(id) && id !== perspective.ownId) {
                 changes.charactersArrived.push({ characterId: id, characterName, description: `${characterRef} arrived at ${locationRef}` });
@@ -389,8 +414,8 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
         for (const [id, character] of oldCharacters) {
             if (id === perspective.ownId || character.perceptionForm === 'invisible' || newCharacters.has(id)) continue;
             changes.charactersLeft.push({
-                characterId: id, characterName: character.nameSimple,
-                description: `${ref(id, character.nameSimple)} left ${locationRef}`
+                characterId: id, characterName: character.nameDefinite,
+                description: `${ref(id, character.nameDefinite)} left ${locationRef}`
             });
         }
     }
@@ -423,7 +448,7 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
             if (character.perceptionForm === 'invisible') continue;
             const position = {
                 locationId: snapshot.ownLocationId, slotId: slots.get(character.characterId)?.slotId ?? null,
-                place: ref(character.characterId, character.nameSimple), carrier: character, wearing: false, relation: 'carried by'
+                place: ref(character.characterId, character.nameDefinite), carrier: character, wearing: false, relation: 'carried by'
             };
             visit(character.carryingItems, position);
             visit(character.wearingItems, { ...position, wearing: true, relation: 'worn by' });
@@ -462,15 +487,15 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
         if (before.carrier && changedCarrier) {
             changes.itemsDroppedByCharacters.push({
                 ...base, byCharacterId: before.carrier.characterId,
-                byCharacterName: before.carrier.nameSimple,
-                description: `${ref(before.carrier.characterId, before.carrier.nameSimple)} dropped ${itemRef} ${describePosition(after, newItems)}`
+                byCharacterName: before.carrier.nameDefinite,
+                description: `${ref(before.carrier.characterId, before.carrier.nameDefinite)} dropped ${itemRef} ${describePosition(after, newItems)}`
             });
         }
         if (after.carrier && (changedCarrier || before.wearing !== after.wearing)) {
             changes.itemsPickedUpByCharacters.push({
                 ...base, byCharacterId: after.carrier.characterId,
-                byCharacterName: after.carrier.nameSimple, wearing: after.wearing,
-                description: `${ref(after.carrier.characterId, after.carrier.nameSimple)} ${after.wearing ? 'put on' : 'picked up'} ${itemRef}`
+                byCharacterName: after.carrier.nameDefinite, wearing: after.wearing,
+                description: `${ref(after.carrier.characterId, after.carrier.nameDefinite)} ${after.wearing ? 'put on' : 'picked up'} ${itemRef}`
             });
         }
         if (!changedCarrier && before.wearing === after.wearing) {
@@ -677,7 +702,7 @@ async function buildPerspectiveCharacter(
     const characterNameDefinite = DE.utils.templates.formatCharacterName(target, observer, { type: 'definite', capitalize: true, justName: true });
     const characterNameIndefinite = DE.utils.templates.formatCharacterName(target, observer, { type: 'indefinite', capitalize: true, justName: true });
 
-    const characterAllNames = isSelf ? [{ name: target.name, isNickname: false }] : getPerspectiveNames(bond);
+    const characterAllNames = isSelf ? (DE.stateFor[targetId].believedOwnName ? [{ name: DE.stateFor[targetId].believedOwnName, isNickname: false, assignedNotTold: false }] : []) : getPerspectiveNames(bond);
 
     const familyRelation = isSelf ? null : bond.seesAsFamilyRelation;
 
@@ -983,6 +1008,7 @@ async function buildPerspectiveCharacter(
     const canTellOtherCarriedCharacters = perception.canTellOtherCarriedCharacters === "YES";
 
     return {
+        type: "character",
         metadata: target.metadata || {},
         memory,
         isDead: targetState.dead,

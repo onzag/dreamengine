@@ -1397,7 +1397,7 @@ export async function getInternalDescriptionOfCharacter(deObject, characterId, p
         throw new Error(`Character state for ${characterId} not found.`);
     }
 
-    const selfName = deObject.utils.templates.formatCharacterName(character, character);
+    const selfName = deObject.utils.templates.formatCharacterName(character, character, { type: "definite", capitalize: true });
 
     /**
      * @type {DEInternalDescriptionOfCharacter}
@@ -1962,7 +1962,7 @@ export async function isCharacterShelteredFromWeather(deObject, character, weath
  * @returns {DEFamilyRelation|null} The family relation of the character towards the other character, or null if there is no family relation.
  */
 export function getObjectiveFamilyBondRelation(character, towards) {
-    const familyTie = character.objectiveFamilyTies[towards.name];
+    const familyTie = character.objectiveFamilyTies[towards.id];
     return familyTie?.relation || null;
 }
 
@@ -1979,7 +1979,7 @@ export async function getRelationship(deObject, character, towards) {
     if (!character.bondSystem) {
         return null;
     }
-    const activeBond = deObject?.bonds[character.name]?.list.find(bond => bond.towards === towards.name);
+    const activeBond = deObject?.bonds[character.id]?.list.find(bond => bond.towards === towards.id);
     if (!activeBond) {
         return null;
     }

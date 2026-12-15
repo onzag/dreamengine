@@ -965,7 +965,7 @@ function setup(DE, character, options) {
              */
             const listOfTraits = [attractionReasoning ? "- " + attractionReasoning : ""];
             if (info.believesDead) {
-                listOfTraits.push("- " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + " is believed to be dead by " + DE.utils.templates.formatCharacterName(char, char) + ".");
+                listOfTraits.push("- " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + " is believed to be dead by " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + ".");
             }
             for (const dimension of Object.keys(newBaseBondMatrixValues)) {
                 if (!newBaseBondMatrixValues[dimension]) continue;
@@ -993,21 +993,21 @@ function setup(DE, character, options) {
             for (const [keyReason, keyMatrixValue] of Object.entries(newSpecificBondMatrixValues)) {
                 if (Object.keys(keyMatrixValue).length) {
                     if (keyReason === "believesDeadInPresenceOfTheBody") {
-                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + " is believed to be dead by " + DE.utils.templates.formatCharacterName(char, char) + ", and their body is currently present, the following is also relevant:\n\n";
+                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + " is believed to be dead by " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + ", and their body is currently present, the following is also relevant:\n\n";
                     } else if (keyReason === "inPrivateAloneTogether") {
-                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a private location together, the following is also relevant:\n\n";
+                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a private location together, the following is also relevant:\n\n";
                     } else if (keyReason === "inPublicAloneTogether") {
-                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together, the following is also relevant:\n\n";
+                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together, the following is also relevant:\n\n";
                     } else if (keyReason === "inPublicAroundFamily") {
-                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with family members around, the following is also relevant:\n\n";
+                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with family members around, the following is also relevant:\n\n";
                     } else if (keyReason === "inPublicAroundFriends") {
-                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with friends around, the following is also relevant:\n\n";
+                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with friends around, the following is also relevant:\n\n";
                     } else if (keyReason === "inPublicAroundStrangers") {
-                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with strangers around, the following is also relevant:\n\n";
+                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with strangers around, the following is also relevant:\n\n";
                     } else if (keyReason === "inPublicAroundFriends") {
-                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with friends around, the followingis also relevant:\n\n";
+                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with friends around, the followingis also relevant:\n\n";
                     } else if (keyReason === "inPublicAroundFoes") {
-                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with characters they don't like around, the following is also relevant:\n\n";
+                        returnOverview += "\n\nBecause " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + " and " + DE.utils.templates.formatCharacterName(other, char) + " are in a public location together with characters they don't like around, the following is also relevant:\n\n";
                     }
 
                     /**
@@ -1026,7 +1026,7 @@ function setup(DE, character, options) {
             let allOverview = returnOverview;
 
             if (listOfLearnings.length) {
-                allOverview += "\n\nThings " + DE.utils.templates.formatCharacterName(char, char) + " has learned about " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + " over time:\n\n";
+                allOverview += "\n\nThings " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }) + " has learned about " + DE.utils.templates.formatCharacterName(other, char, { type: "definite" }) + " over time:\n\n";
                 allOverview += listOfLearnings.join("\n");
             }
 
@@ -1035,16 +1035,16 @@ function setup(DE, character, options) {
                 allOverview += listOfShifts.join("\n");
             }
 
-            const affectionSummary = summarizeOpenToResponses(DE.utils.templates.formatCharacterName(char, char), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), "open to affection", openToAffections);
-            const intimateAffectionSummary = summarizeOpenToResponses(DE.utils.templates.formatCharacterName(char, char), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), "open to intimate affection", openToIntimateAffections);
-            const sexSummary = summarizeOpenToResponses(DE.utils.templates.formatCharacterName(char, char), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), "open to sex", openToSexs);
-            const socialInteractionsSummary = summarizeOpenToResponses(DE.utils.templates.formatCharacterName(char, char), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), "open to social interactions", openToSocialInteractions);
+            const affectionSummary = summarizeOpenToResponses(DE.utils.templates.formatCharacterName(char, char, { type: "definite", capitalize: true }), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), "open to affection", openToAffections);
+            const intimateAffectionSummary = summarizeOpenToResponses(DE.utils.templates.formatCharacterName(char, char, { type: "definite", capitalize: true }), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), "open to intimate affection", openToIntimateAffections);
+            const sexSummary = summarizeOpenToResponses(DE.utils.templates.formatCharacterName(char, char, { type: "definite", capitalize: true }), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), "open to sex", openToSexs);
+            const socialInteractionsSummary = summarizeOpenToResponses(DE.utils.templates.formatCharacterName(char, char, { type: "definite", capitalize: true }), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), "open to social interactions", openToSocialInteractions);
 
             allOverview += "\n\n" + affectionSummary + "\n\n" + intimateAffectionSummary + "\n\n" + sexSummary + "\n\n" + socialInteractionsSummary;
 
             const allProneActions = [...proneToInitiatingSocialInteractions, ...proneToInitiatingAffectionateInteractions, ...proneToInitiatingSexualInteractions, ...proneToInitiatingIntimateAffectionateInteractions];
             if (allProneActions.length) {
-                allOverview += "\n\n" + await summarizeProneActions(DE.utils.templates.formatCharacterName(char, char), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), allProneActions, {
+                allOverview += "\n\n" + await summarizeProneActions(DE.utils.templates.formatCharacterName(char, char, { type: "definite", capitalize: true }), DE.utils.templates.formatCharacterName(other, char, { type: "definite" }), allProneActions, {
                     char,
                     other,
                     otherFamilyRelation,
@@ -1055,11 +1055,11 @@ function setup(DE, character, options) {
             // same as the old one
             return {
                 all: {
-                    title: "Full description of the relationship, resolve contradictions as needed considering the personality of " + DE.utils.templates.formatCharacterName(char, char),
+                    title: "Full description of the relationship, resolve contradictions as needed considering the personality of " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }),
                     info: allOverview,
                 },
                 overview: {
-                    title: "General overview of the relationship, resolve contradictions as needed considering the personality of " + DE.utils.templates.formatCharacterName(char, char),
+                    title: "General overview of the relationship, resolve contradictions as needed considering the personality of " + DE.utils.templates.formatCharacterName(char, char, { type: "definite" }),
                     info: returnOverview,
                 },
             };

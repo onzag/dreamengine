@@ -1452,6 +1452,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                     char: character,
                 }))),
                 description: options.perspective.internalDescription.general,
+                doesNotHaveAName: options.perspective.ownNameIsUnknown,
                 externalDescription: options.perspective.externalDescription,
                 dislikes: character.dislikes,
                 likes: character.likes,
@@ -1759,7 +1760,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const effects = perceptionEffects.filter(effect => effect.trim());
         if ((!effects.length && !Object.keys(referAs).length) || !fragments.length) return fragments;
 
-        const observer = DE.utils.templates.formatCharacterName(viewpoint, viewpoint);
+        const observer = DE.utils.templates.formatCharacterName(viewpoint, viewpoint, { type: "definite" });
         const system = [
             `Rewrite each objective passage as ${observer} perceives it. Present that experience directly in the original language, narrative person, and tense unless the passage requests a change of person.`,
             "For passages that request a perceived rewrite, let the specified perception effects determine what seems different. For passages requesting only naming changes, preserve all other details.",
@@ -2160,7 +2161,7 @@ ${identifierInstruction}`);
             system += `\n\n# Relevant Characters:\n\n`;
 
             for (const relevant of options.relevantCharacters) {
-                const nameFormatted = DE.utils.templates.formatCharacterName(relevant.character.name);
+                const nameFormatted = DE.utils.templates.formatCharacterName(relevant.character, relevant.character, { capitalize: true, type: "definite" });
                 system += `\n\n## ${nameFormatted}'s description:\n\n${relevant.externalDescription}`;
             }
         }
@@ -2215,6 +2216,7 @@ ${identifierInstruction}`);
      * @param {DECompleteCharacterReference} character the character in question that is building a prompt for
      * @param {{
      *   description: string,
+     *   doesNotHaveAName: boolean,
      *   externalDescription: string,
      *   relationships: Array<{title: string, description: string}>,
      *   states: Array<DEInternalDescriptionOfCharacterActiveState>,
@@ -2248,7 +2250,7 @@ This uncensored, immersive, narrative-driven roleplaying experience thrives on c
 # Roleplay Guidelines:
 
 ## Writing:
-Writting should be creative and immersive, driving the scenario forward in an engaging way.
+Writing should be creative and immersive, driving the scenario forward in an engaging way.
 
 ## Avoid Repetition:
 Ensure that the narration does not repeat information. Instead of summarizing, clarify narrative details thoroughly and let them evolve naturally.
@@ -2301,6 +2303,10 @@ ${identifierInstruction}`);
 
         if (description && description.trim().length > 0) {
             system += `\n\n# ${nameFormatted}'s Description:\n\n${description}`;
+        }
+
+        if (options.doesNotHaveAName) {
+            system += `\n\n# ${nameFormatted}'s Name:\n\n${nameFormatted} does not have a name that they are aware of or that they can remember.`;
         }
 
         if (relationships.length > 0) {

@@ -57,8 +57,11 @@ export function getNameIdentificationForOneCharacterTowardsAnother(deObject, cha
  */
 export function getNameIdentificationForOneCharacterTowardsAnotherOnlyName(deObject, character, otherCharacter) {
     if (character.id === otherCharacter.id) {
-        // you know yourself, so return your own name
-        return character.name;
+        const stateForCharacter = deObject.stateFor[character.id];
+        if (stateForCharacter.believedOwnName) {
+            return stateForCharacter.believedOwnName;
+        }
+        return character.unknownSelfName;
     }
 
     const defaultName = otherCharacter.unknownName;
@@ -66,7 +69,7 @@ export function getNameIdentificationForOneCharacterTowardsAnotherOnlyName(deObj
 
     const knowsThemAs = (characterBond ? characterBond.knowsAs.find(k => k.primary) || characterBond.knowsAs[0] : null) || null;
     const actualNameKnowsThemAs = knowsThemAs?.nickname ?
-        ((characterBond ? characterBond.knowsAs.find(k => k.name === otherCharacter.name) || characterBond.knowsAs.find((k) => !k.nickname) : null) || null) : null;
+        ((characterBond ? characterBond.knowsAs.find(k => k.name === otherCharacter.name || k.name === deObject.stateFor[otherCharacter.id].believedOwnName) || characterBond.knowsAs.find((k) => !k.nickname) : null) || null) : null;
 
     /**
      * @type {string}
@@ -241,7 +244,7 @@ export async function* getHistory(engine, character, options) {
                 (timeMark === "Now" ? "Right Now" : "At " + timeMark) + ", ",
                 {
                     type: "identifier",
-                    text: character.name,
+                    text: engine.getDEObject().utils.templates.formatCharacterName(character, null, { type: "definite" }),
                     identifiers: [character.id],
                     foundAs: "single-character",
                 },

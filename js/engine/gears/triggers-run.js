@@ -21,7 +21,7 @@ export default async function runAllTriggersFor(engine, character) {
     }
 
     const deObject = engine.getDEObject();
-    const characterName = deObject.utils.templates.formatCharacterName(character, character);
+    const characterName = deObject.utils.templates.formatCharacterName(character, character, { type: "definite" });
 
     if (!debug.ENABLED_TRIGGERS) {
         return { microInjections: [], microVoices: [] };

@@ -183,9 +183,9 @@ export function calculateLocationVisitHistory(previousPerspective, locationId, c
  * @param {DETimeDescription} fallbackTime
  */
 function characterLifetimeHistory(character, fallbackTime) {
-    const duration = character?.timeSpentTogetherTotal ?? (character && 'nameSimple' in character
+    const duration = character?.timeSpentTogetherTotal ?? (character?.type === "character"
         ? character.hasSeenFor : character?.lastSeenDuration) ?? millisecondsToDuration(0);
-    const firstSeen = character?.firstSeen ?? (character && 'nameSimple' in character
+    const firstSeen = character?.firstSeen ?? (character?.type === "character"
         ? character.hasSeenSince ?? fallbackTime
         : character ? millisecondsToTime(character.lastSeen.time - (character.lastSeenDuration?.inSeconds ?? 0) * 1000) : fallbackTime);
     return {
@@ -207,8 +207,8 @@ function characterLifetimeHistory(character, fallbackTime) {
 export function calculateCharacterSightingHistory(previousPerspective, characterId, currentTime) {
     const known = findCharacterInPerspective(previousPerspective, characterId);
     // Only a character in the scene can continue a sighting; memories keep their own last-seen data.
-    const previous = known && 'nameSimple' in known ? known : null;
-    const remembered = known && !('nameSimple' in known) ? known
+    const previous = known && known.type === "character" ? known : null;
+    const remembered = known && known.type === "character-memory" ? known
         : previousPerspective?.rememberedCharacters?.find(c => c.characterId === characterId);
     const previousTime = previousPerspective?.timeOfPerspective;
     const continuous = previous && previousTime && currentTime.time >= previousTime.time;
@@ -358,10 +358,10 @@ export function convertCharacterToMemory(character, perspective) {
         characterId: character.characterId,
         relationship: character.relationship,
         allNames: character.allNames,
-        characterNameComplex: character.nameComplex,
-        characterNameSimple: character.nameSimple,
-        characterNameDefinite: character.nameDefinite,
-        characterNameIndefinite: character.nameIndefinite,
+        nameComplex: character.nameComplex,
+        nameSimple: character.nameSimple,
+        nameDefinite: character.nameDefinite,
+        nameIndefinite: character.nameIndefinite,
         perceptionForm: character.perceptionForm,
         states: character.states,
         slotId: slot?.slotId ?? null,
@@ -375,6 +375,7 @@ export function convertCharacterToMemory(character, perspective) {
         carryingOtherCharacters: character.carryingOtherCharacters,
     });
     return {
+        type: "character-memory",
         ...memory,
         carryingItems: character.carryingItems.map(convertItemToMemory),
         wearingItems: character.wearingItems.map(convertItemToMemory),

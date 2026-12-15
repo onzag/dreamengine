@@ -26,8 +26,13 @@ export default async function calculatePostureChange(engine, character) {
 
     const yesNoGrammarObject = yesNoGrammar();
 
+    const characterJustName = engine.deObject.utils.templates.formatCharacterName(character, character, {
+        type: "definite",
+        justName: true,
+    });
+
     const systemPrompt = engine.inferenceAdapter.buildSystemPromptForQuestioningAgent(
-        "You are an assistant that checks for changes in posture of a character named " + character.name + " in a story who is identified with the character id " + JSON.stringify(character.id) + ", you will be asked questions about which basic posture the character has changed to",
+        "You are an assistant that checks for changes in posture of a character named " + JSON.stringify(characterJustName) + " in a story who is identified with the character id " + JSON.stringify(character.id) + ", you will be asked questions about which basic posture the character has changed to",
         [
             "Answer 'yes' only if the character's posture has been specified to change in the story to analyze, otherwise answer 'no'",
             "The character might have been referred as its id " + JSON.stringify(character.id) + " in the story to analyze, as the id part of an <id:name> identifier, if the id is the same, the character is the same, make sure to check for that as well.",
@@ -64,7 +69,9 @@ export default async function calculatePostureChange(engine, character) {
         maxCharacters: 10,
         maxParagraphs: 1,
         maxSafetyCharacters: 10,
-        nextQuestion: "Has " + engine.deObject.utils.templates.formatCharacterName(character) + " posture changed from " + JSON.stringify(currentPosture) + " in the story to analyze? Answer 'yes' or 'no'",
+        nextQuestion: "Has " + engine.deObject.utils.templates.formatCharacterName(character, character, {
+            type: "definite",
+        }) + " posture changed from " + JSON.stringify(currentPosture) + " in the story to analyze? Answer 'yes' or 'no'",
         stopAfter: yesNoGrammarObject.stopAfter,
         grammar: yesNoGrammarObject.grammar,
         stopAt: [],

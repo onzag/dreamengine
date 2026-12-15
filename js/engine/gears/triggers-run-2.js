@@ -9,7 +9,7 @@ import { runQuestion } from "./triggers-run-1.js";
  * @property {DEObject} deObject
  * @property {string} characterName
  * @property {DEStoryFragment} lastCycleMessagesInfo
- * @property {import('../inference/base.js').QuestionAgentGeneratorResponse} perceptionQuestioningAgent
+ * @property {DEQuestionAgentGeneratorResponse} perceptionQuestioningAgent
  * @property {() => Promise<void>} initializePerceptionAgent
  * @property {string[]} microInjections
  * @property {DEVoiceDescription[]} microVoices
@@ -22,6 +22,8 @@ export async function runStateTriggers(context) {
         engine, character, deObject, characterName, lastCycleMessagesInfo,
         perceptionQuestioningAgent, initializePerceptionAgent, microInjections, smallQuestionsCache,
     } = context;
+
+    const characterNameCapitalized = deObject.utils.templates.formatCharacterName(character, character, { type: "definite", capitalize: true });
 
     for (const stateForCharacter of deObject.stateFor[character.id].states) {
         if (stateForCharacter.causes) {
@@ -58,11 +60,11 @@ export async function runStateTriggers(context) {
                         if (smallQuestionsCache[question]) {
                             const apologySuccessful = Math.random() < cause.causant.apologizable;
                             if (apologySuccessful) {
-                                microInjections.push(characterName + " accepted the apology from " + causantName + " for causing them to become " + stateForCharacter.state);
+                                microInjections.push(characterNameCapitalized + " accepted the apology from " + causantName + " for causing them to become " + stateForCharacter.state);
                                 stateForCharacter.causes = stateForCharacter.causes.filter(c => c !== cause);
                                 removed = true;
                             } else {
-                                microInjections.push(characterName + " did not accept the apology from " + causantName + " for causing them to become " + stateForCharacter.state);
+                                microInjections.push(characterNameCapitalized + " did not accept the apology from " + causantName + " for causing them to become " + stateForCharacter.state);
                             }
                         }
                     }

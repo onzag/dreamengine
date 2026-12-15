@@ -68,6 +68,8 @@ export function repairPotentialUserWithDefaults(character) {
         metadata: character.metadata || {},
         script: character.script || "",
         unknownName: character.unknownName || "Unknown Creature",
+        unknownSelfName: character.unknownSelfName || "Unnamed Creature",
+        startsWithoutName: typeof character.startsWithoutName === "boolean" ? character.startsWithoutName : false,
         scriptGivenId: character.scriptGivenId || "",
         attention: typeof character.attention === "number" ? character.attention : 0,
 
@@ -129,6 +131,8 @@ export function createCharacterFromUser(user) {
         scriptGivenId: user.scriptGivenId,
         attention: user.attention || 0,
         unknownName: user.species === "human" ? "Stranger" : "Unknown Creature",
+        startsWithoutName: user.startsWithoutName || false,
+        unknownSelfName: user.unknownSelfName || (user.species === "human" ? "Unnamed Person" : "Unnamed Creature"),
         adventurousness: 0,
         antagonism: 0,
         combat: [],
@@ -818,7 +822,7 @@ export class DEngine {
                     throw new Error(`Character name ${character.name} is invalid. It must start with a capital letter and contain only letters and spaces.`);
                 }
 
-                this.deObject.stateFor[charId] ??= initialCharacterState();
+                this.deObject.stateFor[charId] ??= initialCharacterState(character);
                 this.deObject.bonds[charId] ??= { list: [] };
             }
         }
@@ -1021,7 +1025,7 @@ export class DEngine {
             throw error;
         }
         DE.bonds[character.id] = { list: [] };
-        DE.stateFor[character.id] = initialCharacterState();
+        DE.stateFor[character.id] = initialCharacterState(character);
     }
 
     /**
@@ -2383,8 +2387,11 @@ export function deepCopyNoHistory(obj) {
 }
 
 
-/** @returns {DEStateForCharacter} */
-function initialCharacterState() {
+/**
+ * @param {DECompleteCharacterReference} char
+ * @returns {DEStateForCharacter}
+ * */
+function initialCharacterState(char) {
     return {
         hp: 100,
         dead: false,
@@ -2396,5 +2403,6 @@ function initialCharacterState() {
         emotionalRange: [],
         primaryEmotion: "neutral",
         heardIdentifiers: [],
+        believedOwnName: char.startsWithoutName ? null : char.name,
     };
 }
