@@ -5,6 +5,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import zlib from "zlib";
+import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
 
 /** @typedef {import("better-sqlite3").Database} BetterSqlite3Database */
 /** @typedef {import("better-sqlite3").RunResult} RunResult */
@@ -17,6 +18,15 @@ import zlib from "zlib";
  * @property {string} saveName - Human-readable name of the save.
  * @property {any} metadata - Arbitrary JSON metadata, or null.
  */
+
+/**
+ * @typedef {Object} BlockEntry
+ * @property {string} namespace - Script namespace the save belongs to.
+ * @property {string} filePath - Stored file path, relative to the saves root (POSIX separators).
+ * @property {string} blockName - Human-readable name of the save.
+ * @property {any} metadata - Arbitrary JSON metadata, or null.
+ */
+
 
 /** Extension appended to stored (gzip-compressed) database files. */
 const ZIP_EXT = ".gz";
@@ -50,6 +60,13 @@ function getIndexDb(savesRoot) {
       metadata  TEXT,
       PRIMARY KEY (namespace, script_id, file_path)
     );
+    CREATE TABLE IF NOT EXISTS blocks (
+      namespace TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      block_name TEXT NOT NULL,
+      metadata TEXT,
+      PRIMARY KEY (namespace, file_path)
+    );
   `);
   indexDbs.set(resolved, db);
   return db;
@@ -78,7 +95,7 @@ export function newDatabase() {
 /**
  * Close the connection identified by the given UUID and delete its backing
  * temporary database file (including WAL/SHM sidecars).
- * @param {string} id - The UUID returned by newDatabase/loadDatabaseFromStore.
+ * @param {string} id - The UUID returned by newDatabase/loadDatabase.
  */
 export function closeDatabase(id) {
   const entry = connections.get(id);
@@ -96,7 +113,7 @@ export function closeDatabase(id) {
  * - SELECT statements return an array of row objects.
  * - INSERT/UPDATE/DELETE return `{ changes, lastInsertRowid }`.
  *
- * @param {string} id - The UUID returned by newDatabase/loadDatabaseFromStore.
+ * @param {string} id - The UUID returned by newDatabase/loadDatabase.
  * @param {string} sql - The SQL statement to execute.
  * @param {any[] | Record<string, any>} [params=[]] - Positional or named parameters.
  * @returns {any[] | RunResult}
@@ -117,25 +134,32 @@ export function runQuery(id, sql, params = []) {
  * Persist a pristine, gzip-compressed copy of an open database into the saves
  * folder and record it in the `index.sqlite` tracking database.
  *
- * The file is written to `<savesRoot>/<namespace>/<scriptId>/<fileName>.gz` and
- * overwrites any existing file at that path.
+ * Save files are stored under `<savesRoot>/<namespace>/<scriptId>/<fileName>.gz`.
+ * Memory blocks omit the scriptId directory. Both overwrite existing files.
  *
+ * @param {"savefile" | "memoryblock"} type - Type of save
  * @param {string} id - UUID of the open connection to snapshot.
  * @param {string} savesRoot - Absolute path to the saves folder.
  * @param {string} namespace - Script namespace (used as a subdirectory).
- * @param {string} scriptId - Script id (used as a subdirectory).
+ * @param {string|null} scriptId - Script id (used as a subdirectory, if any).
  * @param {string} saveName - Human-readable name of the save.
  * @param {string} fileName - Base file name supplied by the user (no extension).
  * @param {any} [metadata] - Arbitrary JSON metadata to store alongside the save.
  * @returns {Promise<{ filePath: string }>} The stored path, relative to savesRoot.
  */
-export async function saveDatabase(id, savesRoot, namespace, scriptId, saveName, fileName, metadata) {
+export async function saveDatabase(type, id, savesRoot, namespace, scriptId, saveName, fileName, metadata) {
+  if (type === "savefile" && !scriptId) {
+    throw new Error("scriptId is required for savefile type.");
+  } else if (type === "memoryblock" && scriptId) {
+    throw new Error("scriptId must be null for memoryblock type.");
+  }
+
   const entry = connections.get(id);
   if (!entry) {
     throw new Error(`No database connection found for id "${id}".`);
   }
 
-  const relPath = path.join(namespace, scriptId, fileName + ZIP_EXT);
+  const relPath = scriptId ? path.join(namespace, scriptId, fileName + ZIP_EXT) : path.join(namespace, fileName + ZIP_EXT);
   const absPath = path.join(savesRoot, relPath);
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
 
@@ -151,15 +175,28 @@ export async function saveDatabase(id, savesRoot, namespace, scriptId, saveName,
   }
 
   const relPosix = relPath.split(path.sep).join("/");
-  getIndexDb(savesRoot)
-    .prepare(`
-      INSERT INTO saves (namespace, script_id, file_path, save_name, metadata)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(namespace, script_id, file_path) DO UPDATE SET
-        save_name = excluded.save_name,
-        metadata  = excluded.metadata;
-    `)
-    .run(namespace, scriptId, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
+
+  if (type === "savefile") {
+    getIndexDb(savesRoot)
+      .prepare(`
+        INSERT INTO saves (namespace, script_id, file_path, save_name, metadata)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(namespace, script_id, file_path) DO UPDATE SET
+          save_name = excluded.save_name,
+          metadata  = excluded.metadata;
+      `)
+      .run(namespace, scriptId, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
+  } else if (type === "memoryblock") {
+    getIndexDb(savesRoot)
+      .prepare(`
+        INSERT INTO blocks (namespace, file_path, block_name, metadata)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(namespace, file_path) DO UPDATE SET
+          block_name = excluded.block_name,
+          metadata  = excluded.metadata;
+      `)
+      .run(namespace, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
+  }
 
   return { filePath: relPosix };
 }
@@ -170,14 +207,21 @@ export async function saveDatabase(id, savesRoot, namespace, scriptId, saveName,
  * returned id can be used with {@link runQuery} and passed back to
  * {@link saveDatabase} to overwrite the stored copy.
  *
+ * @param {"savefile" | "memoryblock"} type - Type of save
  * @param {string} savesRoot - Absolute path to the saves folder.
  * @param {string} namespace - Script namespace the save belongs to.
- * @param {string} scriptId - Script id the save belongs to.
+ * @param {string | null} scriptId - Script id the save belongs to.
  * @param {string} fileName - Base file name supplied when saving (no extension).
  * @returns {Promise<{ id: string, db: BetterSqlite3Database }>}
  */
-export async function loadDatabaseFromStore(savesRoot, namespace, scriptId, fileName) {
-  const relPath = path.join(namespace, scriptId, fileName + ZIP_EXT);
+export async function loadDatabase(type, savesRoot, namespace, scriptId, fileName) {
+  if (type === "savefile" && !scriptId) {
+    throw new Error("scriptId is required for savefile type.");
+  } else if (type === "memoryblock" && scriptId) {
+    throw new Error("scriptId must be null for memoryblock type.");
+  }
+
+  const relPath = scriptId ? path.join(namespace, scriptId, fileName + ZIP_EXT) : path.join(namespace, fileName + ZIP_EXT);
   const resolvedRoot = path.resolve(savesRoot);
   const absPath = path.resolve(resolvedRoot, relPath);
   /** @param {string} root @param {string} target */
@@ -211,52 +255,124 @@ export async function loadDatabaseFromStore(savesRoot, namespace, scriptId, file
 
 /**
  * List the saves recorded in `index.sqlite` for a given script namespace/id.
+ * @param {"savefile" | "memoryblock"} type - Type of save
  * @param {string} savesRoot - Absolute path to the saves folder.
  * @param {string} namespace - Script namespace to filter by.
- * @param {string} scriptId - Script id to filter by.
- * @returns {SaveEntry[]}
+ * @param {string|null} scriptId - Script id to filter by.
+ * @returns {SaveEntry[] | BlockEntry[]}
  */
-export function listSaveFiles(savesRoot, namespace, scriptId) {
-  const rows = /** @type {any[]} */ (
-    getIndexDb(savesRoot)
-      .prepare(`
+export function listDatabases(type, savesRoot, namespace, scriptId) {
+  if (type === "savefile" && !scriptId) {
+    throw new Error("scriptId is required for savefile type.");
+  } else if (type === "memoryblock" && scriptId) {
+    throw new Error("scriptId must be null for memoryblock type.");
+  }
+
+  if (type === "savefile") {
+    const rows = /** @type {any[]} */ (
+      getIndexDb(savesRoot)
+        .prepare(`
         SELECT namespace, script_id, file_path, save_name, metadata
         FROM saves
         WHERE namespace = ? AND script_id = ?
         ORDER BY save_name;
       `)
-      .all(namespace, scriptId)
+        .all([namespace, scriptId])
+    );
+    return rows.map((r) => ({
+      namespace: r.namespace,
+      scriptId: r.script_id,
+      filePath: r.file_path,
+      saveName: r.save_name,
+      metadata: r.metadata ? JSON.parse(r.metadata) : null,
+    }));
+  } else {
+    const rows = /** @type {any[]} */ (
+      getIndexDb(savesRoot)
+        .prepare(type === "memoryblock" ? `
+        SELECT namespace, file_path, block_name, metadata
+        FROM blocks
+        WHERE namespace = ?
+        ORDER BY block_name;
+      ` : `
+        SELECT namespace, script_id, file_path, save_name, metadata
+        FROM saves
+        WHERE namespace = ? AND script_id = ?
+        ORDER BY save_name;
+      `)
+        .all(type === "memoryblock" ? [namespace] : [namespace, scriptId])
+    );
+    /**
+     * @type {BlockEntry[]}
+     */
+    const resultsExpecting = rows.map((r) => ({
+      namespace: r.namespace,
+      filePath: r.file_path,
+      blockName: r.block_name,
+      metadata: r.metadata ? JSON.parse(r.metadata) : null,
+    }));
+
+    const systemMemoryBlocksFiltered = SYSTEM_MEMORYBLOCKS.filter((block) => block.namespace === namespace);
+
+    // because these are memory blocks there are actually also system memoryblocks
+    return [...resultsExpecting, ...systemMemoryBlocksFiltered];
+  }
+}
+
+/**
+ * List the distinct namespaces of stored and system memory blocks.
+ * @param {string} memoryBlocksRoot - Absolute path to the memoryblocks folder.
+ * @returns {string[]}
+ */
+export function listMemoryBlocksNamespaces(memoryBlocksRoot) {
+  const rows = /** @type {{ namespace: string }[]} */ (
+    getIndexDb(memoryBlocksRoot).prepare("SELECT DISTINCT namespace FROM blocks").all()
   );
-  return rows.map((r) => ({
-    namespace: r.namespace,
-    scriptId: r.script_id,
-    filePath: r.file_path,
-    saveName: r.save_name,
-    metadata: r.metadata ? JSON.parse(r.metadata) : null,
-  }));
+  const namespaces = new Set(rows.map(({ namespace }) => namespace));
+  for (const { namespace } of SYSTEM_MEMORYBLOCKS) {
+    namespaces.add(namespace);
+  }
+  return [...namespaces].sort();
 }
 
 /**
  * Delete a stored save from disk and remove its entry from the `index.sqlite`
  * tracking database.
+ *
+ * @param {"savefile" | "memoryblock"} type - Type of save
  * @param {string} savesRoot - Absolute path to the saves folder.
  * @param {string} namespace - Script namespace the save belongs to.
- * @param {string} scriptId - Script id the save belongs to.
+ * @param {string|null} scriptId - Script id the save belongs to.
  * @param {string} fileName - Base file name supplied when saving (no extension).
  * @returns {void}
  */
-export function deleteDatabaseFromStore(savesRoot, namespace, scriptId, fileName) {
-  const relPath = path.join(namespace, scriptId, fileName + ZIP_EXT);
+export function deleteDatabase(type, savesRoot, namespace, scriptId, fileName) {
+  if (type === "savefile" && !scriptId) {
+    throw new Error("scriptId is required for savefile type.");
+  } else if (type === "memoryblock" && scriptId) {
+    throw new Error("scriptId must be null for memoryblock type.");
+  }
+
+  const relPath = scriptId ? path.join(namespace, scriptId, fileName + ZIP_EXT) : path.join(namespace, fileName + ZIP_EXT);
   const absPath = path.join(savesRoot, relPath);
   const relPosix = relPath.split(path.sep).join("/");
 
   fs.rmSync(absPath, { force: true });
 
-  getIndexDb(savesRoot)
-    .prepare(`
+  if (type === "savefile") {
+    getIndexDb(savesRoot)
+      .prepare(`
       DELETE FROM saves
       WHERE namespace = ? AND script_id = ? AND file_path = ?;
     `)
-    .run(namespace, scriptId, relPosix);
+      .run(namespace, scriptId, relPosix);
+  } else if (type === "memoryblock") {
+    getIndexDb(savesRoot)
+      .prepare(`
+        DELETE FROM blocks
+        WHERE namespace = ? AND file_path = ?;
+      `)
+      .run(namespace, relPosix);
+  }
 }
 

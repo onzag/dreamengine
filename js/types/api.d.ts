@@ -37,7 +37,7 @@ declare interface DEAPI {
   /**
    * Create a brand new, empty SQLite + sqlite-vec database in the OS temporary
    * directory. Read/write it through {@link runQuery}, then persist it with
-   * {@link saveDatabase}.
+   * {@link saveDatabaseAsSaveFile}.
    * @returns UUID that identifies this connection.
    */
   newDatabase(): Promise<string>;
@@ -56,7 +56,7 @@ declare interface DEAPI {
    * - **INSERT / UPDATE / DELETE** → resolves with
    *   `{ changes: number, lastInsertRowid: number | bigint }`.
    *
-   * @param id UUID returned by {@link newDatabase} / {@link loadDatabaseFromStore}.
+   * @param id UUID returned by {@link newDatabase} / {@link loadSaveFile}.
    * @param sql SQL statement to execute.
    * @param params Bound parameters. Pass `Uint8Array` for binary / vector data.
    */
@@ -79,7 +79,7 @@ declare interface DEAPI {
    * @param metadata Arbitrary JSON metadata to store with the save.
    * @returns Stored path, relative to the saves folder.
    */
-  saveDatabase(
+  saveDatabaseAsSaveFile(
     id: string,
     namespace: string,
     scriptId: string,
@@ -90,13 +90,13 @@ declare interface DEAPI {
 
   /**
    * Decompress a stored save into the temporary directory and open it,
-   * returning a connection UUID usable with {@link runQuery} / {@link saveDatabase}.
+   * returning a connection UUID usable with {@link runQuery} / {@link saveDatabaseAsSaveFile}.
    * @param namespace Script namespace the save belongs to.
    * @param scriptId Script id the save belongs to.
    * @param fileName Base file name supplied when saving (no extension).
    * @returns UUID that identifies the opened connection.
    */
-  loadDatabaseFromStore(namespace: string, scriptId: string, fileName: string): Promise<string>;
+  loadSaveFile(namespace: string, scriptId: string, fileName: string): Promise<string>;
 
   /**
    * List the saves recorded for a given script namespace/id.
@@ -118,7 +118,36 @@ declare interface DEAPI {
    * @param scriptId Script id the save belongs to.
    * @param fileName Base file name supplied when saving (no extension).
    */
-  deleteDatabaseFromStore(namespace: string, scriptId: string, fileName: string): Promise<void>;
+  deleteSaveFile(namespace: string, scriptId: string, fileName: string): Promise<void>;
+
+  /**
+   * Snapshot an open database to `memoryblocks/<namespace>/<fileName>.gz`.
+   * @returns Stored path, relative to the memoryblocks folder.
+   */
+  saveDatabaseAsMemoryBlock(
+    id: string,
+    namespace: string,
+    blockName: string,
+    fileName: string,
+    metadata?: any,
+  ): Promise<string>;
+
+  /** Open a memory block by its base file name and return its connection UUID. */
+  loadMemoryBlock(namespace: string, fileName: string): Promise<string>;
+
+  /** List the memory blocks recorded for a namespace. */
+  listMemoryBlocks(namespace: string): Promise<Array<{
+    namespace: string;
+    filePath: string;
+    blockName: string;
+    metadata: any;
+  }>>;
+
+  /** List the distinct namespaces of stored and system memory blocks. */
+  listMemoryBlocksNamespaces(): Promise<string[]>;
+
+  /** Delete a memory block by its base file name and remove its index entry. */
+  deleteMemoryBlock(namespace: string, fileName: string): Promise<void>;
 }
 
 declare global {

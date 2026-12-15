@@ -894,8 +894,8 @@ export class SQLiteBridge extends BaseDataManager {
     }
 
     /** @param {string} loadName */
-    async loadDatabase(loadName) {
-        await super.loadDatabase(loadName);
+    async loadSaveFile(loadName) {
+        await super.loadSaveFile(loadName);
         this.#readCache.clear();
         try {
             await this.withInitializationTransaction(async (id) => {

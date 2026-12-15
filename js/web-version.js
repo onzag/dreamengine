@@ -17,7 +17,7 @@ import https from 'https';
 import { buildDreamEngineHome } from './util/build-dreamengine-home.js';
 import { watchScripts } from './util/watch-scripts.js';
 import express from 'express';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabaseFromStore, listSaveFiles, deleteDatabaseFromStore } from './db.js';
+import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, listDatabases, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -759,9 +759,9 @@ async function startWebServer(creds) {
     });
 
     // --- SQLite / sqlite-vec database API ----------------------------------
-    // Mirrors the db:new / db:close / db:query / db:save / db:load / db:list
-    // IPC handlers in electron.js.
-    const SAVES_FOLDER_WEB = path.join(DREAMENGINE_HOME, 'saves');
+    // Mirrors the database IPC handlers in electron.js.
+    const SAVES_FOLDER = path.join(DREAMENGINE_HOME, 'saves');
+    const MEMORYBLOCKS_FOLDER = path.join(DREAMENGINE_HOME, 'memoryblocks');
 
     /**
      * Validate a single path segment (namespace / script id / file name).
@@ -853,7 +853,7 @@ async function startWebServer(creds) {
         }
     });
 
-    app.post('/api/db/save', async (/** @type {any} */ req, /** @type {any} */ res) => {
+    app.post('/api/db/save/write', async (/** @type {any} */ req, /** @type {any} */ res) => {
         try {
             const { id, namespace, scriptId, saveName, fileName, metadata } = req.body || {};
             if (typeof id !== 'string' || id.length === 0) {
@@ -865,7 +865,7 @@ async function startWebServer(creds) {
             if (typeof saveName !== 'string' || saveName.length === 0) {
                 throw new Error('Invalid save name');
             }
-            const { filePath } = await saveDatabase(id, SAVES_FOLDER_WEB, namespace, scriptId, saveName, fileName, metadata);
+            const { filePath } = await saveDatabase('savefile', id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
             res.json({ filePath });
         } catch (err) {
             // @ts-ignore
@@ -873,13 +873,13 @@ async function startWebServer(creds) {
         }
     });
 
-    app.post('/api/db/load', async (/** @type {any} */ req, /** @type {any} */ res) => {
+    app.post('/api/db/save/load', async (/** @type {any} */ req, /** @type {any} */ res) => {
         try {
             const { namespace, scriptId, fileName } = req.body || {};
             validateDbSegment(namespace, 'namespace');
             validateDbSegment(scriptId, 'script id');
             validateDbSegment(fileName, 'file name');
-            const { id } = await loadDatabaseFromStore(SAVES_FOLDER_WEB, namespace, scriptId, fileName);
+            const { id } = await loadDatabase('savefile', SAVES_FOLDER, namespace, scriptId, fileName);
             res.json({ id });
         } catch (err) {
             // @ts-ignore
@@ -887,26 +887,88 @@ async function startWebServer(creds) {
         }
     });
 
-    app.get('/api/db/list', (/** @type {any} */ req, /** @type {any} */ res) => {
+    app.get('/api/db/save/list', (/** @type {any} */ req, /** @type {any} */ res) => {
         try {
-            const namespace = String(req.query.namespace || '');
-            const scriptId = String(req.query.scriptId || '');
+            const { namespace, scriptId } = req.query;
             validateDbSegment(namespace, 'namespace');
             validateDbSegment(scriptId, 'script id');
-            res.json(listSaveFiles(SAVES_FOLDER_WEB, namespace, scriptId));
+            res.json(listDatabases('savefile', SAVES_FOLDER, namespace, scriptId));
         } catch (err) {
             // @ts-ignore
             res.status(400).json({ error: err?.message || String(err) });
         }
     });
 
-    app.post('/api/db/delete', (/** @type {any} */ req, /** @type {any} */ res) => {
+    app.post('/api/db/save/delete', (/** @type {any} */ req, /** @type {any} */ res) => {
         try {
             const { namespace, scriptId, fileName } = req.body || {};
             validateDbSegment(namespace, 'namespace');
             validateDbSegment(scriptId, 'script id');
             validateDbSegment(fileName, 'file name');
-            deleteDatabaseFromStore(SAVES_FOLDER_WEB, namespace, scriptId, fileName);
+            deleteDatabase('savefile', SAVES_FOLDER, namespace, scriptId, fileName);
+            res.json({ ok: true });
+        } catch (err) {
+            // @ts-ignore
+            res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
+    app.post('/api/db/memoryblock/write', async (/** @type {any} */ req, /** @type {any} */ res) => {
+        try {
+            const { id, namespace, blockName, fileName, metadata } = req.body || {};
+            if (typeof id !== 'string' || id.length === 0) {
+                throw new Error('Invalid connection id');
+            }
+            validateDbSegment(namespace, 'namespace');
+            validateDbSegment(blockName, 'block name');
+            validateDbSegment(fileName, 'file name');
+            const { filePath } = await saveDatabase('memoryblock', id, MEMORYBLOCKS_FOLDER, namespace, null, blockName, fileName, metadata);
+            res.json({ filePath });
+        } catch (err) {
+            // @ts-ignore
+            res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
+    app.post('/api/db/memoryblock/load', async (/** @type {any} */ req, /** @type {any} */ res) => {
+        try {
+            const { namespace, fileName } = req.body || {};
+            validateDbSegment(namespace, 'namespace');
+            validateDbSegment(fileName, 'file name');
+            const { id } = await loadDatabase('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null, fileName);
+            res.json({ id });
+        } catch (err) {
+            // @ts-ignore
+            res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
+    app.get('/api/db/memoryblock/list', (/** @type {any} */ req, /** @type {any} */ res) => {
+        try {
+            const { namespace } = req.query;
+            validateDbSegment(namespace, 'namespace');
+            res.json(listDatabases('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null));
+        } catch (err) {
+            // @ts-ignore
+            res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
+    app.get('/api/db/memoryblock/namespaces', (/** @type {any} */ _req, /** @type {any} */ res) => {
+        try {
+            res.json(listMemoryBlocksNamespaces(MEMORYBLOCKS_FOLDER));
+        } catch (err) {
+            // @ts-ignore
+            res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
+    app.post('/api/db/memoryblock/delete', (/** @type {any} */ req, /** @type {any} */ res) => {
+        try {
+            const { namespace, fileName } = req.body || {};
+            validateDbSegment(namespace, 'namespace');
+            validateDbSegment(fileName, 'file name');
+            deleteDatabase('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null, fileName);
             res.json({ ok: true });
         } catch (err) {
             // @ts-ignore

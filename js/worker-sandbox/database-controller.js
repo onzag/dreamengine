@@ -10,14 +10,14 @@ export function createDatabaseController(call) {
         newDatabase() {
             return call("newDatabase", []);
         },
-        async loadDatabase(saveName) {
+        async loadSaveFile(saveName) {
             const { namespace, scriptId, fileName } = parseSavePath(saveName);
-            return call("loadDatabaseFromStore", [namespace, scriptId, fileName]);
+            return call("loadSaveFile", [namespace, scriptId, fileName]);
         },
-        async saveDatabase(id, saveName, metadata) {
+        async saveDatabaseAsSaveFile(id, saveName, metadata) {
             const { namespace, scriptId, fileName } = parseSavePath(saveName);
             // The controller receives a path only, so use the filename as the display name.
-            await call("saveDatabase", [id, namespace, scriptId, fileName, fileName, metadata]);
+            await call("saveDatabaseAsSaveFile", [id, namespace, scriptId, fileName, fileName, metadata]);
         },
         closeDatabase(id) {
             return call("closeDatabase", [id]);
@@ -29,7 +29,7 @@ export function createDatabaseController(call) {
 }
 
 /**
- * Paths are relative to the saves folder, as returned by the API's saveDatabase.
+ * Paths are relative to the saves folder, as returned by the API's saveDatabaseAsSaveFile.
  * Accept both OS path separators and the optional stored .gz suffix.
  * @param {string} savePath
  */

@@ -1,8 +1,8 @@
 /**
  * @typedef {Object} BaseDatabaseController
  * @property {() => Promise<string>} newDatabase
- * @property {(loadId: string) => Promise<string>} loadDatabase
- * @property {(id: string, saveName: string, metadata?: any) => Promise<void>} saveDatabase
+ * @property {(loadId: string) => Promise<string>} loadSaveFile
+ * @property {(id: string, saveName: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
  * @property {(id: string) => Promise<void>} closeDatabase
  * @property {(id: string, query: string, params?: any[]) => Promise<any[]>} runQuery
  */
@@ -47,11 +47,11 @@ export class BaseDataManager {
     /**
      * @param {string} loadName 
      */
-    async loadDatabase(loadName) {
+    async loadSaveFile(loadName) {
         if (this.currentDatabaseId) {
             throw new Error("A database is already loaded. Close it before loading a new one.");
         }
-        this.currentDatabaseId = await this.databaseController.loadDatabase(loadName);
+        this.currentDatabaseId = await this.databaseController.loadSaveFile(loadName);
     }
 
     async closeCurrentDatabase() {
@@ -70,7 +70,7 @@ export class BaseDataManager {
         if (!this.currentDatabaseId) {
             throw new Error("No database is currently loaded. Cannot save.");
         }
-        await this.databaseController.saveDatabase(this.currentDatabaseId, saveName, metadata);
+        await this.databaseController.saveDatabaseAsSaveFile(this.currentDatabaseId, saveName, metadata);
     }
 
     /**

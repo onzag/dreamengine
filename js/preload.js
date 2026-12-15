@@ -143,7 +143,7 @@ contextBridge.exposeInMainWorld('eAPI', {
     /**
      * Create a brand new, empty SQLite database (with sqlite-vec) in the OS
      * temporary directory. Read/write it via runQuery, then persist it with
-     * saveDatabase.
+     * saveDatabaseAsSaveFile.
      * @returns {Promise<string>} UUID that identifies this connection.
      */
     newDatabase: () => {
@@ -153,7 +153,7 @@ contextBridge.exposeInMainWorld('eAPI', {
     /**
      * Close the database connection identified by the given UUID and delete its
      * temporary backing file.
-     * @param {string} id - UUID returned by newDatabase/loadDatabaseFromStore.
+     * @param {string} id - UUID returned by newDatabase/loadSaveFile.
      * @returns {Promise<void>}
      */
     closeDatabase: (id) => {
@@ -167,7 +167,7 @@ contextBridge.exposeInMainWorld('eAPI', {
      * Float32Array — they are preserved as BLOBs. BLOB columns in returned rows
      * are delivered as Uint8Array.
      *
-     * @param {string} id - UUID returned by newDatabase/loadDatabaseFromStore.
+     * @param {string} id - UUID returned by newDatabase/loadSaveFile.
      * @param {string} sql - SQL statement to execute.
      * @param {Array<string | number | bigint | Uint8Array | null>} [params] - Bound parameters.
      * @returns {Promise<any[] | { changes: number, lastInsertRowid: number | bigint }>}
@@ -188,20 +188,47 @@ contextBridge.exposeInMainWorld('eAPI', {
      * @param {any} [metadata] - Arbitrary JSON metadata to store with the save.
      * @returns {Promise<string>} Stored path, relative to the saves folder.
      */
-    saveDatabase: (id, namespace, scriptId, saveName, fileName, metadata) => {
-        return ipcRenderer.invoke('db:save', id, namespace, scriptId, saveName, fileName, metadata);
+    saveDatabaseAsSaveFile: (id, namespace, scriptId, saveName, fileName, metadata) => {
+        return ipcRenderer.invoke('db:saveAsSaveFile', id, namespace, scriptId, saveName, fileName, metadata);
+    },
+
+    /**
+     * Persist a gzip-compressed, pristine copy of an open database into the
+     * memoryblocks folder and record it in its index. Overwrites any existing
+     * memory block at the same location.
+     *
+     * @param {string} id - UUID of the open connection to snapshot.
+     * @param {string} namespace - Script namespace (used as a subdirectory).
+     * @param {string} blockName - Human-readable name of the memory block.
+     * @param {string} fileName - Base file name supplied by the user (no extension).
+     * @param {any} [metadata] - Arbitrary JSON metadata to store with the memory block.
+     * @returns {Promise<string>} Stored path, relative to the memoryblocks folder.
+     */
+    saveDatabaseAsMemoryBlock: (id, namespace, blockName, fileName, metadata) => {
+        return ipcRenderer.invoke('db:saveAsMemoryBlock', id, namespace, blockName, fileName, metadata);
     },
 
     /**
      * Decompress a stored save into the temporary directory and open it,
-     * returning a connection UUID that can be used with runQuery/saveDatabase.
+     * returning a connection UUID that can be used with runQuery/saveDatabaseAsSaveFile.
      * @param {string} namespace - Script namespace the save belongs to.
      * @param {string} scriptId - Script id the save belongs to.
      * @param {string} fileName - Base file name supplied when saving (no extension).
      * @returns {Promise<string>} UUID that identifies the opened connection.
      */
-    loadDatabaseFromStore: (namespace, scriptId, fileName) => {
-        return ipcRenderer.invoke('db:load', namespace, scriptId, fileName);
+    loadSaveFile: (namespace, scriptId, fileName) => {
+        return ipcRenderer.invoke('db:loadSaveFile', namespace, scriptId, fileName);
+    },
+
+    /**
+     * Decompress a stored memory block into the temporary directory and open it,
+     * returning a connection UUID that can be used with runQuery/saveDatabaseAsMemoryBlock.
+     * @param {string} namespace - Script namespace the memory block belongs to.
+     * @param {string} fileName - Base file name supplied when saving (no extension).
+     * @returns {Promise<string>} UUID that identifies the opened connection.
+     */
+    loadMemoryBlock: (namespace, fileName) => {
+        return ipcRenderer.invoke('db:loadMemoryBlock', namespace, fileName);
     },
 
     /**
@@ -211,7 +238,24 @@ contextBridge.exposeInMainWorld('eAPI', {
      * @returns {Promise<Array<{ namespace: string, scriptId: string, filePath: string, saveName: string, metadata: any }>>}
      */
     listSaveFiles: (namespace, scriptId) => {
-        return ipcRenderer.invoke('db:list', namespace, scriptId);
+        return ipcRenderer.invoke('db:listSaveFiles', namespace, scriptId);
+    },
+
+    /**
+     * List the memory blocks recorded for a given namespace.
+     * @param {string} namespace - Script namespace to filter by.
+     * @returns {Promise<Array<{ namespace: string, filePath: string, blockName: string, metadata: any }>>}
+     */
+    listMemoryBlocks: (namespace) => {
+        return ipcRenderer.invoke('db:listMemoryBlocks', namespace);
+    },
+
+    /**
+     * List the distinct namespaces of stored and system memory blocks.
+     * @returns {Promise<string[]>}
+     */
+    listMemoryBlocksNamespaces: () => {
+        return ipcRenderer.invoke('db:listMemoryBlocksNamespaces');
     },
 
     /**
@@ -221,7 +265,17 @@ contextBridge.exposeInMainWorld('eAPI', {
      * @param {string} fileName - Base file name supplied when saving (no extension).
      * @returns {Promise<void>}
      */
-    deleteDatabaseFromStore: (namespace, scriptId, fileName) => {
-        return ipcRenderer.invoke('db:delete', namespace, scriptId, fileName);
+    deleteSaveFile: (namespace, scriptId, fileName) => {
+        return ipcRenderer.invoke('db:deleteSaveFile', namespace, scriptId, fileName);
+    },
+
+    /**
+     * Delete a stored memory block from disk and remove its index entry.
+     * @param {string} namespace - Script namespace the memory block belongs to.
+     * @param {string} fileName - Base file name supplied when saving (no extension).
+     * @returns {Promise<void>}
+     */
+    deleteMemoryBlock: (namespace, fileName) => {
+        return ipcRenderer.invoke('db:deleteMemoryBlock', namespace, fileName);
     },
 });

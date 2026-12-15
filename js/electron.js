@@ -6,7 +6,7 @@ import { execFile, spawn } from 'child_process';
 import { buildDreamEngineHomeSync } from './util/build-dreamengine-home.js';
 import buildTypes from './util/build-types.js';
 import { watchScripts } from './util/watch-scripts.js';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabaseFromStore, listSaveFiles, deleteDatabaseFromStore } from './db.js';
+import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, listDatabases, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
 
 // @ts-ignore
 const __filename = fileURLToPath(import.meta.url);
@@ -303,6 +303,11 @@ if (!fs.existsSync(SCRIPT_FOLDER)) {
 const SAVES_FOLDER = path.join(DREAMENGINE_HOME, 'saves');
 if (!fs.existsSync(SAVES_FOLDER)) {
     fs.mkdirSync(SAVES_FOLDER, { recursive: true });
+}
+
+const MEMORYBLOCKS_FOLDER = path.join(DREAMENGINE_HOME, 'memoryblocks');
+if (!fs.existsSync(MEMORYBLOCKS_FOLDER)) {
+    fs.mkdirSync(MEMORYBLOCKS_FOLDER, { recursive: true });
 }
 
 // Watch the scripts folder for changes and notify the renderer. The change
@@ -774,7 +779,7 @@ ipcMain.handle('db:query', (_event, id, sql, params) => {
     return result;
 });
 
-ipcMain.handle('db:save', async (_event, id, namespace, scriptId, saveName, fileName, metadata) => {
+ipcMain.handle('db:saveAsSaveFile', async (_event, id, namespace, scriptId, saveName, fileName, metadata) => {
     if (typeof id !== 'string' || id.length === 0) {
         throw new Error('Invalid connection id');
     }
@@ -784,27 +789,60 @@ ipcMain.handle('db:save', async (_event, id, namespace, scriptId, saveName, file
     if (typeof saveName !== 'string' || saveName.length === 0) {
         throw new Error('Invalid save name');
     }
-    const { filePath } = await saveDatabase(id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
+    const { filePath } = await saveDatabase('savefile', id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
     return filePath;
 });
 
-ipcMain.handle('db:load', async (_event, namespace, scriptId, fileName) => {
+ipcMain.handle('db:saveAsMemoryBlock', async (_event, id, namespace, blockName, fileName, metadata) => {
+    if (typeof id !== 'string' || id.length === 0) {
+        throw new Error('Invalid connection id');
+    }
+    validateDbSegment(namespace, 'namespace');
+    validateDbSegment(blockName, 'block name');
+    validateDbSegment(fileName, 'file name');
+    const { filePath } = await saveDatabase('memoryblock', id, MEMORYBLOCKS_FOLDER, namespace, null, blockName, fileName, metadata);
+    return filePath;
+});
+
+ipcMain.handle('db:loadSaveFile', async (_event, namespace, scriptId, fileName) => {
     validateDbSegment(namespace, 'namespace');
     validateDbSegment(scriptId, 'script id');
     validateDbSegment(fileName, 'file name');
-    const { id } = await loadDatabaseFromStore(SAVES_FOLDER, namespace, scriptId, fileName);
+    const { id } = await loadDatabase("savefile", SAVES_FOLDER, namespace, scriptId, fileName);
     return id;
 });
 
-ipcMain.handle('db:list', (_event, namespace, scriptId) => {
+ipcMain.handle('db:loadMemoryBlock', async (_event, namespace, fileName) => {
     validateDbSegment(namespace, 'namespace');
-    validateDbSegment(scriptId, 'script id');
-    return listSaveFiles(SAVES_FOLDER, namespace, scriptId);
+    validateDbSegment(fileName, 'file name');
+    const { id } = await loadDatabase("memoryblock", MEMORYBLOCKS_FOLDER, namespace, null, fileName);
+    return id;
 });
 
-ipcMain.handle('db:delete', (_event, namespace, scriptId, fileName) => {
+ipcMain.handle('db:listSaveFiles', (_event, namespace, scriptId) => {
+    validateDbSegment(namespace, 'namespace');
+    validateDbSegment(scriptId, 'script id');
+    return listDatabases('savefile', SAVES_FOLDER, namespace, scriptId);
+});
+
+ipcMain.handle('db:listMemoryBlocks', (_event, namespace) => {
+    validateDbSegment(namespace, 'namespace');
+    return listDatabases('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null);
+});
+
+ipcMain.handle('db:listMemoryBlocksNamespaces', () => {
+    return listMemoryBlocksNamespaces(MEMORYBLOCKS_FOLDER);
+});
+
+ipcMain.handle('db:deleteSaveFile', (_event, namespace, scriptId, fileName) => {
     validateDbSegment(namespace, 'namespace');
     validateDbSegment(scriptId, 'script id');
     validateDbSegment(fileName, 'file name');
-    deleteDatabaseFromStore(SAVES_FOLDER, namespace, scriptId, fileName);
+    deleteDatabase('savefile', SAVES_FOLDER, namespace, scriptId, fileName);
+});
+
+ipcMain.handle('db:deleteMemoryBlock', (_event, namespace, fileName) => {
+    validateDbSegment(namespace, 'namespace');
+    validateDbSegment(fileName, 'file name');
+    deleteDatabase('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null, fileName);
 });

@@ -1,5 +1,8 @@
 /**
- * A standard 4 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike
+ * A standard 10 dimensional bond system with a lot of fine tuning, designed for SFW and NSFW characters alike
+ * 
+ * // TODO maybe add admiration, respect, leadership, fear, etc...
+ * // TODO this does not have any triggers
  */
 
 /**

@@ -170,11 +170,11 @@ export class EngineWorkerClient extends EventTarget {
                 case "newDatabase":
                     result = await window.API.newDatabase();
                     break;
-                case "loadDatabaseFromStore":
-                    result = await window.API.loadDatabaseFromStore(args[0], args[1], args[2]);
+                case "loadSaveFile":
+                    result = await window.API.loadSaveFile(args[0], args[1], args[2]);
                     break;
-                case "saveDatabase":
-                    result = await window.API.saveDatabase(args[0], args[1], args[2], args[3], args[4], args[5]);
+                case "saveDatabaseAsSaveFile":
+                    result = await window.API.saveDatabaseAsSaveFile(args[0], args[1], args[2], args[3], args[4], args[5]);
                     break;
                 case "closeDatabase":
                     result = await window.API.closeDatabase(args[0]);

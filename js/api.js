@@ -1,5 +1,29 @@
 // @ts-ignore
 if (!window.eAPI) {
+    /**
+     * Send a database persistence request and surface the server's error message.
+     * @param {string} route
+     * @param {string} action
+     * @param {object} [body]
+     */
+    async function requestDatabase(route, action, body) {
+        const res = await fetch(`/api/db/${route}`, body === undefined ? {
+            method: 'GET',
+            credentials: 'same-origin',
+        } : {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (!res.ok) {
+            let detail = `${res.status} ${res.statusText}`;
+            try { const d = await res.json(); if (d?.error) detail = d.error; } catch { /* */ }
+            throw new Error(`${action} failed: ${detail}`);
+        }
+        return res.json();
+    }
+
     window.API = {
         mode: 'web',
         closeApp: () => {
@@ -347,64 +371,64 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
             return result;
         },
 
-        saveDatabase: async (id, namespace, scriptId, saveName, fileName, metadata) => {
-            const res = await fetch('/api/db/save', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, namespace, scriptId, saveName, fileName, metadata }),
-            });
-            if (!res.ok) {
-                let detail = `${res.status} ${res.statusText}`;
-                try { const d = await res.json(); if (d?.error) detail = d.error; } catch { /* */ }
-                throw new Error(`saveDatabase("${namespace}/${scriptId}/${fileName}") failed: ${detail}`);
-            }
-            const { filePath } = await res.json();
+        saveDatabaseAsSaveFile: async (id, namespace, scriptId, saveName, fileName, metadata) => {
+            const { filePath } = await requestDatabase(
+                'save/write', `saveDatabaseAsSaveFile("${namespace}/${scriptId}/${fileName}")`,
+                { id, namespace, scriptId, saveName, fileName, metadata },
+            );
             return filePath;
         },
 
-        loadDatabaseFromStore: async (namespace, scriptId, fileName) => {
-            const res = await fetch('/api/db/load', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ namespace, scriptId, fileName }),
-            });
-            if (!res.ok) {
-                let detail = `${res.status} ${res.statusText}`;
-                try { const d = await res.json(); if (d?.error) detail = d.error; } catch { /* */ }
-                throw new Error(`loadDatabaseFromStore("${namespace}/${scriptId}/${fileName}") failed: ${detail}`);
-            }
-            const { id } = await res.json();
+        saveDatabaseAsMemoryBlock: async (id, namespace, blockName, fileName, metadata) => {
+            const { filePath } = await requestDatabase(
+                'memoryblock/write', `saveDatabaseAsMemoryBlock("${namespace}/${fileName}")`,
+                { id, namespace, blockName, fileName, metadata },
+            );
+            return filePath;
+        },
+
+        loadSaveFile: async (namespace, scriptId, fileName) => {
+            const { id } = await requestDatabase(
+                'save/load', `loadSaveFile("${namespace}/${scriptId}/${fileName}")`,
+                { namespace, scriptId, fileName },
+            );
+            return id;
+        },
+
+        loadMemoryBlock: async (namespace, fileName) => {
+            const { id } = await requestDatabase(
+                'memoryblock/load', `loadMemoryBlock("${namespace}/${fileName}")`,
+                { namespace, fileName },
+            );
             return id;
         },
 
         listSaveFiles: async (namespace, scriptId) => {
             const params = new URLSearchParams({ namespace, scriptId });
-            const res = await fetch(`/api/db/list?${params}`, {
-                method: 'GET',
-                credentials: 'same-origin',
-            });
-            if (!res.ok) {
-                let detail = `${res.status} ${res.statusText}`;
-                try { const d = await res.json(); if (d?.error) detail = d.error; } catch { /* */ }
-                throw new Error(`listSaveFiles("${namespace}/${scriptId}") failed: ${detail}`);
-            }
-            return res.json();
+            return requestDatabase(`save/list?${params}`, `listSaveFiles("${namespace}/${scriptId}")`);
         },
 
-        deleteDatabaseFromStore: async (namespace, scriptId, fileName) => {
-            const res = await fetch('/api/db/delete', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ namespace, scriptId, fileName }),
-            });
-            if (!res.ok) {
-                let detail = `${res.status} ${res.statusText}`;
-                try { const d = await res.json(); if (d?.error) detail = d.error; } catch { /* */ }
-                throw new Error(`deleteDatabaseFromStore("${namespace}/${scriptId}/${fileName}") failed: ${detail}`);
-            }
+        listMemoryBlocks: async (namespace) => {
+            const params = new URLSearchParams({ namespace });
+            return requestDatabase(`memoryblock/list?${params}`, `listMemoryBlocks("${namespace}")`);
+        },
+
+        listMemoryBlocksNamespaces: () => {
+            return requestDatabase('memoryblock/namespaces', 'listMemoryBlocksNamespaces');
+        },
+
+        deleteSaveFile: async (namespace, scriptId, fileName) => {
+            await requestDatabase(
+                'save/delete', `deleteSaveFile("${namespace}/${scriptId}/${fileName}")`,
+                { namespace, scriptId, fileName },
+            );
+        },
+
+        deleteMemoryBlock: async (namespace, fileName) => {
+            await requestDatabase(
+                'memoryblock/delete', `deleteMemoryBlock("${namespace}/${fileName}")`,
+                { namespace, fileName },
+            );
         },
     }
 } else {

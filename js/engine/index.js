@@ -388,7 +388,7 @@ export class DEngine {
             throw new Error("Data manager not set, cannot initialize from stored state");
         }
 
-        await this.dataManager.loadDatabase(loadName);
+        await this.dataManager.loadSaveFile(loadName);
         const deObjectJSON = await this.dataManager.getDEObject();
         this.deObject = deObjectJSON;
         if (!this.deObject) {

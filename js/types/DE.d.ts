@@ -1099,6 +1099,44 @@ declare interface DEVoiceDescription {
     modes: DEVoiceMode[];
 }
 
+declare interface DECharacterMemorySystem {
+    /**
+     * The memory system type, an arbitrary string to identify the memory system
+     * by default DE engine will provide "UNKNOWN" as the bond system type
+     */
+    system: string;
+    backstory: DEStringTemplateCharOnly;
+    storeMemory: (char: DECompleteCharacterReference, memory: DEMemory) => PromiseOrNot<void>;
+    retrieveMemory: (char: DECompleteCharacterReference, memoryId: string) => PromiseOrNot<DEMemory | null>;
+    searchMemories: (
+        char: DECompleteCharacterReference,
+        tags: string[],
+    ) => PromiseOrNot<{message: string, memories: DEMemory[]}>;
+
+    /**
+     * Interactions with the memory system of the agent
+     * 
+     * TODO this needs to evolve
+     */
+    // memoryInteractionsBROKENTODO: {
+    //     interactions: {
+    //         /**
+    //          * Amnesia reaction
+    //          */
+    //         noMemories: DEStringTemplateCharOnly,
+    //         /**
+    //          * Few memories in general about everything
+    //          */
+    //         fewMemories: DEStringTemplateCharOnly,
+    //         /**
+    //          * No memories of a character but a bond exist
+    //          * Their memories are gone but they remember a friendship or enemyship with the character, they may not remember the character's name or face but they remember that they are friends or enemies
+    //          */
+    //         noMemoriesButBond: DEStringTemplateCharAndOther,
+    //     },
+    // };
+}
+
 declare type DECharacterBondGraduation = (bond: DEBondValue) => "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend" | "strangerBad" | "strangerNeutral" | "strangerGood";
 declare type DECharacterBondIsStranger = (bond: DEBondValue) => boolean;
 declare type DECharacterBondRomanceGraduation = (bond: DEBondValue) => "noRomanticInterest" | "slightRomanticInterest" | "romanticInterest" | "strongRomanticInterest" | "deeplyInLove";
@@ -1127,9 +1165,7 @@ declare interface DEFirstImpressionModifier {
 declare interface DECharacterBondSystem {
     /**
      * The bond system type, an arbitrary string to identify the bond system
-     * by default DE engine will provide "DEFAULT" and "DEFAULT_WITH_ROMANCE"
-     * this helps potential scripts and systems identify which bond system is being used
-     * and apply specific logic if needed
+     * by default DE engine will provide "UNKNOWN" as the bond system type
      */
     system: string;
 
@@ -1515,6 +1551,15 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
     bondSystem: DECharacterBondSystem;
 
     /**
+     * The memory system is a set of rules that define how the character remembers things, how they forget things, and how they recall things
+     * 
+     * This is a very important part of the engine, as it defines how the character remembers things and how they recall them, this is important for the character to be able to remember things that happened in the past and to be able to recall them when needed
+     * 
+     * The memory system is also important for the character to be able to remember things that happened in the past and to be able to recall them when needed, this is important for the character to be able to remember things that happened in the past and to be able to recall them when needed
+     */
+    memorySystem: DECharacterMemorySystem;
+
+    /**
      * TODO add in sysprompt about the character emotional profile
      */
     emotions: Partial<Record<DEEmotionNames, DEEmotionDefinition>>;
@@ -1679,29 +1724,6 @@ declare interface DECompleteCharacterReference extends DEMinimalCharacterReferen
      * Self asked questions to evolve bond system and trigger states
      */
     triggers: Array<DECharacterYesNoQuestion | DECharacterNumericQuestion | DECharacterTextQuestion>;
-
-    /**
-     * Interactions with the memory system of the agent
-     * 
-     * TODO this needs to evolve
-     */
-    memorySystem: {
-        interactions: {
-            /**
-             * Amnesia reaction
-             */
-            noMemories: DEStringTemplateCharOnly,
-            /**
-             * Few memories in general about everything
-             */
-            fewMemories: DEStringTemplateCharOnly,
-            /**
-             * No memories of a character but a bond exist
-             * Their memories are gone but they remember a friendship or enemyship with the character, they may not remember the character's name or face but they remember that they are friends or enemies
-             */
-            noMemoriesButBond: DEStringTemplateCharAndOther,
-        },
-    };
 }
 
 declare type DEAskPerTypeCharacters = "conversing_or_mentioned_character" | "conversing_character" | "potential_character_causants_of_state" | "character_causants_of_state" | "conversing_family_members";
@@ -5930,6 +5952,8 @@ declare interface DEObject {
     /**
      * Stability of the simulation, a number from 0 to 1 representing how stable the world is
      * usually should be 1 unless you want madness to happen
+     * 
+     * TODO implement unstability effects
      */
     stability: number;
     world: DEWorld;
