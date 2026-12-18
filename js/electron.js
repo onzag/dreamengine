@@ -793,14 +793,14 @@ ipcMain.handle('db:saveAsSaveFile', async (_event, id, namespace, scriptId, save
     return filePath;
 });
 
-ipcMain.handle('db:saveAsMemoryBlock', async (_event, id, namespace, blockName, fileName, metadata) => {
+ipcMain.handle('db:saveAsMemoryBlock', async (_event, id, namespace, blockName, fileName, metadata, createOnly) => {
     if (typeof id !== 'string' || id.length === 0) {
         throw new Error('Invalid connection id');
     }
     validateDbSegment(namespace, 'namespace');
     validateDbSegment(blockName, 'block name');
     validateDbSegment(fileName, 'file name');
-    const { filePath } = await saveDatabase('memoryblock', id, MEMORYBLOCKS_FOLDER, namespace, null, blockName, fileName, metadata);
+    const { filePath } = await saveDatabase('memoryblock', id, MEMORYBLOCKS_FOLDER, namespace, null, blockName, fileName, metadata, createOnly);
     return filePath;
 });
 

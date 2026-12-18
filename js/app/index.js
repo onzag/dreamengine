@@ -233,6 +233,7 @@ document.addEventListener("keydown", async (e) => {
         !document.querySelector('app-other-attributions') &&
         !document.querySelector('app-cardtype-wizard') &&
         !document.querySelector('app-world-wizard') &&
+        !document.querySelector('app-memory-wizard') &&
         !document.querySelector('app-play') &&
         !document.querySelector('app-game')
     ) {

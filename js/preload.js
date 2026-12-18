@@ -202,10 +202,11 @@ contextBridge.exposeInMainWorld('eAPI', {
      * @param {string} blockName - Human-readable name of the memory block.
      * @param {string} fileName - Base file name supplied by the user (no extension).
      * @param {any} [metadata] - Arbitrary JSON metadata to store with the memory block.
+     * @param {boolean} [createOnly] - Fail if the destination already exists.
      * @returns {Promise<string>} Stored path, relative to the memoryblocks folder.
      */
-    saveDatabaseAsMemoryBlock: (id, namespace, blockName, fileName, metadata) => {
-        return ipcRenderer.invoke('db:saveAsMemoryBlock', id, namespace, blockName, fileName, metadata);
+    saveDatabaseAsMemoryBlock: (id, namespace, blockName, fileName, metadata, createOnly) => {
+        return ipcRenderer.invoke('db:saveAsMemoryBlock', id, namespace, blockName, fileName, metadata, createOnly);
     },
 
     /**

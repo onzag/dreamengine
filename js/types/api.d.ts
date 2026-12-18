@@ -143,6 +143,7 @@ declare interface DEAPI {
     blockName: string,
     fileName: string,
     metadata?: any,
+    createOnly?: boolean,
   ): Promise<string>;
 
   /** Open a memory block by its base file name and return its connection UUID. */

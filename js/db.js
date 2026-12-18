@@ -164,9 +164,10 @@ export function runQuery(id, sql, params = []) {
  * @param {string} saveName - Human-readable name of the save.
  * @param {string} fileName - Base file name supplied by the user (no extension).
  * @param {any} [metadata] - Arbitrary JSON metadata to store alongside the save.
+ * @param {boolean} [createOnly] - Fail if the destination already exists.
  * @returns {Promise<{ filePath: string }>} The stored path, relative to savesRoot.
  */
-export async function saveDatabase(type, id, savesRoot, namespace, scriptId, saveName, fileName, metadata) {
+export async function saveDatabase(type, id, savesRoot, namespace, scriptId, saveName, fileName, metadata, createOnly = false) {
   if (type === "savefile" && !scriptId) {
     throw new Error("scriptId is required for savefile type.");
   } else if (type === "memoryblock" && scriptId) {
@@ -185,18 +186,44 @@ export async function saveDatabase(type, id, savesRoot, namespace, scriptId, sav
   // Take a consistent, pristine copy via SQLite's online backup API, then
   // gzip it into place. The backup correctly accounts for WAL state.
   const backupPath = path.join(os.tmpdir(), `dreamengine-backup-${randomUUID()}.sqlite`);
-  await entry.db.backup(backupPath);
+  let compressed;
   try {
-    const compressed = zlib.gzipSync(fs.readFileSync(backupPath));
-    fs.writeFileSync(absPath, compressed); // overwrite by default
+    await entry.db.backup(backupPath);
+    compressed = zlib.gzipSync(fs.readFileSync(backupPath));
   } finally {
     fs.rmSync(backupPath, { force: true });
   }
 
   const relPosix = relPath.split(path.sep).join("/");
+  const index = getIndexDb(savesRoot);
+  const metadataJson = metadata == null ? null : JSON.stringify(metadata);
+  if (type === "memoryblock" && createOnly) {
+    // Reserve the index entry and file exclusively so concurrent creates cannot overwrite a block.
+    let created = false;
+    try {
+      index.transaction(() => {
+        index.prepare(`
+          INSERT INTO blocks (namespace, file, file_path, block_name, metadata)
+          VALUES (?, ?, ?, ?, ?)
+        `).run(namespace, fileName, relPosix, saveName, metadataJson);
+        const fd = fs.openSync(absPath, "wx");
+        created = true;
+        try {
+          fs.writeFileSync(fd, compressed);
+        } finally {
+          fs.closeSync(fd);
+        }
+      }).immediate();
+    } catch (error) {
+      if (created) fs.rmSync(absPath, { force: true });
+      throw error;
+    }
+    return { filePath: relPosix };
+  }
 
+  fs.writeFileSync(absPath, compressed);
   if (type === "savefile") {
-    getIndexDb(savesRoot)
+    index
       .prepare(`
         INSERT INTO saves (namespace, script_id, file, file_path, save_name, metadata)
         VALUES (?, ?, ?, ?, ?, ?)
@@ -205,9 +232,9 @@ export async function saveDatabase(type, id, savesRoot, namespace, scriptId, sav
           save_name = excluded.save_name,
           metadata  = excluded.metadata;
       `)
-      .run(namespace, scriptId, fileName, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
+      .run(namespace, scriptId, fileName, relPosix, saveName, metadataJson);
   } else if (type === "memoryblock") {
-    getIndexDb(savesRoot)
+    index
       .prepare(`
         INSERT INTO blocks (namespace, file, file_path, block_name, metadata)
         VALUES (?, ?, ?, ?, ?)
@@ -216,7 +243,7 @@ export async function saveDatabase(type, id, savesRoot, namespace, scriptId, sav
           block_name = excluded.block_name,
           metadata  = excluded.metadata;
       `)
-      .run(namespace, fileName, relPosix, saveName, metadata == null ? null : JSON.stringify(metadata));
+      .run(namespace, fileName, relPosix, saveName, metadataJson);
   }
 
   return { filePath: relPosix };

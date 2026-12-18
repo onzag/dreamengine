@@ -84,7 +84,7 @@ class Overlay extends HTMLElement {
     disconnectedCallback() {
         document.removeEventListener("keydown", this.onDocumentKeydown);
         // only show stars if no other overlay is still active
-        const remainingOverlays = document.querySelectorAll('app-character, app-world, app-settings, app-play, app-manage, app-license, app-other-attributions, app-cardtype-wizard, app-world-wizard');
+        const remainingOverlays = document.querySelectorAll('app-character, app-world, app-settings, app-play, app-manage, app-license, app-other-attributions, app-cardtype-wizard, app-world-wizard, app-memory-wizard');
         if (remainingOverlays.length === 0) {
             // @ts-expect-error
             document.querySelector('.sky').style.display = 'block';
@@ -218,6 +218,17 @@ class Overlay extends HTMLElement {
         }
         .overlay-buttons div:hover {
             color: #FF6B6B;
+        }
+        :host([theme="memory"]) .overlay {
+            background: linear-gradient(160deg, #020203, #090a0d);
+            color: #e5e6eb;
+        }
+        :host([theme="memory"]) :is(.overlay-title, .overlay-buttons) {
+            background: #101115;
+            border-color: #36373d;
+            border-width: 1px;
+            box-sizing: border-box;
+            letter-spacing: 0.06em;
         }
       </style>
       <div class="overlay" role="dialog" data-de-aria-group="static" data-de-aria-group-use-inert data-de-aria-group-active>
@@ -1167,6 +1178,7 @@ class OverlayTabs extends HTMLElement {
                 }
             }));
             this.root.querySelectorAll('.tab').forEach((tab, tabIndex) => {
+                tab.setAttribute('aria-selected', String(tabIndex === index));
                 if (tabIndex === index) {
                     tab.classList.add('active');
                 } else {

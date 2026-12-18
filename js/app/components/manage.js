@@ -2,11 +2,13 @@ import { playCancelSound, playConfirmSound, playPauseSound } from '../sound.js';
 import "./manage/characters.js";
 import "./manage/worlds.js";
 import "./manage/scripts.js";
+import "./manage/memory-blocks.js";
 
 const MANAGE_SECTIONS = [
     { title: 'Characters' },
     { title: 'Worlds' },
-    { title: 'Other Scripts' },
+    { title: 'Memories' },
+    { title: 'Scripts' },
 ];
 
 class ManageOverlay extends HTMLElement {
@@ -50,9 +52,11 @@ class ManageOverlay extends HTMLElement {
         } else if (this.currentSectionIndex === 1) {
             // @ts-expect-error
             contentArea.innerHTML = '<app-manage-worlds></app-manage-worlds>';
-        } else if (this.currentSectionIndex === 2) {
+        } else if (this.currentSectionIndex === 3) {
             // @ts-expect-error
             contentArea.innerHTML = '<app-manage-scripts></app-manage-scripts>';
+        } else if (this.currentSectionIndex === 2) {
+            contentArea?.replaceChildren(document.createElement('app-manage-memory-blocks'));
         }
     }
 

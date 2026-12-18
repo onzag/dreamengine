@@ -928,14 +928,14 @@ async function startWebServer(creds) {
 
     app.post('/api/db/memoryblock/write', async (/** @type {any} */ req, /** @type {any} */ res) => {
         try {
-            const { id, namespace, blockName, fileName, metadata } = req.body || {};
+            const { id, namespace, blockName, fileName, metadata, createOnly } = req.body || {};
             if (typeof id !== 'string' || id.length === 0) {
                 throw new Error('Invalid connection id');
             }
             validateDbSegment(namespace, 'namespace');
             validateDbSegment(blockName, 'block name');
             validateDbSegment(fileName, 'file name');
-            const { filePath } = await saveDatabase('memoryblock', id, MEMORYBLOCKS_FOLDER, namespace, null, blockName, fileName, metadata);
+            const { filePath } = await saveDatabase('memoryblock', id, MEMORYBLOCKS_FOLDER, namespace, null, blockName, fileName, metadata, createOnly);
             res.json({ filePath });
         } catch (err) {
             // @ts-ignore
