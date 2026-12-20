@@ -5849,6 +5849,10 @@ declare interface DEWorldRule {
     rule: DEStringTemplateCharOnlyAllowsNull;
 }
 
+declare interface DEMemoryBlock {
+    id: string;
+}
+
 declare interface DEInternalDescriptionOfCharacterActiveState {
     /**
      * The calculated dominance value of the state, which determines its influence on the character's behavior and narrative.
@@ -6477,4 +6481,13 @@ declare var importScript: {
         ? DEScriptRegistry[`${NS}/${ID}`]
         : DEScript
     >;
+};
+
+/**
+ * Imports a memory block by logical address (`namespace` + `blockId`), not a file path.
+ * At runtime the resolver maps this to a file (e.g. `default-memoryblocks/namespace/blockId.gz`).
+ */
+declare var importMemoryBlock: {
+    (namespace: string, blockId: string, options: { optional: true }): Promise<DEMemoryBlock | null>;
+    (namespace: string, blockId: string, options?: { optional?: false }): Promise<DEMemoryBlock>;
 };

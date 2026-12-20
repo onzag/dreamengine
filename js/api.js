@@ -404,7 +404,7 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
         },
 
         importMemoryBlock: async (id, namespace, fileName) => {
-            await requestDatabase('memoryblock/import', 'importMemoryBlock', { id, namespace, fileName });
+            return requestDatabase('memoryblock/import', 'importMemoryBlock', { id, namespace, fileName });
         },
 
         listSaveFiles: async (namespace, scriptId) => {

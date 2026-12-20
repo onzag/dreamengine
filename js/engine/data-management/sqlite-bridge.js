@@ -851,6 +851,13 @@ export class SQLiteBridge extends BaseDataManager {
                         key TEXT PRIMARY KEY NOT NULL,
                         value TEXT NOT NULL
                     )`,
+                    `CREATE TABLE IF NOT EXISTS collective_memory (
+                        memory_id INTEGER PRIMARY KEY,
+                        label TEXT,
+                        source_block_id TEXT
+                    )`,
+                    `CREATE INDEX IF NOT EXISTS collective_memory_by_source
+                        ON collective_memory(source_block_id) WHERE source_block_id IS NOT NULL`,
                     conversationalEmbeddingsTable,
                     ...placementSchema,
                     `CREATE TABLE IF NOT EXISTS engine_conversations (
@@ -909,9 +916,9 @@ export class SQLiteBridge extends BaseDataManager {
         this.#readCache.clear();
     }
 
-    /** @param {string} namespace @param {string} blockId */
-    async importMemoryBlock(namespace, blockId) {
-        return this.withWrite(() => super.importMemoryBlock(namespace, blockId));
+    /** @protected @param {string} id @param {string} namespace @param {string} blockId */
+    performMemoryBlockImport(id, namespace, blockId) {
+        return this.withWrite(() => super.performMemoryBlockImport(id, namespace, blockId));
     }
 
     /**

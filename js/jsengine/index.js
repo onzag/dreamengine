@@ -40,8 +40,12 @@ export class DEJSEngine {
      */
     scriptCache = {};
     /**
+     * @type {Record<string, Promise<DEScript | null>>} A cache for scripts that are currently being imported, to avoid importing the same script multiple times concurrently
+     */
+    scriptImportsInProgress = {};
+    /**
      * Previews of scripts, used for UI display and other purposes
-     * @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any>, imports: string[] }>}
+     * @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any>, imports: string[], memoryBlocks: string[] }>}
      */
     scriptPreviews = {};
     /**
@@ -51,7 +55,7 @@ export class DEJSEngine {
 
     /**
      * A graph representing script dependencies, used to determine execution order and detect circular dependencies.
-     * @type {Record<string, Set<string>>}
+     * @type {Record<string, { dependencies: Set<string>, memoryBlocks: Set<string> }>}
      */
     dependencyGraph = {};
 
@@ -98,8 +102,8 @@ export class DEJSEngine {
     async importScript(importer, namespace, id, options) {
         const key = `${namespace}/${id}`;
 
-        this.dependencyGraph[importer] = this.dependencyGraph[importer] || new Set();
-        this.dependencyGraph[importer].add(key);
+        this.dependencyGraph[importer] = this.dependencyGraph[importer] || { dependencies: new Set(), memoryBlocks: new Set() };
+        this.dependencyGraph[importer].dependencies.add(key);
 
         if (this.scriptCache[key]) {
             if (!this.scriptOrder.includes(key) && !this.previewMode) {
@@ -109,6 +113,94 @@ export class DEJSEngine {
             return this.scriptCache[key];
         }
 
+        // @ts-ignore typescript is wrong
+        if (this.scriptImportsInProgress[key]) {
+            console.log(`Waiting for script import to finish: ${key}, by importer: ${importer}`);
+            const result = await this.scriptImportsInProgress[key];
+            if (result === null && !options?.optional) {
+                throw new Error(`Script ${key} failed to import, but was not marked as optional.`);
+            }
+            return result;
+        }
+
+        // @ts-ignore typescript is wrong
+        this.scriptImportsInProgress[key] = this._importScript(importer, namespace, id, options);
+        const result = await this.scriptImportsInProgress[key];
+        delete this.scriptImportsInProgress[key];
+        return result;
+    }
+
+    /**
+     * @overload
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
+     * @param {string} namespace
+     * @param {string} blockId
+     * @param {{ optional: true }} options
+     * @returns {Promise<DEMemoryBlock | null>}
+     */
+    /**
+     * @overload
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
+     * @param {string} namespace
+     * @param {string} blockId
+     * @param {{ optional?: false }} [options]
+     * @returns {Promise<DEMemoryBlock>}
+     */
+    /**
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
+     * @param {string} namespace 
+     * @param {string} blockId
+     * @param {{ optional?: boolean }} [options]
+     * @returns {Promise<DEMemoryBlock | null>}
+     */
+    async importMemoryBlock(importer, namespace, blockId, options) {
+        const key = `${namespace}/${blockId}`;
+
+        this.dependencyGraph[importer] = this.dependencyGraph[importer] || { dependencies: new Set(), memoryBlocks: new Set() };
+        this.dependencyGraph[importer].memoryBlocks.add(key);
+
+        if (this.previewMode) {
+            return {
+                id: namespace + "/" + blockId,
+            }
+        } else {
+            if (!this.engine?.dataManager) {
+                throw new Error("Data manager is not initialized. Cannot import memory block.");
+            }
+
+            // data manager has its own way to prevent reimporting the same memory block multiple times, so we don't need to do that here
+            // the memory blocks are persistant in the data manager, so it even checks when loading
+            // save files and whatnot, so we don't need to worry about that here either
+            const result = await this.engine.dataManager.importMemoryBlock(namespace, blockId);
+            return result;
+        }
+    }
+
+    /**
+     * @overload
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
+     * @param {string} namespace
+     * @param {string} id
+     * @param {{ optional: true }} options
+     * @returns {Promise<DEScript | null>}
+     */
+    /**
+     * @overload
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
+     * @param {string} namespace
+     * @param {string} id
+     * @param {{ optional?: false }} [options]
+     * @returns {Promise<DEScript>}
+     */
+    /**
+     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
+     * @param {string} namespace 
+     * @param {string} id
+     * @param {{ optional?: boolean }} [options]
+     * @returns {Promise<DEScript | null>}
+     */
+    async _importScript(importer, namespace, id, options) {
+        const key = `${namespace}/${id}`;
         console.log(`Importing script: ${key}, by importer: ${importer}, previewMode: ${this.previewMode}`);
 
         /**
@@ -127,7 +219,7 @@ export class DEJSEngine {
         }
 
         // this function should only be executed inside a secure context, if not it is insecure
-        const insecureFn = loadFunctionInsecure("importScript, engine", file.src, file.srcUrl);
+        const insecureFn = loadFunctionInsecure("importScript, importMemoryBlock, engine", file.src, file.srcUrl);
 
         /**
          * @type {{
@@ -152,9 +244,19 @@ export class DEJSEngine {
         const importScriptOverride = async (ns, scriptId, opts) => {
             const result = await this.importScript(key, ns, scriptId, opts);
             return result;
-        }
+        };
 
-        await insecureFn(importScriptOverride, engine);
+        /**
+         * @param {string} ns - The namespace of the memory block being imported
+         * @param {string} blockId - The ID of the memory block being imported
+         * @param {*} [opts] - Import options
+         */
+        const importMemoryBlockOverride = async (ns, blockId, opts) => {
+            const result = await this.importMemoryBlock(key, ns, blockId, opts);
+            return result;
+        };
+
+        await insecureFn(importScriptOverride, importMemoryBlockOverride, engine);
 
         if (typeof engine.exports === "undefined" || engine.exports === null) {
             console.warn(`Script ${key} did not set exports, defaulting to empty object`);
@@ -168,12 +270,12 @@ export class DEJSEngine {
             engine.exports.metadata = {};
         }
 
-        engine.exports.metadata.__placeholder = engine.exports.metadata.__placeholder || file.src.startsWith("//@placeholder");
+        // engine.exports.metadata.__placeholder = engine.exports.metadata.__placeholder || file.src.startsWith("//@placeholder");
 
-        if (file.src.startsWith("//@state") && !engine.exports.metadata.__placeholder) {
-            engine.exports.metadata.__in_progress = engine.exports.metadata.__in_progress || /"guidedWizardInProgress"\s*:\s*true/.test(file.src)
-                || /"automaticWizardInProgress"\s*:\s*true/.test(file.src);
-        }
+        // if (file.src.startsWith("//@state") && !engine.exports.metadata.__placeholder) {
+        //     engine.exports.metadata.__in_progress = engine.exports.metadata.__in_progress || /"guidedWizardInProgress"\s*:\s*true/.test(file.src)
+        //         || /"automaticWizardInProgress"\s*:\s*true/.test(file.src);
+        // }
 
         if (!this.previewMode) {
             console.log("Adding script to execution order:", key);
@@ -238,6 +340,7 @@ export class DEJSEngine {
         console.log("Recreating JS engine...");
         this.scriptCache = {};
         this.scriptOrder = [];
+        this.scriptImportsInProgress = {};
     }
 
     /**
@@ -297,7 +400,8 @@ export class DEJSEngine {
                 exposeProperties: imported.exposeProperties || {},
                 language: imported.language || "en",
                 metadata: imported.metadata || {},
-                imports: Array.from(previewEngine.dependencyGraph[key] || []),
+                imports: Array.from(previewEngine.dependencyGraph[key]?.dependencies || []),
+                memoryBlocks: Array.from(previewEngine.dependencyGraph[key]?.memoryBlocks || []),
             }
         }
     }
@@ -316,6 +420,7 @@ export class DEJSEngine {
 
         // should be automatically garbage collected, but just in case
         previewEngine.scriptCache = {};
+        previewEngine.scriptImportsInProgress = {};
         previewEngine.scriptOrder = [];
     }
 
@@ -331,7 +436,7 @@ export class DEJSEngine {
         }
         if (visited.has(importer)) return false;
         visited.add(importer);
-        const dependencies = this.scriptPreviews[importer]?.imports ?? Array.from(this.dependencyGraph[importer] || []);
+        const dependencies = this.scriptPreviews[importer]?.imports ?? Array.from(this.dependencyGraph[importer].dependencies || []);
         return dependencies.some(dep => this.isImportedBy(dep, imported, visited));
     }
 

@@ -815,7 +815,7 @@ ipcMain.handle('db:loadSaveFile', async (_event, namespace, scriptId, fileName) 
 ipcMain.handle('db:importMemoryBlock', async (_event, id, namespace, fileName) => {
     validateDbSegment(namespace, 'namespace');
     validateDbSegment(fileName, 'file name');
-    await importMemoryBlock(id, MEMORYBLOCKS_FOLDER, namespace, fileName);
+    return importMemoryBlock(id, MEMORYBLOCKS_FOLDER, namespace, fileName);
 });
 
 ipcMain.handle('db:loadMemoryBlock', async (_event, namespace, fileName) => {

@@ -330,82 +330,51 @@ function quoteIdentifier(name) {
 }
 
 /**
- * Copy the block in-process so blobs and 64-bit integers never cross the worker
- * boundary. A nested better-sqlite3 transaction uses a savepoint in the game.
+ * Append collective memories with fresh IDs, keeping blobs and 64-bit integers
+ * in-process. The transaction nests as a savepoint in an active game transaction.
  * @param {string} id
  * @param {string} memoryBlocksRoot
  * @param {string} namespace
  * @param {string} fileName
+ * @returns {Promise<DEMemoryBlock>}
  */
 export async function importMemoryBlock(id, memoryBlocksRoot, namespace, fileName) {
   const target = connections.get(id)?.db;
   if (!target) throw new Error(`No database connection found for id "${id}".`);
+  const block = { id: `${namespace}/${fileName}` };
+  // Older games and standalone blocks may predate source tracking.
+  if (!target.prepare("SELECT 1 FROM pragma_table_info('collective_memory') WHERE name = 'source_block_id'").get()) {
+    target.exec("ALTER TABLE collective_memory ADD COLUMN source_block_id TEXT");
+    target.exec("CREATE INDEX IF NOT EXISTS collective_memory_by_source ON collective_memory(source_block_id) WHERE source_block_id IS NOT NULL");
+  }
+  const imported = target.prepare("SELECT 1 FROM main.collective_memory WHERE source_block_id = ? LIMIT 1");
+  if (imported.get(block.id)) return block;
+
   const source = await loadDatabase("memoryblock", memoryBlocksRoot, namespace, null, fileName);
   try {
-    // SQLite creates internal and virtual-table shadow tables itself.
-    const schema = /** @type {{name: string, sql: string, wr: number, type: string}[]} */ (
-      source.db.prepare(`
-        SELECT s.name, s.sql, t.wr, t.type
-        FROM sqlite_schema s JOIN pragma_table_list t ON t.name = s.name
-        WHERE t.schema = 'main' AND t.type IN ('table', 'virtual')
-          AND s.type = 'table' AND s.name NOT GLOB 'sqlite_*'
-      `).all()
+    // table_info omits generated and hidden columns. Use the same names on both
+    // sides so column order can change and destination-only defaults still apply.
+    const columns = /** @type {string[]} */ (
+      source.db.prepare("SELECT name FROM pragma_table_info('collective_memory')").pluck().all()
     );
-    const indexes = source.db.prepare(
-      "SELECT sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL"
-    ).pluck();
+    if (!columns.includes("memory_id")) {
+      throw new Error("Expected a collective_memory table with a memory_id column.");
+    }
+    // Assign fresh numeric IDs and override any provenance in the source.
+    const fields = columns.filter(name => name !== "memory_id" && name !== "source_block_id").map(quoteIdentifier);
+    const read = source.db.prepare(
+      `SELECT ${["?", ...fields].join(", ")} FROM main.collective_memory ORDER BY memory_id`
+    ).raw().safeIntegers();
+    const names = ["source_block_id", ...fields];
+    const insert = target.prepare(
+      `INSERT INTO main.collective_memory (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`
+    );
     target.transaction(() => {
-      const exists = target.prepare("SELECT 1 FROM sqlite_schema WHERE name = ? COLLATE NOCASE");
-      for (const table of schema) {
-        if (exists.get(table.name)) throw new Error(`Table already exists: ${table.name}`);
-      }
-      // Some sqlite-vec shadow tables are reported as ordinary tables. Skip
-      // any storage tables that creating the virtual tables just generated.
-      for (const table of schema) {
-        if (table.type === "virtual") target.prepare(table.sql).run();
-      }
-      const tables = schema.filter(table => table.type === "virtual" || !exists.get(table.name));
-      for (const table of tables) {
-        if (table.type === "table") target.prepare(table.sql).run();
-      }
-      const deferred = target.pragma("defer_foreign_keys", { simple: true });
-      if (!deferred) target.pragma("defer_foreign_keys = ON");
-      try {
-        for (const table of tables) {
-          const name = quoteIdentifier(table.name);
-          const columns = /** @type {string[]} */ (source.db.prepare(
-            "SELECT name FROM pragma_table_xinfo(?) WHERE hidden = 0"
-          ).pluck().all(table.name));
-          // Preserve implicit row IDs, including gaps left by deleted rows.
-          if (!table.wr && table.type === "table") {
-            const rowId = ["rowid", "_rowid_", "oid"].find(alias => !columns.some(c => c.toLowerCase() === alias));
-            if (rowId) columns.unshift(rowId);
-          }
-          const fields = columns.map(quoteIdentifier).join(", ");
-          const read = source.db.prepare(`SELECT ${fields} FROM ${name}`).raw().safeIntegers();
-          const write = target.prepare(`INSERT INTO ${name} (${fields}) VALUES (${columns.map(() => "?").join(", ")})`);
-          for (const row of read.iterate()) write.run(/** @type {any[]} */ (row));
-          for (const sql of indexes.all(table.name)) target.prepare(/** @type {string} */ (sql)).run();
-        }
-        // Deleted rows can leave an AUTOINCREMENT counter above the largest surviving ID.
-        if (source.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").get()) {
-          const counter = source.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = ?").pluck().safeIntegers();
-          for (const table of tables) {
-            const seq = counter.get(table.name);
-            if (seq === undefined) continue;
-            target.prepare("DELETE FROM sqlite_sequence WHERE name = ?").run(table.name);
-            target.prepare("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)").run(table.name, seq);
-          }
-        }
-        for (const table of tables) {
-          if (target.prepare("SELECT 1 FROM pragma_foreign_key_check(?) LIMIT 1").get(table.name)) {
-            throw new Error(`Invalid foreign key in imported table ${table.name}.`);
-          }
-        }
-      } finally {
-        if (!deferred) target.pragma("defer_foreign_keys = OFF");
-      }
+      // Another caller may have finished while the source was opening.
+      if (imported.get(block.id)) return;
+      for (const row of read.iterate(block.id)) insert.run(/** @type {any[]} */ (row));
     })();
+    return block;
   } finally {
     closeDatabase(source.id);
   }

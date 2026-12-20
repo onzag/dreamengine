@@ -1,7 +1,7 @@
 /**
  * @typedef {Object} BaseDatabaseController
  * @property {() => Promise<string>} newDatabase
- * @property {(id: string, namespace: string, blockId: string) => Promise<void>} importMemoryBlock
+ * @property {(id: string, namespace: string, blockId: string) => Promise<DEMemoryBlock>} importMemoryBlock
  * @property {(namespace: string, blockId: string) => Promise<string>} loadMemoryBlock
  * @property {(namespace: string, scriptId: string, saveId: string) => Promise<string>} loadSaveFile
  * @property {(id: string, namespace: string, scriptId: string, saveId: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
@@ -72,12 +72,30 @@ export class BaseDataManager {
         await this.#openDatabase(() => this.databaseController.loadMemoryBlock(namespace, blockId), "loading");
     }
 
-    /** @param {string} namespace @param {string} blockId */
-    async importMemoryBlock(namespace, blockId) {
-        if (!this.currentDatabaseId) {
-            throw new Error("No database is currently loaded.");
-        }
-        await this.databaseController.importMemoryBlock(this.currentDatabaseId, namespace, blockId);
+    /** @type {Map<string, Promise<DEMemoryBlock>>} */
+    #pendingMemoryImports = new Map();
+
+    /**
+     * @param {string} namespace
+     * @param {string} blockId
+     * @returns {Promise<DEMemoryBlock>}
+     */
+    importMemoryBlock(namespace, blockId) {
+        const id = this.currentDatabaseId;
+        if (!id) return Promise.reject(new Error("No database is currently loaded."));
+        const key = JSON.stringify([id, namespace, blockId]);
+        const pending = this.#pendingMemoryImports.get(key);
+        if (pending) return pending;
+
+        const request = this.performMemoryBlockImport(id, namespace, blockId)
+            .finally(() => this.#pendingMemoryImports.delete(key));
+        this.#pendingMemoryImports.set(key, request);
+        return request;
+    }
+
+    /** @protected @param {string} id @param {string} namespace @param {string} blockId */
+    async performMemoryBlockImport(id, namespace, blockId) {
+        return this.databaseController.importMemoryBlock(id, namespace, blockId);
     }
 
     async closeCurrentDatabase() {

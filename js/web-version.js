@@ -948,8 +948,7 @@ async function startWebServer(creds) {
             const { id, namespace, fileName } = req.body || {};
             validateDbSegment(namespace, 'namespace');
             validateDbSegment(fileName, 'file name');
-            await importMemoryBlock(id, MEMORYBLOCKS_FOLDER, namespace, fileName);
-            res.json({ ok: true });
+            res.json(await importMemoryBlock(id, MEMORYBLOCKS_FOLDER, namespace, fileName));
         } catch (err) {
             res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
         }
