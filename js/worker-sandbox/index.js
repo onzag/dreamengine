@@ -200,8 +200,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return engine.getLastSafeState();
         },
 
-        async saveCurrentState({ saveName, metadata }) {
-            await engine.saveCurrentState(saveName, metadata);
+        async saveCurrentState({ namespace, scriptId, saveId, metadata }) {
+            await engine.saveCurrentState(namespace, scriptId, saveId, metadata);
             return { ok: true };
         },
 
@@ -266,8 +266,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true };
         },
 
-        async initializeFromStoredState({ loadId }) {
-            await engine.initializeFromStoredState(loadId);
+        async initializeFromStoredState({ namespace, scriptId, saveId }) {
+            await engine.initializeFromStoredState(namespace, scriptId, saveId);
             return { ok: true };
         },
 

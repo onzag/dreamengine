@@ -893,69 +893,25 @@ export class SQLiteBridge extends BaseDataManager {
         }
     }
 
-    /** @param {string} loadName */
-    async loadSaveFile(loadName) {
-        await super.loadSaveFile(loadName);
+    /**
+     * @param {string} namespace
+     * @param {string} scriptId
+     * @param {string} saveId
+     */
+    async loadSaveFile(namespace, scriptId, saveId) {
+        await super.loadSaveFile(namespace, scriptId, saveId);
         this.#readCache.clear();
-        try {
-            await this.withInitializationTransaction(async (id) => {
-                await this.databaseController.runQuery(id, conversationalEmbeddingsTable);
-                await this.databaseController.runQuery(id, `
-                    CREATE TABLE IF NOT EXISTS engine_perspectives (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        document TEXT NOT NULL CHECK (json_valid(document))
-                    )
-                `);
-                await this.ensurePerspectiveSchema(id);
-                // Both placement tables are part of the save format.
-                await this.databaseController.runQuery(id, "SELECT id FROM engine_items LIMIT 0");
-                await this.databaseController.runQuery(id, "SELECT id FROM engine_character_placements LIMIT 0");
-                const additions = [
-                    ["engine_conversation_messages", "canOnlyBeSeenByCharacters",
-                        "TEXT CHECK (canOnlyBeSeenByCharacters IS NULL OR json_valid(canOnlyBeSeenByCharacters))"],
-                    ["engine_conversations", "nextConversationIdsPerParticipant",
-                        "TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(nextConversationIdsPerParticipant))"],
-                    ["engine_conversation_messages", "isProcessingSideEffects",
-                        "INTEGER NOT NULL DEFAULT 0 CHECK (isProcessingSideEffects IN (0, 1))"],
-                    ["engine_conversation_messages", "summariesByCharacterId",
-                        "TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(summariesByCharacterId))"],
-                    ["engine_conversation_messages", "perspectiveMessageByCharacterId",
-                        "TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(perspectiveMessageByCharacterId))"],
-                    ["engine_conversation_messages", "perspectiveByCharacterId",
-                        "TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(perspectiveByCharacterId))"],
-                ];
-                for (const [table, name, definition] of additions) {
-                    const columns = await this.databaseController.runQuery(id, `PRAGMA table_info(${table})`);
-                    if (!columns.some(column => column.name === name)) {
-                        if (name === "isProcessingSideEffects" && columns.some(column => column.name === "streaming")) {
-                            await this.databaseController.runQuery(id,
-                                `ALTER TABLE ${table} RENAME COLUMN streaming TO isProcessingSideEffects`);
-                            continue;
-                        }
-                        await this.databaseController.runQuery(id, `ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
-                        // Preserve visibility restrictions in databases using the old scalar field.
-                        if (name === "canOnlyBeSeenByCharacters" && columns.some(column => column.name === "canOnlyBeSeenByCharacter")) {
-                            await this.databaseController.runQuery(id, `
-                                UPDATE engine_conversation_messages
-                                SET canOnlyBeSeenByCharacters = json_array(canOnlyBeSeenByCharacter)
-                                WHERE canOnlyBeSeenByCharacter IS NOT NULL
-                            `);
-                        }
-                        if (name === "nextConversationIdsPerParticipant") {
-                            await this.databaseController.runQuery(id, `
-                                UPDATE engine_conversations
-                                SET nextConversationIdsPerParticipant = (
-                                    SELECT json_group_object(value, NULL) FROM json_each(participants)
-                                )
-                            `);
-                        }
-                    }
-                }
-            });
-        } catch (error) {
-            await this.closeCurrentDatabase();
-            throw error;
-        }
+    }
+
+    /** @param {string} namespace @param {string} blockId */
+    async loadMemoryBlock(namespace, blockId) {
+        await super.loadMemoryBlock(namespace, blockId);
+        this.#readCache.clear();
+    }
+
+    /** @param {string} namespace @param {string} blockId */
+    async importMemoryBlock(namespace, blockId) {
+        return this.withWrite(() => super.importMemoryBlock(namespace, blockId));
     }
 
     /**

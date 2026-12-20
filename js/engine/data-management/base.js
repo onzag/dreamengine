@@ -1,8 +1,10 @@
 /**
  * @typedef {Object} BaseDatabaseController
  * @property {() => Promise<string>} newDatabase
- * @property {(loadId: string) => Promise<string>} loadSaveFile
- * @property {(id: string, saveName: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
+ * @property {(id: string, namespace: string, blockId: string) => Promise<void>} importMemoryBlock
+ * @property {(namespace: string, blockId: string) => Promise<string>} loadMemoryBlock
+ * @property {(namespace: string, scriptId: string, saveId: string) => Promise<string>} loadSaveFile
+ * @property {(id: string, namespace: string, scriptId: string, saveId: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
  * @property {(id: string) => Promise<void>} closeDatabase
  * @property {(id: string, query: string, params?: any[]) => Promise<any[]>} runQuery
  */
@@ -37,21 +39,45 @@ export class BaseDataManager {
         return adapter.getEmbeddingFor(texts);
     }
 
-    async newDatabase() {
-        if (this.currentDatabaseId) {
-            throw new Error("A database is already loaded. Close it before creating a new one.");
+    #openingDatabase = false;
+
+    /** @param {() => Promise<string>} open @param {"creating" | "loading"} action */
+    async #openDatabase(open, action) {
+        if (this.currentDatabaseId || this.#openingDatabase) {
+            throw new Error(`A database is already loaded. Close it before ${action} a new one.`);
         }
-        this.currentDatabaseId = await this.databaseController.newDatabase();
+        this.#openingDatabase = true;
+        try {
+            this.currentDatabaseId = await open();
+        } finally {
+            this.#openingDatabase = false;
+        }
+    }
+
+    async newDatabase() {
+        await this.#openDatabase(() => this.databaseController.newDatabase(), "creating");
     }
 
     /**
-     * @param {string} loadName 
+     * @param {string} namespace
+     * @param {string} scriptId
+     * @param {string} saveId
      */
-    async loadSaveFile(loadName) {
-        if (this.currentDatabaseId) {
-            throw new Error("A database is already loaded. Close it before loading a new one.");
+    async loadSaveFile(namespace, scriptId, saveId) {
+        await this.#openDatabase(() => this.databaseController.loadSaveFile(namespace, scriptId, saveId), "loading");
+    }
+
+    /** @param {string} namespace @param {string} blockId */
+    async loadMemoryBlock(namespace, blockId) {
+        await this.#openDatabase(() => this.databaseController.loadMemoryBlock(namespace, blockId), "loading");
+    }
+
+    /** @param {string} namespace @param {string} blockId */
+    async importMemoryBlock(namespace, blockId) {
+        if (!this.currentDatabaseId) {
+            throw new Error("No database is currently loaded.");
         }
-        this.currentDatabaseId = await this.databaseController.loadSaveFile(loadName);
+        await this.databaseController.importMemoryBlock(this.currentDatabaseId, namespace, blockId);
     }
 
     async closeCurrentDatabase() {
@@ -63,14 +89,16 @@ export class BaseDataManager {
 
     /**
      * 
-     * @param {string} saveName
+     * @param {string} namespace
+     * @param {string} scriptId
+     * @param {string} saveId
      * @param {any} [metadata] Arbitrary JSON metadata to store with the save.
      */
-    async saveCurrentDatabase(saveName, metadata) {
+    async saveCurrentDatabase(namespace, scriptId, saveId, metadata) {
         if (!this.currentDatabaseId) {
             throw new Error("No database is currently loaded. Cannot save.");
         }
-        await this.databaseController.saveDatabaseAsSaveFile(this.currentDatabaseId, saveName, metadata);
+        await this.databaseController.saveDatabaseAsSaveFile(this.currentDatabaseId, namespace, scriptId, saveId, metadata);
     }
 
     /**

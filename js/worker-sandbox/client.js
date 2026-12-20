@@ -173,6 +173,12 @@ export class EngineWorkerClient extends EventTarget {
                 case "loadSaveFile":
                     result = await window.API.loadSaveFile(args[0], args[1], args[2]);
                     break;
+                case "loadMemoryBlock":
+                    result = await window.API.loadMemoryBlock(args[0], args[1]);
+                    break;
+                case "importMemoryBlock":
+                    result = await window.API.importMemoryBlock(args[0], args[1], args[2]);
+                    break;
                 case "saveDatabaseAsSaveFile":
                     result = await window.API.saveDatabaseAsSaveFile(args[0], args[1], args[2], args[3], args[4], args[5]);
                     break;
@@ -221,7 +227,7 @@ export class EngineWorkerClient extends EventTarget {
      */
     setScriptList(args) { return this.#call("setScriptList", args); }
 
-    /** @param {{ saveName: string, metadata?: any }} args */
+    /** @param {{ namespace: string, scriptId: string, saveId: string, metadata?: any }} args */
     saveCurrentState(args) { return this.#call("saveCurrentState", args); }
 
     /** @param {{ disabled: boolean }} args */
@@ -242,7 +248,7 @@ export class EngineWorkerClient extends EventTarget {
      * @param {{ charScriptGivenId: string }} args
      */
     addCharacterToPartyByScriptGivenId(args) { return this.#call("addCharacterToPartyByScriptGivenId", args); }
-    /** @param {{ loadId: string }} args */
+    /** @param {{ namespace: string, scriptId: string, saveId: string }} args */
     initializeFromStoredState(args) { return this.#call("initializeFromStoredState", args); }
     /** @param {{ commandText: string }} args */
     executeCommand(args) { return this.#call("executeCommand", args); }

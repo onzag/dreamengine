@@ -10,14 +10,20 @@ export function createDatabaseController(call) {
         newDatabase() {
             return call("newDatabase", []);
         },
-        async loadSaveFile(saveName) {
-            const { namespace, scriptId, fileName } = parseSavePath(saveName);
-            return call("loadSaveFile", [namespace, scriptId, fileName]);
+        async loadSaveFile(namespace, scriptId, saveId) {
+            validateSaveReference(namespace, scriptId, saveId);
+            return call("loadSaveFile", [namespace, scriptId, saveId]);
         },
-        async saveDatabaseAsSaveFile(id, saveName, metadata) {
-            const { namespace, scriptId, fileName } = parseSavePath(saveName);
-            // The controller receives a path only, so use the filename as the display name.
-            await call("saveDatabaseAsSaveFile", [id, namespace, scriptId, fileName, fileName, metadata]);
+        loadMemoryBlock(namespace, blockId) {
+            return call("loadMemoryBlock", [namespace, blockId]);
+        },
+        importMemoryBlock(id, namespace, blockId) {
+            return call("importMemoryBlock", [id, namespace, blockId]);
+        },
+        async saveDatabaseAsSaveFile(id, namespace, scriptId, saveId, metadata) {
+            validateSaveReference(namespace, scriptId, saveId);
+            // Use the save ID as both the display name and filename.
+            await call("saveDatabaseAsSaveFile", [id, namespace, scriptId, saveId, saveId, metadata]);
         },
         closeDatabase(id) {
             return call("closeDatabase", [id]);
@@ -29,17 +35,14 @@ export function createDatabaseController(call) {
 }
 
 /**
- * A save reference contains the namespace, script ID, and file ID.
- * @param {string} savePath
+ * Only namespaces may contain multiple path components.
+ * @param {string} namespace
+ * @param {string} scriptId
+ * @param {string} saveId
  */
-function parseSavePath(savePath) {
-    const parts = savePath.replace(/\\/g, "/").split("/");
-    if (parts.length < 3 || parts.some(part => !part || part === "." || part === "..")) {
-        throw new Error("Expected a save reference: namespace/scriptId/file");
+function validateSaveReference(namespace, scriptId, saveId) {
+    const parts = [...namespace.split("/"), scriptId, saveId];
+    if (parts.some(part => !part || part === "." || part === ".." || /[\\/]/.test(part))) {
+        throw new Error("Invalid save namespace, script ID or save ID.");
     }
-    // Only scriptId and fileName are single components; namespaces can nest.
-    const namespace = parts.slice(0, -2).join("/");
-    const scriptId = parts[parts.length - 2];
-    const fileName = parts[parts.length - 1];
-    return { namespace, scriptId, fileName };
 }

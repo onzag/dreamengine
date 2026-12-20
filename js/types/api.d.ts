@@ -148,6 +148,8 @@ declare interface DEAPI {
 
   /** Open a memory block by its base file name and return its connection UUID. */
   loadMemoryBlock(namespace: string, fileName: string): Promise<string>;
+  /** Copy a stored memory block's tables into the open database. */
+  importMemoryBlock(id: string, namespace: string, fileName: string): Promise<void>;
 
   /** List the memory blocks recorded for a namespace. */
   listMemoryBlocks(namespace: string): Promise<DEMemoryBlockInfo[]>;

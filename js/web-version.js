@@ -17,7 +17,7 @@ import https from 'https';
 import { buildDreamEngineHome } from './util/build-dreamengine-home.js';
 import { watchScripts } from './util/watch-scripts.js';
 import express from 'express';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
+import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, importMemoryBlock, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -940,6 +940,18 @@ async function startWebServer(creds) {
         } catch (err) {
             // @ts-ignore
             res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
+    app.post('/api/db/memoryblock/import', async (/** @type {any} */ req, /** @type {any} */ res) => {
+        try {
+            const { id, namespace, fileName } = req.body || {};
+            validateDbSegment(namespace, 'namespace');
+            validateDbSegment(fileName, 'file name');
+            await importMemoryBlock(id, MEMORYBLOCKS_FOLDER, namespace, fileName);
+            res.json({ ok: true });
+        } catch (err) {
+            res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
         }
     });
 

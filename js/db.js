@@ -3,6 +3,7 @@ import * as sqliteVec from "sqlite-vec";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "node:url";
 import os from "os";
 import zlib from "zlib";
 import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
@@ -25,13 +26,14 @@ import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
  * @property {string} namespace - Script namespace the save belongs to.
  * @property {string} file - Memory block ID supplied when saving.
  * @property {string} filePath - Stored file path, relative to the saves root (POSIX separators).
- * @property {string} blockName - Human-readable name of the save.
+ * @property {string} blockName - Human-readable name of the block save.
  * @property {any} metadata - Arbitrary JSON metadata, or null.
  */
 
 
 /** Extension appended to stored (gzip-compressed) database files. */
 const ZIP_EXT = ".gz";
+const systemMemoryBlocksRoot = fileURLToPath(new URL("./default-memoryblocks/", import.meta.url));
 
 /** @type {Map<string, { db: BetterSqlite3Database, tempPath: string }>} */
 const connections = new Map();
@@ -121,8 +123,13 @@ export function closeDatabase(id) {
   if (!entry) return;
   entry.db.close();
   connections.delete(id);
+  removeTemporaryDatabase(entry.tempPath);
+}
+
+/** @param {string} tempPath */
+function removeTemporaryDatabase(tempPath) {
   for (const suffix of ["", "-wal", "-shm"]) {
-    fs.rmSync(entry.tempPath + suffix, { force: true });
+    fs.rmSync(tempPath + suffix, { force: true });
   }
 }
 
@@ -269,9 +276,9 @@ export async function loadDatabase(type, savesRoot, namespace, scriptId, fileNam
     throw new Error("scriptId must be null for memoryblock type.");
   }
 
-  const relPath = scriptId ? path.join(namespace, scriptId, fileName + ZIP_EXT) : path.join(namespace, fileName + ZIP_EXT);
-  const resolvedRoot = path.resolve(savesRoot);
-  const absPath = path.resolve(resolvedRoot, relPath);
+  let relPath = scriptId ? path.join(namespace, scriptId, fileName + ZIP_EXT) : path.join(namespace, fileName + ZIP_EXT);
+  let resolvedRoot = path.resolve(savesRoot);
+  let absPath = path.resolve(resolvedRoot, relPath);
   /** @param {string} root @param {string} target */
   const assertInsideRoot = (root, target) => {
     const relative = path.relative(root, target);
@@ -280,6 +287,16 @@ export async function loadDatabase(type, savesRoot, namespace, scriptId, fileNam
     }
   };
   assertInsideRoot(resolvedRoot, absPath);
+  // Local blocks take precedence, as in getDatabaseInfo. Bundled paths come only from the registry.
+  if (type === "memoryblock" && !fs.existsSync(absPath)) {
+    const block = SYSTEM_MEMORYBLOCKS.find(entry => entry.namespace === namespace && entry.file === fileName);
+    if (block) {
+      resolvedRoot = systemMemoryBlocksRoot;
+      relPath = block.filePath;
+      absPath = path.resolve(resolvedRoot, relPath);
+      assertInsideRoot(resolvedRoot, absPath);
+    }
+  }
   if (!fs.existsSync(absPath)) {
     throw new Error(`Save file does not exist: ${relPath.split(path.sep).join("/")}`);
   }
@@ -292,13 +309,106 @@ export async function loadDatabase(type, savesRoot, namespace, scriptId, fileNam
   const raw = zlib.gunzipSync(fs.readFileSync(realPath));
   const id = randomUUID();
   const tempPath = path.join(os.tmpdir(), `dreamengine-${id}.sqlite`);
-  fs.writeFileSync(tempPath, raw);
+  let db;
+  try {
+    fs.writeFileSync(tempPath, raw);
+    db = new Database(tempPath);
+    sqliteVec.load(db);
+    db.pragma("journal_mode = WAL");
+    connections.set(id, { db, tempPath });
+    return { id, db };
+  } catch (error) {
+    db?.close();
+    removeTemporaryDatabase(tempPath);
+    throw error;
+  }
+}
 
-  const db = new Database(tempPath);
-  sqliteVec.load(db);
-  db.pragma("journal_mode = WAL");
-  connections.set(id, { db, tempPath });
-  return { id, db };
+/** @param {string} name */
+function quoteIdentifier(name) {
+  return '"' + name.replace(/"/g, '""') + '"';
+}
+
+/**
+ * Copy the block in-process so blobs and 64-bit integers never cross the worker
+ * boundary. A nested better-sqlite3 transaction uses a savepoint in the game.
+ * @param {string} id
+ * @param {string} memoryBlocksRoot
+ * @param {string} namespace
+ * @param {string} fileName
+ */
+export async function importMemoryBlock(id, memoryBlocksRoot, namespace, fileName) {
+  const target = connections.get(id)?.db;
+  if (!target) throw new Error(`No database connection found for id "${id}".`);
+  const source = await loadDatabase("memoryblock", memoryBlocksRoot, namespace, null, fileName);
+  try {
+    // SQLite creates internal and virtual-table shadow tables itself.
+    const schema = /** @type {{name: string, sql: string, wr: number, type: string}[]} */ (
+      source.db.prepare(`
+        SELECT s.name, s.sql, t.wr, t.type
+        FROM sqlite_schema s JOIN pragma_table_list t ON t.name = s.name
+        WHERE t.schema = 'main' AND t.type IN ('table', 'virtual')
+          AND s.type = 'table' AND s.name NOT GLOB 'sqlite_*'
+      `).all()
+    );
+    const indexes = source.db.prepare(
+      "SELECT sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL"
+    ).pluck();
+    target.transaction(() => {
+      const exists = target.prepare("SELECT 1 FROM sqlite_schema WHERE name = ? COLLATE NOCASE");
+      for (const table of schema) {
+        if (exists.get(table.name)) throw new Error(`Table already exists: ${table.name}`);
+      }
+      // Some sqlite-vec shadow tables are reported as ordinary tables. Skip
+      // any storage tables that creating the virtual tables just generated.
+      for (const table of schema) {
+        if (table.type === "virtual") target.prepare(table.sql).run();
+      }
+      const tables = schema.filter(table => table.type === "virtual" || !exists.get(table.name));
+      for (const table of tables) {
+        if (table.type === "table") target.prepare(table.sql).run();
+      }
+      const deferred = target.pragma("defer_foreign_keys", { simple: true });
+      if (!deferred) target.pragma("defer_foreign_keys = ON");
+      try {
+        for (const table of tables) {
+          const name = quoteIdentifier(table.name);
+          const columns = /** @type {string[]} */ (source.db.prepare(
+            "SELECT name FROM pragma_table_xinfo(?) WHERE hidden = 0"
+          ).pluck().all(table.name));
+          // Preserve implicit row IDs, including gaps left by deleted rows.
+          if (!table.wr && table.type === "table") {
+            const rowId = ["rowid", "_rowid_", "oid"].find(alias => !columns.some(c => c.toLowerCase() === alias));
+            if (rowId) columns.unshift(rowId);
+          }
+          const fields = columns.map(quoteIdentifier).join(", ");
+          const read = source.db.prepare(`SELECT ${fields} FROM ${name}`).raw().safeIntegers();
+          const write = target.prepare(`INSERT INTO ${name} (${fields}) VALUES (${columns.map(() => "?").join(", ")})`);
+          for (const row of read.iterate()) write.run(/** @type {any[]} */ (row));
+          for (const sql of indexes.all(table.name)) target.prepare(/** @type {string} */ (sql)).run();
+        }
+        // Deleted rows can leave an AUTOINCREMENT counter above the largest surviving ID.
+        if (source.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").get()) {
+          const counter = source.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = ?").pluck().safeIntegers();
+          for (const table of tables) {
+            const seq = counter.get(table.name);
+            if (seq === undefined) continue;
+            target.prepare("DELETE FROM sqlite_sequence WHERE name = ?").run(table.name);
+            target.prepare("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)").run(table.name, seq);
+          }
+        }
+        for (const table of tables) {
+          if (target.prepare("SELECT 1 FROM pragma_foreign_key_check(?) LIMIT 1").get(table.name)) {
+            throw new Error(`Invalid foreign key in imported table ${table.name}.`);
+          }
+        }
+      } finally {
+        if (!deferred) target.pragma("defer_foreign_keys = OFF");
+      }
+    })();
+  } finally {
+    closeDatabase(source.id);
+  }
 }
 
 /**

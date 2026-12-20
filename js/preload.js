@@ -232,6 +232,11 @@ contextBridge.exposeInMainWorld('eAPI', {
         return ipcRenderer.invoke('db:loadMemoryBlock', namespace, fileName);
     },
 
+    /** @param {string} id @param {string} namespace @param {string} fileName */
+    importMemoryBlock: (id, namespace, fileName) => {
+        return ipcRenderer.invoke('db:importMemoryBlock', id, namespace, fileName);
+    },
+
     /**
      * List the saves recorded for a given script namespace/id.
      * @param {string} namespace - Script namespace to filter by.

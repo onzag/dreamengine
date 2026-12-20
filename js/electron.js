@@ -6,7 +6,7 @@ import { execFile, spawn } from 'child_process';
 import { buildDreamEngineHomeSync } from './util/build-dreamengine-home.js';
 import buildTypes from './util/build-types.js';
 import { watchScripts } from './util/watch-scripts.js';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
+import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, importMemoryBlock, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
 
 // @ts-ignore
 const __filename = fileURLToPath(import.meta.url);
@@ -810,6 +810,12 @@ ipcMain.handle('db:loadSaveFile', async (_event, namespace, scriptId, fileName) 
     validateDbSegment(fileName, 'file name');
     const { id } = await loadDatabase("savefile", SAVES_FOLDER, namespace, scriptId, fileName);
     return id;
+});
+
+ipcMain.handle('db:importMemoryBlock', async (_event, id, namespace, fileName) => {
+    validateDbSegment(namespace, 'namespace');
+    validateDbSegment(fileName, 'file name');
+    await importMemoryBlock(id, MEMORYBLOCKS_FOLDER, namespace, fileName);
 });
 
 ipcMain.handle('db:loadMemoryBlock', async (_event, namespace, fileName) => {

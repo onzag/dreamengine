@@ -378,17 +378,19 @@ export class DEngine {
     }
 
     /**
-     * @param {*} loadName
+     * @param {string} namespace
+     * @param {string} scriptId
+     * @param {string} saveId
      * @returns {Promise<void>}
      */
-    async initializeFromStoredState(loadName) {
+    async initializeFromStoredState(namespace, scriptId, saveId) {
         if (this.initialized) {
             throw new Error("DEngine already initialized");
         } else if (!this.dataManager) {
             throw new Error("Data manager not set, cannot initialize from stored state");
         }
 
-        await this.dataManager.loadSaveFile(loadName);
+        await this.dataManager.loadSaveFile(namespace, scriptId, saveId);
         const deObjectJSON = await this.dataManager.getDEObject();
         this.deObject = deObjectJSON;
         if (!this.deObject) {
@@ -408,11 +410,13 @@ export class DEngine {
     }
 
     /**
-     * @param {string} saveName 
+     * @param {string} namespace
+     * @param {string} scriptId
+     * @param {string} saveId
      * @param {any} [metadata] 
      * @returns {Promise<void>}
      */
-    async saveCurrentState(saveName, metadata) {
+    async saveCurrentState(namespace, scriptId, saveId, metadata) {
         if (!this.dataManager) {
             throw new Error("Data manager not set, cannot save current state");
         } else if (!this.jsEngine) {
@@ -435,7 +439,7 @@ export class DEngine {
 
         await this.dataManager.setDEObject(lastSafe);
         await this.dataManager.setScriptOrder(scriptOrder);
-        return this.dataManager.saveCurrentDatabase(saveName, metadata);
+        return this.dataManager.saveCurrentDatabase(namespace, scriptId, saveId, metadata);
     }
 
     getDirtyReason() {

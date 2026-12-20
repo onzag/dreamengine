@@ -403,6 +403,10 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
             return id;
         },
 
+        importMemoryBlock: async (id, namespace, fileName) => {
+            await requestDatabase('memoryblock/import', 'importMemoryBlock', { id, namespace, fileName });
+        },
+
         listSaveFiles: async (namespace, scriptId) => {
             const params = new URLSearchParams({ namespace, scriptId });
             return requestDatabase(`save/list?${params}`, `listSaveFiles("${namespace}/${scriptId}")`);

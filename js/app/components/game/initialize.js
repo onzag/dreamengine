@@ -7,7 +7,9 @@ import { loadPlayCharacters } from '../play/character-card.js';
 export async function initializeSavedGame(game) {
     await window.ENGINE_WORKER_CLIENT.jsEngineRecreate();
     await window.ENGINE_WORKER_CLIENT.initializeFromStoredState({
-        loadId: [game.getAttribute('world-namespace'), game.getAttribute('world-id'), game.getAttribute('save-id')].join('/'),
+        namespace: game.getAttribute('world-namespace') || '',
+        scriptId: game.getAttribute('world-id') || '',
+        saveId: game.getAttribute('save-id') || '',
     });
 
     const userId = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ["user"]});
