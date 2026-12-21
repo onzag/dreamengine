@@ -1,9 +1,8 @@
 export const SYSTEM_MEMORYBLOCKS = [
     {
         namespace: "@test",
-        filePath: "test/test.gz",
         file: "test",
-        blockName: "test",
+        blockName: "A very normal block",
         metadata: {
             description: "A simple test memory block.",
             version: "1.0.0",

@@ -25,6 +25,8 @@ interface DEMemoryBlockInfo {
 
 declare interface DEAPI {
   mode: 'electron' | 'web';
+  /** Whether Electron is running an unpackaged app. */
+  isDevelopment?: boolean;
   toggleFullScreen(): void | Promise<void>;
   openDevTools(): void;
   viewSource(fileUrl: string): Promise<void>;
@@ -96,7 +98,7 @@ declare interface DEAPI {
    * @param saveName Human-readable name of the save.
    * @param fileName Base file name supplied by the user (no extension).
    * @param metadata Arbitrary JSON metadata to store with the save.
-   * @returns Stored path, relative to the saves folder.
+   * @returns void.
    */
   saveDatabaseAsSaveFile(
     id: string,
@@ -105,7 +107,7 @@ declare interface DEAPI {
     saveName: string,
     fileName: string,
     metadata?: any,
-  ): Promise<string>;
+  ): Promise<void>;
 
   /**
    * Decompress a stored save into the temporary directory and open it,
@@ -144,7 +146,7 @@ declare interface DEAPI {
     fileName: string,
     metadata?: any,
     createOnly?: boolean,
-  ): Promise<string>;
+  ): Promise<void>;
 
   /** Open a memory block by its base file name and return its connection UUID. */
   loadMemoryBlock(namespace: string, fileName: string): Promise<string>;

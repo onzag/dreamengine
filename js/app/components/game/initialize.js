@@ -9,7 +9,7 @@ export async function initializeSavedGame(game) {
     await window.ENGINE_WORKER_CLIENT.initializeFromStoredState({
         namespace: game.getAttribute('world-namespace') || '',
         scriptId: game.getAttribute('world-id') || '',
-        saveId: game.getAttribute('save-id') || '',
+        saveFile: game.getAttribute('save-file') || '',
     });
 
     const userId = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ["user"]});

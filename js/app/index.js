@@ -135,7 +135,7 @@ playBtn?.addEventListener('click', async () => {
         game.setAttribute('world-namespace', world.namespace || '');
         game.setAttribute('world-id', world.id || '');
         game.setAttribute('mode', detail.mode || '');
-        game.setAttribute('save-id', detail.saveId || '');
+        game.setAttribute('save-file', detail.saveFile || '');
         game.setAttribute('party-characters', JSON.stringify(detail.partyCharacters || []));
         if (detail.exposedProperties) game.setAttribute('exposed-properties', JSON.stringify(detail.exposedProperties));
         game.setAttribute('dream-stability', detail.dreamStability || 'stable');

@@ -6484,10 +6484,10 @@ declare var importScript: {
 };
 
 /**
- * Imports a memory block by logical address (`namespace` + `blockId`), not a file path.
- * At runtime the resolver maps this to a file (e.g. `default-memoryblocks/namespace/blockId.gz`).
+ * Imports a memory block by logical address (`namespace` + `blockFile`), not a file path.
+ * At runtime the resolver maps this to a file (e.g. `default-memoryblocks/namespace/blockFile.gz`).
  */
 declare var importMemoryBlock: {
-    (namespace: string, blockId: string, options: { optional: true }): Promise<DEMemoryBlock | null>;
-    (namespace: string, blockId: string, options?: { optional?: false }): Promise<DEMemoryBlock>;
+    (namespace: string, blockFile: string, options: { optional: true }): Promise<DEMemoryBlock | null>;
+    (namespace: string, blockFile: string, options?: { optional?: false }): Promise<DEMemoryBlock>;
 };

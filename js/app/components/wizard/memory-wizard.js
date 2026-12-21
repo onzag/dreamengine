@@ -1,10 +1,16 @@
+import { getRawDatabaseController } from '../../../worker-sandbox/database-controller.js';
+import { SQLiteBridge } from '../../../engine/data-management/sqlite-bridge.js';
 import { playCancelSound, playConfirmSound, stopAllAmbiencesAndStartNewOne } from '../../sound.js';
 
 /** @param {string} namespace */
 export function getMemoryWizardMode(namespace) {
-    return namespace.startsWith('@')
-        ? { readOnly: true, title: 'Memory Explorer' }
-        : { readOnly: false, title: 'Memory Builder' };
+    if (!namespace.startsWith('@')) {
+        return { readOnly: false, title: 'Memory Builder' };
+    }
+    if (window.API?.isDevelopment === true) {
+        return { readOnly: false, title: 'Internal Memory Builder' };
+    }
+    return { readOnly: true, title: 'Memory Explorer' };
 }
 
 class MemoryWizard extends HTMLElement {
@@ -26,8 +32,9 @@ class MemoryWizard extends HTMLElement {
                 </app-overlay-tabs>
             </app-overlay>
         `;
+        const overlay = root.querySelector('app-overlay');
         root.querySelector('app-overlay-tabs')?.addEventListener('tab-change', () => playConfirmSound());
-        root.querySelector('app-overlay')?.addEventListener('cancel', () => {
+        overlay?.addEventListener('cancel', () => {
             playCancelSound();
             this.remove();
         });
@@ -37,6 +44,18 @@ class MemoryWizard extends HTMLElement {
                 { src: './sounds/cave.mp3', fadeDurationMs: 1000, volume: 1 },
             ],
         }], 1000);
+
+        const ownSQLiteBridge = new SQLiteBridge(getRawDatabaseController(), null);
+
+        try {
+            await ownSQLiteBridge.loadMemoryBlock(this.getAttribute('block-namespace') || '', this.getAttribute('block-file') || '');
+        } catch (error) {
+            console.error('Failed to load memory block:', error);
+            const warning = document.createElement('app-overlay-input-warning');
+            const message = error instanceof Error ? error.message : String(error);
+            warning.textContent = `Failed to load memory block: ${message}`;
+            overlay?.append(warning);
+        }
     }
 
     async disconnectedCallback() {

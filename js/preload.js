@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // using ipcMain and ipcRenderer if needed
 contextBridge.exposeInMainWorld('eAPI', {
     mode: 'electron',
+    isDevelopment: process.argv.includes('--dreamengine-development'),
     toggleFullScreen: () => {
         console.log("Toggling full screen");
         ipcRenderer.invoke('toggleFullScreen');
@@ -186,7 +187,7 @@ contextBridge.exposeInMainWorld('eAPI', {
      * @param {string} saveName - Human-readable name of the save.
      * @param {string} fileName - Base file name supplied by the user (no extension).
      * @param {any} [metadata] - Arbitrary JSON metadata to store with the save.
-     * @returns {Promise<string>} Stored path, relative to the saves folder.
+     * @returns {Promise<void>}
      */
     saveDatabaseAsSaveFile: (id, namespace, scriptId, saveName, fileName, metadata) => {
         return ipcRenderer.invoke('db:saveAsSaveFile', id, namespace, scriptId, saveName, fileName, metadata);
@@ -203,7 +204,7 @@ contextBridge.exposeInMainWorld('eAPI', {
      * @param {string} fileName - Base file name supplied by the user (no extension).
      * @param {any} [metadata] - Arbitrary JSON metadata to store with the memory block.
      * @param {boolean} [createOnly] - Fail if the destination already exists.
-     * @returns {Promise<string>} Stored path, relative to the memoryblocks folder.
+     * @returns {Promise<void>}
      */
     saveDatabaseAsMemoryBlock: (id, namespace, blockName, fileName, metadata, createOnly) => {
         return ipcRenderer.invoke('db:saveAsMemoryBlock', id, namespace, blockName, fileName, metadata, createOnly);

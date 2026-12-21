@@ -865,8 +865,8 @@ async function startWebServer(creds) {
             if (typeof saveName !== 'string' || saveName.length === 0) {
                 throw new Error('Invalid save name');
             }
-            const { filePath } = await saveDatabase('savefile', id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
-            res.json({ filePath });
+            await saveDatabase('savefile', id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
+            res.json({ ok: true });
         } catch (err) {
             // @ts-ignore
             res.status(400).json({ error: err?.message || String(err) });
@@ -935,8 +935,21 @@ async function startWebServer(creds) {
             validateDbSegment(namespace, 'namespace');
             validateDbSegment(blockName, 'block name');
             validateDbSegment(fileName, 'file name');
-            const { filePath } = await saveDatabase('memoryblock', id, MEMORYBLOCKS_FOLDER, namespace, null, blockName, fileName, metadata, createOnly);
-            res.json({ filePath });
+
+            let memoryBlockPath = MEMORYBLOCKS_FOLDER;
+            /**
+             * @type {"memoryblock" | "system-memoryblock"}
+             */
+            let type = "memoryblock";
+            let actualNamespace = namespace;
+            if (namespace.startsWith('@')) {
+                memoryBlockPath = path.join(__dirname, 'default-memoryblocks');
+                type = "system-memoryblock";
+                actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
+            }
+
+            await saveDatabase(type, id, memoryBlockPath, actualNamespace, null, blockName, fileName, metadata, createOnly);
+            res.json({ ok: true });
         } catch (err) {
             // @ts-ignore
             res.status(400).json({ error: err?.message || String(err) });
@@ -948,7 +961,16 @@ async function startWebServer(creds) {
             const { id, namespace, fileName } = req.body || {};
             validateDbSegment(namespace, 'namespace');
             validateDbSegment(fileName, 'file name');
-            res.json(await importMemoryBlock(id, MEMORYBLOCKS_FOLDER, namespace, fileName));
+
+            const defaultMemoryBlocksDir = path.join(__dirname, 'default-memoryblocks');
+            let actualNamespace = namespace;
+            let memoryBlockPath = MEMORYBLOCKS_FOLDER;
+            if (namespace.startsWith('@')) {
+                memoryBlockPath = defaultMemoryBlocksDir;
+                actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
+            }
+
+            res.json(await importMemoryBlock(id, memoryBlockPath, actualNamespace, fileName));
         } catch (err) {
             res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
         }
@@ -959,7 +981,16 @@ async function startWebServer(creds) {
             const { namespace, fileName } = req.body || {};
             validateDbSegment(namespace, 'namespace');
             validateDbSegment(fileName, 'file name');
-            const { id } = await loadDatabase('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null, fileName);
+
+            const defaultMemoryBlocksDir = path.join(__dirname, 'default-memoryblocks');
+            let actualNamespace = namespace;
+            let memoryBlockPath = MEMORYBLOCKS_FOLDER;
+            if (namespace.startsWith('@')) {
+                memoryBlockPath = defaultMemoryBlocksDir;
+                actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
+            }
+
+            const { id } = await loadDatabase('memoryblock', memoryBlockPath, actualNamespace, null, fileName);
             res.json({ id });
         } catch (err) {
             // @ts-ignore

@@ -42,6 +42,7 @@ const createWindow = () => {
         icon: path.join(__dirname, 'app', 'images', process.platform === 'win32' ? 'icon-512x512.ico' : 'icon-512x512.png'),
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
+            additionalArguments: app.isPackaged ? [] : ['--dreamengine-development'],
             contextIsolation: true,
             sandbox: true,
             webSecurity: true,
@@ -789,8 +790,8 @@ ipcMain.handle('db:saveAsSaveFile', async (_event, id, namespace, scriptId, save
     if (typeof saveName !== 'string' || saveName.length === 0) {
         throw new Error('Invalid save name');
     }
-    const { filePath } = await saveDatabase('savefile', id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
-    return filePath;
+    await saveDatabase('savefile', id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
+    return;
 });
 
 ipcMain.handle('db:saveAsMemoryBlock', async (_event, id, namespace, blockName, fileName, metadata, createOnly) => {
@@ -800,8 +801,21 @@ ipcMain.handle('db:saveAsMemoryBlock', async (_event, id, namespace, blockName, 
     validateDbSegment(namespace, 'namespace');
     validateDbSegment(blockName, 'block name');
     validateDbSegment(fileName, 'file name');
-    const { filePath } = await saveDatabase('memoryblock', id, MEMORYBLOCKS_FOLDER, namespace, null, blockName, fileName, metadata, createOnly);
-    return filePath;
+
+    let memoryBlockPath = MEMORYBLOCKS_FOLDER;
+    /**
+     * @type {"memoryblock" | "system-memoryblock"}
+     */
+    let type = "memoryblock";
+    let actualNamespace = namespace;
+    if (namespace.startsWith('@')) {
+        memoryBlockPath = path.join(__dirname, 'default-memoryblocks');
+        type = "system-memoryblock";
+        actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
+    }
+
+    await saveDatabase(type, id, memoryBlockPath, actualNamespace, null, blockName, fileName, metadata, createOnly);
+    return;
 });
 
 ipcMain.handle('db:loadSaveFile', async (_event, namespace, scriptId, fileName) => {
@@ -815,13 +829,27 @@ ipcMain.handle('db:loadSaveFile', async (_event, namespace, scriptId, fileName) 
 ipcMain.handle('db:importMemoryBlock', async (_event, id, namespace, fileName) => {
     validateDbSegment(namespace, 'namespace');
     validateDbSegment(fileName, 'file name');
-    return importMemoryBlock(id, MEMORYBLOCKS_FOLDER, namespace, fileName);
+    const defaultMemoryBlocksDir = path.join(__dirname, 'default-memoryblocks');
+    let actualNamespace = namespace;
+    let memoryBlockPath = MEMORYBLOCKS_FOLDER;
+    if (namespace.startsWith('@')) {
+        memoryBlockPath = defaultMemoryBlocksDir;
+        actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
+    }
+    return importMemoryBlock(id, memoryBlockPath, actualNamespace, fileName);
 });
 
 ipcMain.handle('db:loadMemoryBlock', async (_event, namespace, fileName) => {
     validateDbSegment(namespace, 'namespace');
     validateDbSegment(fileName, 'file name');
-    const { id } = await loadDatabase("memoryblock", MEMORYBLOCKS_FOLDER, namespace, null, fileName);
+    const defaultMemoryBlocksDir = path.join(__dirname, 'default-memoryblocks');
+    let actualNamespace = namespace;
+    let memoryBlockPath = MEMORYBLOCKS_FOLDER;
+    if (namespace.startsWith('@')) {
+        memoryBlockPath = defaultMemoryBlocksDir;
+        actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
+    }
+    const { id } = await loadDatabase("memoryblock", memoryBlockPath, actualNamespace, null, fileName);
     return id;
 });
 

@@ -156,7 +156,7 @@ export class GameOverlay extends HTMLElement {
         const setup = /** @type {HTMLElement} */ (this.root.querySelector('.game-setup'));
         setup.appendChild(selector);
         try {
-            const loadingSave = !!this.getAttribute('save-id');
+            const loadingSave = !!this.getAttribute('save-file');
             const introMessages = loadingSave ? [] : await this.getIntroMessages();
             if (!this.isConnected || this.failed) return;
             const ready = loadingSave ? initializeSavedGame(this) : initializeNewGame(this);

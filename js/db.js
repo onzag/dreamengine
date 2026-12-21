@@ -16,7 +16,6 @@ import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
  * @property {string} namespace - Script namespace the save belongs to.
  * @property {string} scriptId - Script id the save belongs to.
  * @property {string} file - Save ID supplied when saving.
- * @property {string} filePath - Stored file path, relative to the saves root (POSIX separators).
  * @property {string} saveName - Human-readable name of the save.
  * @property {any} metadata - Arbitrary JSON metadata, or null.
  */
@@ -25,7 +24,6 @@ import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
  * @typedef {Object} BlockEntry
  * @property {string} namespace - Script namespace the save belongs to.
  * @property {string} file - Memory block ID supplied when saving.
- * @property {string} filePath - Stored file path, relative to the saves root (POSIX separators).
  * @property {string} blockName - Human-readable name of the block save.
  * @property {any} metadata - Arbitrary JSON metadata, or null.
  */
@@ -60,35 +58,18 @@ function getIndexDb(savesRoot) {
       namespace TEXT NOT NULL,
       script_id TEXT NOT NULL,
       file TEXT NOT NULL,
-      file_path TEXT NOT NULL,
       save_name TEXT NOT NULL,
       metadata  TEXT,
-      PRIMARY KEY (namespace, script_id, file_path)
+      PRIMARY KEY (namespace, script_id, file)
     );
     CREATE TABLE IF NOT EXISTS blocks (
       namespace TEXT NOT NULL,
       file TEXT NOT NULL,
-      file_path TEXT NOT NULL,
       block_name TEXT NOT NULL,
       metadata TEXT,
-      PRIMARY KEY (namespace, file_path)
+      PRIMARY KEY (namespace, file)
     );
   `);
-  // Add file IDs to existing indexes before reading or writing records.
-  db.transaction(() => {
-    for (const [table, directory] of [
-      ["saves", "namespace || '/' || script_id || '/'"],
-      ["blocks", "namespace || '/'"],
-    ]) {
-      const columns = /** @type {{ name: string }[]} */ (db.pragma(`table_info(${table})`));
-      if (columns.some(({ name }) => name === "file")) continue;
-      db.exec(`
-        ALTER TABLE ${table} ADD COLUMN file TEXT NOT NULL DEFAULT '';
-        UPDATE ${table}
-        SET file = substr(substr(file_path, 1, length(file_path) - ${ZIP_EXT.length}), length(${directory}) + 1);
-      `);
-    }
-  }).immediate();
   indexDbs.set(resolved, db);
   return db;
 }
@@ -163,7 +144,7 @@ export function runQuery(id, sql, params = []) {
  * Save files are stored under `<savesRoot>/<namespace>/<scriptId>/<fileName>.gz`.
  * Memory blocks omit the scriptId directory. Both overwrite existing files.
  *
- * @param {"savefile" | "memoryblock"} type - Type of save
+ * @param {"savefile" | "memoryblock" | "system-memoryblock"} type - Type of save
  * @param {string} id - UUID of the open connection to snapshot.
  * @param {string} savesRoot - Absolute path to the saves folder.
  * @param {string} namespace - Script namespace (used as a subdirectory).
@@ -172,12 +153,12 @@ export function runQuery(id, sql, params = []) {
  * @param {string} fileName - Base file name supplied by the user (no extension).
  * @param {any} [metadata] - Arbitrary JSON metadata to store alongside the save.
  * @param {boolean} [createOnly] - Fail if the destination already exists.
- * @returns {Promise<{ filePath: string }>} The stored path, relative to savesRoot.
+ * @returns {Promise<void>} The stored path, relative to savesRoot.
  */
 export async function saveDatabase(type, id, savesRoot, namespace, scriptId, saveName, fileName, metadata, createOnly = false) {
   if (type === "savefile" && !scriptId) {
     throw new Error("scriptId is required for savefile type.");
-  } else if (type === "memoryblock" && scriptId) {
+  } else if ((type === "memoryblock" || type === "system-memoryblock") && scriptId) {
     throw new Error("scriptId must be null for memoryblock type.");
   }
 
@@ -201,59 +182,60 @@ export async function saveDatabase(type, id, savesRoot, namespace, scriptId, sav
     fs.rmSync(backupPath, { force: true });
   }
 
-  const relPosix = relPath.split(path.sep).join("/");
-  const index = getIndexDb(savesRoot);
-  const metadataJson = metadata == null ? null : JSON.stringify(metadata);
-  if (type === "memoryblock" && createOnly) {
-    // Reserve the index entry and file exclusively so concurrent creates cannot overwrite a block.
-    let created = false;
-    try {
-      index.transaction(() => {
-        index.prepare(`
-          INSERT INTO blocks (namespace, file, file_path, block_name, metadata)
-          VALUES (?, ?, ?, ?, ?)
-        `).run(namespace, fileName, relPosix, saveName, metadataJson);
-        const fd = fs.openSync(absPath, "wx");
-        created = true;
-        try {
-          fs.writeFileSync(fd, compressed);
-        } finally {
-          fs.closeSync(fd);
-        }
-      }).immediate();
-    } catch (error) {
-      if (created) fs.rmSync(absPath, { force: true });
-      throw error;
+  if (type !== "system-memoryblock") {
+    const index = getIndexDb(savesRoot);
+    const metadataJson = metadata == null ? null : JSON.stringify(metadata);
+    if (type === "memoryblock" && createOnly) {
+      // Reserve the index entry and file exclusively so concurrent creates cannot overwrite a block.
+      let created = false;
+      try {
+        index.transaction(() => {
+          index.prepare(`
+          INSERT INTO blocks (namespace, file, block_name, metadata)
+          VALUES (?, ?, ?, ?)
+        `).run(namespace, fileName, saveName, metadataJson);
+          const fd = fs.openSync(absPath, "wx");
+          created = true;
+          try {
+            fs.writeFileSync(fd, compressed);
+          } finally {
+            fs.closeSync(fd);
+          }
+        }).immediate();
+      } catch (error) {
+        if (created) fs.rmSync(absPath, { force: true });
+        throw error;
+      }
+      return;
     }
-    return { filePath: relPosix };
-  }
 
-  fs.writeFileSync(absPath, compressed);
-  if (type === "savefile") {
-    index
-      .prepare(`
-        INSERT INTO saves (namespace, script_id, file, file_path, save_name, metadata)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(namespace, script_id, file_path) DO UPDATE SET
+    fs.writeFileSync(absPath, compressed);
+    if (type === "savefile") {
+      index
+        .prepare(`
+        INSERT INTO saves (namespace, script_id, file, save_name, metadata)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(namespace, script_id) DO UPDATE SET
           file      = excluded.file,
           save_name = excluded.save_name,
           metadata  = excluded.metadata;
       `)
-      .run(namespace, scriptId, fileName, relPosix, saveName, metadataJson);
-  } else if (type === "memoryblock") {
-    index
-      .prepare(`
-        INSERT INTO blocks (namespace, file, file_path, block_name, metadata)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(namespace, file_path) DO UPDATE SET
+        .run(namespace, scriptId, fileName, saveName, metadataJson);
+    } else if (type === "memoryblock") {
+      index
+        .prepare(`
+        INSERT INTO blocks (namespace, file, block_name, metadata)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(namespace, file) DO UPDATE SET
           file       = excluded.file,
           block_name = excluded.block_name,
           metadata  = excluded.metadata;
       `)
-      .run(namespace, fileName, relPosix, saveName, metadataJson);
+        .run(namespace, fileName, saveName, metadataJson);
+    }
   }
 
-  return { filePath: relPosix };
+  return;
 }
 
 /**
@@ -283,22 +265,12 @@ export async function loadDatabase(type, savesRoot, namespace, scriptId, fileNam
   const assertInsideRoot = (root, target) => {
     const relative = path.relative(root, target);
     if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-      throw new Error("Save file must be inside savesRoot.");
+      throw new Error("File must be inside " + savesRoot + ": " + relPath.split(path.sep).join("/"));
     }
   };
   assertInsideRoot(resolvedRoot, absPath);
-  // Local blocks take precedence, as in getDatabaseInfo. Bundled paths come only from the registry.
-  if (type === "memoryblock" && !fs.existsSync(absPath)) {
-    const block = SYSTEM_MEMORYBLOCKS.find(entry => entry.namespace === namespace && entry.file === fileName);
-    if (block) {
-      resolvedRoot = systemMemoryBlocksRoot;
-      relPath = block.filePath;
-      absPath = path.resolve(resolvedRoot, relPath);
-      assertInsideRoot(resolvedRoot, absPath);
-    }
-  }
   if (!fs.existsSync(absPath)) {
-    throw new Error(`Save file does not exist: ${relPath.split(path.sep).join("/")}`);
+    throw new Error(`File does not exist: ${absPath.split(path.sep).join("/")}`);
   }
 
   // Resolve symlinks and junctions as well, so an in-root link cannot escape.
@@ -372,7 +344,7 @@ export async function importMemoryBlock(id, memoryBlocksRoot, namespace, fileNam
     target.transaction(() => {
       // Another caller may have finished while the source was opening.
       if (imported.get(block.id)) return;
-      for (const row of read.iterate(block.id)) insert.run(/** @type {any[]} */ (row));
+      for (const row of read.iterate(block.id)) insert.run(/** @type {any[]} */(row));
     })();
     return block;
   } finally {
@@ -399,7 +371,7 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
     const rows = /** @type {any[]} */ (
       getIndexDb(savesRoot)
         .prepare(`
-        SELECT namespace, script_id, file, file_path, save_name, metadata
+        SELECT namespace, script_id, file, save_name, metadata
         FROM saves
         WHERE namespace = ? AND script_id = ?
         ORDER BY save_name;
@@ -410,7 +382,6 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
       namespace: r.namespace,
       scriptId: r.script_id,
       file: r.file,
-      filePath: r.file_path,
       saveName: r.save_name,
       metadata: r.metadata ? JSON.parse(r.metadata) : null,
     }));
@@ -418,12 +389,12 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
     const rows = /** @type {any[]} */ (
       getIndexDb(savesRoot)
         .prepare(type === "memoryblock" ? `
-        SELECT namespace, file, file_path, block_name, metadata
+        SELECT namespace, file, block_name, metadata
         FROM blocks
         WHERE namespace = ?
         ORDER BY block_name;
       ` : `
-        SELECT namespace, script_id, file, file_path, save_name, metadata
+        SELECT namespace, script_id, file, save_name, metadata
         FROM saves
         WHERE namespace = ? AND script_id = ?
         ORDER BY save_name;
@@ -436,7 +407,6 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
     const resultsExpecting = rows.map((r) => ({
       namespace: r.namespace,
       file: r.file,
-      filePath: r.file_path,
       blockName: r.block_name,
       metadata: r.metadata ? JSON.parse(r.metadata) : null,
     }));
@@ -459,21 +429,19 @@ export function listDatabases(type, savesRoot, namespace, scriptId) {
 export function getDatabaseInfo(savesRoot, namespace, fileName, scriptId) {
   const index = getIndexDb(savesRoot);
   if (scriptId != null) {
-    const filePath = path.posix.join(namespace, scriptId, fileName + ZIP_EXT);
     const entry = /** @type {SaveEntry | undefined} */ (index.prepare(`
-      SELECT namespace, script_id AS scriptId, file, file_path AS filePath, save_name AS saveName, metadata
+      SELECT namespace, script_id AS scriptId, file, save_name AS saveName, metadata
       FROM saves
-      WHERE namespace = ? AND script_id = ? AND file_path = ?
-    `).get(namespace, scriptId, filePath));
+      WHERE namespace = ? AND script_id = ? AND file = ?
+    `).get(namespace, scriptId, fileName));
     return entry ? { ...entry, metadata: entry.metadata ? JSON.parse(entry.metadata) : null } : null;
   }
 
-  const filePath = path.posix.join(namespace, fileName + ZIP_EXT);
   const entry = /** @type {BlockEntry | undefined} */ (index.prepare(`
-    SELECT namespace, file, file_path AS filePath, block_name AS blockName, metadata
+    SELECT namespace, file, block_name AS blockName, metadata
     FROM blocks
-    WHERE namespace = ? AND file_path = ?
-  `).get(namespace, filePath));
+    WHERE namespace = ? AND file = ?
+  `).get(namespace, fileName));
   if (entry) {
     return { ...entry, metadata: entry.metadata ? JSON.parse(entry.metadata) : null };
   }
@@ -524,16 +492,16 @@ export function deleteDatabase(type, savesRoot, namespace, scriptId, fileName) {
     getIndexDb(savesRoot)
       .prepare(`
       DELETE FROM saves
-      WHERE namespace = ? AND script_id = ? AND file_path = ?;
+      WHERE namespace = ? AND script_id = ? AND file = ?;
     `)
-      .run(namespace, scriptId, relPosix);
+      .run(namespace, scriptId, fileName);
   } else if (type === "memoryblock") {
     getIndexDb(savesRoot)
       .prepare(`
         DELETE FROM blocks
-        WHERE namespace = ? AND file_path = ?;
+        WHERE namespace = ? AND file = ?;
       `)
-      .run(namespace, relPosix);
+      .run(namespace, fileName);
   }
 }
 

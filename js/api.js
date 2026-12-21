@@ -372,19 +372,18 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
         },
 
         saveDatabaseAsSaveFile: async (id, namespace, scriptId, saveName, fileName, metadata) => {
-            const { filePath } = await requestDatabase(
+            await requestDatabase(
                 'save/write', `saveDatabaseAsSaveFile("${namespace}/${scriptId}/${fileName}")`,
                 { id, namespace, scriptId, saveName, fileName, metadata },
             );
-            return filePath;
         },
 
         saveDatabaseAsMemoryBlock: async (id, namespace, blockName, fileName, metadata, createOnly) => {
-            const { filePath } = await requestDatabase(
+            await requestDatabase(
                 'memoryblock/write', `saveDatabaseAsMemoryBlock("${namespace}/${fileName}")`,
                 { id, namespace, blockName, fileName, metadata, createOnly },
             );
-            return filePath;
+            return;
         },
 
         loadSaveFile: async (namespace, scriptId, fileName) => {

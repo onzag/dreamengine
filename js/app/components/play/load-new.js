@@ -323,11 +323,11 @@ h3 { font-weight: 400; }
             list.replaceChildren();
             if (saves.length === 0) list.textContent = 'No saves found for this world.';
             for (const save of saves) {
-                const saveId = save.file;
+                const saveFile = save.file;
                 const item = document.createElement('button');
                 item.type = 'button';
                 item.className = 'save-item';
-                item.dataset.saveId = saveId;
+                item.dataset.saveFile = saveFile;
                 const name = document.createElement('span');
                 name.className = 'save-item-name';
                 name.textContent = save.saveName;
@@ -354,7 +354,7 @@ h3 { font-weight: 400; }
                     if (this.mode !== 'load') return;
                     playConfirmSound();
                     this.dispatchEvent(new CustomEvent('save-select', {
-                        detail: { saveId }, bubbles: true, composed: true,
+                        detail: { saveFile }, bubbles: true, composed: true,
                     }));
                 });
                 list.appendChild(item);

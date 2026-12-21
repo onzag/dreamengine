@@ -227,7 +227,7 @@ export class EngineWorkerClient extends EventTarget {
      */
     setScriptList(args) { return this.#call("setScriptList", args); }
 
-    /** @param {{ namespace: string, scriptId: string, saveId: string, metadata?: any }} args */
+    /** @param {{ namespace: string, scriptId: string, saveFile: string, metadata?: any }} args */
     saveCurrentState(args) { return this.#call("saveCurrentState", args); }
 
     /** @param {{ disabled: boolean }} args */
@@ -248,7 +248,7 @@ export class EngineWorkerClient extends EventTarget {
      * @param {{ charScriptGivenId: string }} args
      */
     addCharacterToPartyByScriptGivenId(args) { return this.#call("addCharacterToPartyByScriptGivenId", args); }
-    /** @param {{ namespace: string, scriptId: string, saveId: string }} args */
+    /** @param {{ namespace: string, scriptId: string, saveFile: string }} args */
     initializeFromStoredState(args) { return this.#call("initializeFromStoredState", args); }
     /** @param {{ commandText: string }} args */
     executeCommand(args) { return this.#call("executeCommand", args); }

@@ -1,48 +1,57 @@
+/** @typedef {import('../engine/data-management/base.js').BaseDatabaseController} BaseDatabaseController */
+
 /**
  * App-specific adapter between SQLiteBridge and the main thread's database API.
  * Keep save-path conventions and custom database behavior outside the engine.
  *
- * @param {(method: string, args: any[]) => Promise<any>} call
- * @returns {import('../engine/data-management/base.js').BaseDatabaseController}
+ * @param {(method: keyof BaseDatabaseController, args: any[]) => Promise<any>} call
+ * @returns {BaseDatabaseController}
  */
 export function createDatabaseController(call) {
     return {
         newDatabase() {
             return call("newDatabase", []);
         },
-        async loadSaveFile(namespace, scriptId, saveId) {
-            validateSaveReference(namespace, scriptId, saveId);
-            return call("loadSaveFile", [namespace, scriptId, saveId]);
+        async loadSaveFile(namespace, scriptId, saveFile) {
+            validateSaveReference(namespace, scriptId, saveFile);
+            return call("loadSaveFile", [namespace, scriptId, saveFile]);
         },
-        loadMemoryBlock(namespace, blockId) {
-            return call("loadMemoryBlock", [namespace, blockId]);
+        loadMemoryBlock(namespace, blockFile) {
+            return call("loadMemoryBlock", [namespace, blockFile]);
         },
-        importMemoryBlock(id, namespace, blockId) {
-            return call("importMemoryBlock", [id, namespace, blockId]);
+        importMemoryBlock(id, namespace, blockFile) {
+            return call("importMemoryBlock", [id, namespace, blockFile]);
         },
-        async saveDatabaseAsSaveFile(id, namespace, scriptId, saveId, metadata) {
-            validateSaveReference(namespace, scriptId, saveId);
-            // Use the save ID as both the display name and filename.
-            await call("saveDatabaseAsSaveFile", [id, namespace, scriptId, saveId, saveId, metadata]);
+        async saveDatabaseAsSaveFile(id, namespace, scriptId, saveFile, metadata) {
+            validateSaveReference(namespace, scriptId, saveFile);
+            // Use the save file as both the display name and filename.
+            await call("saveDatabaseAsSaveFile", [id, namespace, scriptId, saveFile, saveFile, metadata]);
         },
         closeDatabase(id) {
             return call("closeDatabase", [id]);
         },
-        runQuery(id, query, params) {
-            return call("runQuery", [id, query, params ?? []]);
+        async runQuery(id, query, params) {
+            const result = await call("runQuery", [id, query, params ?? []]);
+            return Array.isArray(result) ? result : [];
         },
     };
+}
+
+/** @returns {BaseDatabaseController} */
+export function getRawDatabaseController() {
+    const api = window.API;
+    return createDatabaseController(async (method, args) => Reflect.apply(api[method], api, args));
 }
 
 /**
  * Only namespaces may contain multiple path components.
  * @param {string} namespace
  * @param {string} scriptId
- * @param {string} saveId
+ * @param {string} saveFile
  */
-function validateSaveReference(namespace, scriptId, saveId) {
-    const parts = [...namespace.split("/"), scriptId, saveId];
+function validateSaveReference(namespace, scriptId, saveFile) {
+    const parts = [...namespace.split("/"), scriptId, saveFile];
     if (parts.some(part => !part || part === "." || part === ".." || /[\\/]/.test(part))) {
-        throw new Error("Invalid save namespace, script ID or save ID.");
+        throw new Error("Invalid save namespace, script ID or save file.");
     }
 }

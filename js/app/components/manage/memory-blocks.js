@@ -46,7 +46,7 @@ function showOverview(block) {
     overview.querySelector('app-overlay-button')?.addEventListener('button-click', () => {
         const wizard = document.createElement('app-memory-wizard');
         wizard.setAttribute('block-namespace', block.namespace);
-        wizard.setAttribute('block-id', block.file);
+        wizard.setAttribute('block-file', block.file);
         document.body.append(wizard);
     });
     overview.addEventListener('cancel', () => {
@@ -185,16 +185,15 @@ class ManageMemoryBlocks extends HTMLElement {
                     throw new Error('A memory block with this name already exists in this namespace.');
                 }
                 const id = await window.API.newDatabase();
-                let filePath;
                 try {
-                    filePath = await window.API.saveDatabaseAsMemoryBlock(id, namespace, name, name, null, true);
+                    await window.API.saveDatabaseAsMemoryBlock(id, namespace, name, name, null, true);
                 } finally {
                     await window.API.closeDatabase(id);
                 }
                 dialog.remove();
                 playConfirmSound();
                 this.browse(namespace);
-                showOverview({ namespace, file: name, blockName: name, metadata: null, filePath });
+                showOverview({ namespace, file: name, blockName: name, metadata: null });
             } catch (error) {
                 if (message) message.textContent = error instanceof Error ? error.message : String(error);
             } finally {

@@ -1,30 +1,30 @@
 /**
  * @typedef {Object} BaseDatabaseController
  * @property {() => Promise<string>} newDatabase
- * @property {(id: string, namespace: string, blockId: string) => Promise<DEMemoryBlock>} importMemoryBlock
- * @property {(namespace: string, blockId: string) => Promise<string>} loadMemoryBlock
- * @property {(namespace: string, scriptId: string, saveId: string) => Promise<string>} loadSaveFile
- * @property {(id: string, namespace: string, scriptId: string, saveId: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
+ * @property {(id: string, namespace: string, blockFile: string) => Promise<DEMemoryBlock>} importMemoryBlock
+ * @property {(namespace: string, blockFile: string) => Promise<string>} loadMemoryBlock
+ * @property {(namespace: string, scriptId: string, saveFile: string) => Promise<string>} loadSaveFile
+ * @property {(id: string, namespace: string, scriptId: string, saveFile: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
  * @property {(id: string) => Promise<void>} closeDatabase
  * @property {(id: string, query: string, params?: any[]) => Promise<any[]>} runQuery
  */
+
+/** @typedef {import('../index.js').DEngine} DEngine */
 
 /** @typedef {import('../inference/base.js').BaseInferenceAdapter} BaseInferenceAdapter */
 
 export class BaseDataManager {
     /**
      * @param {BaseDatabaseController} databaseController
-     * @param {() => BaseInferenceAdapter | null} getInferenceAdapter
+     * @param {DEngine|null} engine
      */
-    constructor(databaseController, getInferenceAdapter) {
+    constructor(databaseController, engine) {
         /** @type {BaseDatabaseController} */
         this.databaseController = databaseController;
         /** @type {string | null} */
         this.currentDatabaseId = null;
-        /** @type {() => BaseInferenceAdapter | null} */
-        this.getInferenceAdapter = getInferenceAdapter;
-        /** @type {() => DEObject | null} */
-        this.getLiveDE = () => null;
+        /** @type {DEngine | null} */
+        this.engine = engine;
     }
 
     /**
@@ -34,7 +34,7 @@ export class BaseDataManager {
      */
     async getEmbedding(texts) {
         if (texts.length === 0) return [];
-        const adapter = this.getInferenceAdapter();
+        const adapter = this.engine?.inferenceAdapter ?? null;
         if (!adapter) throw new Error("No inference adapter is currently configured.");
         return adapter.getEmbeddingFor(texts);
     }
@@ -61,15 +61,15 @@ export class BaseDataManager {
     /**
      * @param {string} namespace
      * @param {string} scriptId
-     * @param {string} saveId
+     * @param {string} saveFile
      */
-    async loadSaveFile(namespace, scriptId, saveId) {
-        await this.#openDatabase(() => this.databaseController.loadSaveFile(namespace, scriptId, saveId), "loading");
+    async loadSaveFile(namespace, scriptId, saveFile) {
+        await this.#openDatabase(() => this.databaseController.loadSaveFile(namespace, scriptId, saveFile), "loading");
     }
 
-    /** @param {string} namespace @param {string} blockId */
-    async loadMemoryBlock(namespace, blockId) {
-        await this.#openDatabase(() => this.databaseController.loadMemoryBlock(namespace, blockId), "loading");
+    /** @param {string} namespace @param {string} blockFile */
+    async loadMemoryBlock(namespace, blockFile) {
+        await this.#openDatabase(() => this.databaseController.loadMemoryBlock(namespace, blockFile), "loading");
     }
 
     /** @type {Map<string, Promise<DEMemoryBlock>>} */
@@ -77,25 +77,25 @@ export class BaseDataManager {
 
     /**
      * @param {string} namespace
-     * @param {string} blockId
+     * @param {string} blockFile
      * @returns {Promise<DEMemoryBlock>}
      */
-    importMemoryBlock(namespace, blockId) {
+    importMemoryBlock(namespace, blockFile) {
         const id = this.currentDatabaseId;
         if (!id) return Promise.reject(new Error("No database is currently loaded."));
-        const key = JSON.stringify([id, namespace, blockId]);
+        const key = JSON.stringify([id, namespace, blockFile]);
         const pending = this.#pendingMemoryImports.get(key);
         if (pending) return pending;
 
-        const request = this.performMemoryBlockImport(id, namespace, blockId)
+        const request = this.performMemoryBlockImport(id, namespace, blockFile)
             .finally(() => this.#pendingMemoryImports.delete(key));
         this.#pendingMemoryImports.set(key, request);
         return request;
     }
 
-    /** @protected @param {string} id @param {string} namespace @param {string} blockId */
-    async performMemoryBlockImport(id, namespace, blockId) {
-        return this.databaseController.importMemoryBlock(id, namespace, blockId);
+    /** @protected @param {string} id @param {string} namespace @param {string} blockFile */
+    async performMemoryBlockImport(id, namespace, blockFile) {
+        return this.databaseController.importMemoryBlock(id, namespace, blockFile);
     }
 
     async closeCurrentDatabase() {
@@ -109,14 +109,14 @@ export class BaseDataManager {
      * 
      * @param {string} namespace
      * @param {string} scriptId
-     * @param {string} saveId
+     * @param {string} saveFile
      * @param {any} [metadata] Arbitrary JSON metadata to store with the save.
      */
-    async saveCurrentDatabase(namespace, scriptId, saveId, metadata) {
+    async saveCurrentDatabase(namespace, scriptId, saveFile, metadata) {
         if (!this.currentDatabaseId) {
             throw new Error("No database is currently loaded. Cannot save.");
         }
-        await this.databaseController.saveDatabaseAsSaveFile(this.currentDatabaseId, namespace, scriptId, saveId, metadata);
+        await this.databaseController.saveDatabaseAsSaveFile(this.currentDatabaseId, namespace, scriptId, saveFile, metadata);
     }
 
     /**

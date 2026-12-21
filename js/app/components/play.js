@@ -19,7 +19,7 @@ class PlayOverlay extends HTMLElement {
         /** @type {'new' | 'load' | null} */
         this.selectedMode = null;
         /** @type {string | null} */
-        this.selectedSaveId = null;
+        this.selectedSaveFile = null;
         this.selectedDreamStability = 'stable';
         /** @type {import('./play/party.js').PartyMember[]} */
         this.selectedPartyCharacters = [];
@@ -164,7 +164,7 @@ class PlayOverlay extends HTMLElement {
             const world = /** @type {CustomEvent<{namespace: string, id: string}>} */ (event).detail;
             if (world.namespace !== this.selectedWorld?.namespace || world.id !== this.selectedWorld?.id) {
                 this.selectedMode = null;
-                this.selectedSaveId = null;
+                this.selectedSaveFile = null;
                 this.selectedDreamStability = 'stable';
                 this.selectedPartyCharacters = [];
                 this.selectedIdentity = null;
@@ -188,14 +188,14 @@ class PlayOverlay extends HTMLElement {
         step.addEventListener('mode-change', event => {
             const detail = /** @type {CustomEvent<{mode: 'new' | 'load', dreamStability: string}>} */ (event).detail;
             this.selectedMode = detail.mode;
-            this.selectedSaveId = null;
+            this.selectedSaveFile = null;
             this.selectedDreamStability = detail.dreamStability;
             this.applyTheme();
             this.updateFooter();
         });
         step.addEventListener('save-select', event => {
             if (this.startedGame || this.selectedMode !== 'load') return;
-            this.selectedSaveId = /** @type {CustomEvent<{saveId: string}>} */ (event).detail.saveId;
+            this.selectedSaveFile = /** @type {CustomEvent<{saveFile: string}>} */ (event).detail.saveFile;
             this.startSavedGame();
         });
         return step;
@@ -319,13 +319,13 @@ class PlayOverlay extends HTMLElement {
     }
 
     startSavedGame() {
-        if (this.startedGame || !this.selectedWorld || !this.selectedSaveId || this.selectedMode !== 'load') return;
+        if (this.startedGame || !this.selectedWorld || !this.selectedSaveFile || this.selectedMode !== 'load') return;
         this.startGame();
     }
 
     startGame() {
         if (this.startedGame || !this.selectedWorld) return;
-        if (this.selectedMode === 'load' ? !this.selectedSaveId : this.selectedMode !== 'new' || !this.selectedIdentity || !this.narrationReady) return;
+        if (this.selectedMode === 'load' ? !this.selectedSaveFile : this.selectedMode !== 'new' || !this.selectedIdentity || !this.narrationReady) return;
         this.startedGame = true;
         /** @type {PlayNarrationStep | null} */ (this.root.querySelector('app-play-narration'))?.finish();
         stopNarration();
@@ -342,7 +342,7 @@ class PlayOverlay extends HTMLElement {
             detail: {
                 world: { ...this.selectedWorld },
                 mode: this.selectedMode,
-                saveId: this.selectedMode === 'load' ? this.selectedSaveId : null,
+                saveFile: this.selectedMode === 'load' ? this.selectedSaveFile : null,
                 dreamStability: this.selectedDreamStability,
                 identity: this.selectedMode === 'new' && this.selectedIdentity ? { ...this.selectedIdentity } : null,
                 character: this.selectedMode === 'new' && this.selectedIdentity?.scriptGivenId === null

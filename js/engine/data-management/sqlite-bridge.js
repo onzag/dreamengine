@@ -394,7 +394,8 @@ export class SQLiteBridge extends BaseDataManager {
     /** @param {string} id @param {"item"|"character"} kind @param {string} movingId
      * @param {DEItemPlacement["relation"]} relation @param {string|null} target @param {string|null} slot */
     async validateDestination(id, kind, movingId, relation, target, slot) {
-        const DE = this.getLiveDE();
+        const DE = this.engine?.getDEObject();
+        if (!DE) throw new Error("The engine is not currently running.");
         if (!movingId || typeof movingId !== "string" || (kind === "character" && DE && !Object.prototype.hasOwnProperty.call(DE.characters, movingId))) {
             throw new Error("Unknown " + kind + " " + movingId);
         }
@@ -903,22 +904,22 @@ export class SQLiteBridge extends BaseDataManager {
     /**
      * @param {string} namespace
      * @param {string} scriptId
-     * @param {string} saveId
+     * @param {string} saveFile
      */
-    async loadSaveFile(namespace, scriptId, saveId) {
-        await super.loadSaveFile(namespace, scriptId, saveId);
+    async loadSaveFile(namespace, scriptId, saveFile) {
+        await super.loadSaveFile(namespace, scriptId, saveFile);
         this.#readCache.clear();
     }
 
-    /** @param {string} namespace @param {string} blockId */
-    async loadMemoryBlock(namespace, blockId) {
-        await super.loadMemoryBlock(namespace, blockId);
+    /** @param {string} namespace @param {string} blockFile */
+    async loadMemoryBlock(namespace, blockFile) {
+        await super.loadMemoryBlock(namespace, blockFile);
         this.#readCache.clear();
     }
 
-    /** @protected @param {string} id @param {string} namespace @param {string} blockId */
-    performMemoryBlockImport(id, namespace, blockId) {
-        return this.withWrite(() => super.performMemoryBlockImport(id, namespace, blockId));
+    /** @protected @param {string} id @param {string} namespace @param {string} blockFile */
+    performMemoryBlockImport(id, namespace, blockFile) {
+        return this.withWrite(() => super.performMemoryBlockImport(id, namespace, blockFile));
     }
 
     /**

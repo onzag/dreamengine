@@ -358,8 +358,6 @@ export class DEngine {
      */
     setDataManager(dataManager) {
         this.dataManager = dataManager;
-        // Resolve character and slot IDs against the current world, including after rollback.
-        dataManager.getLiveDE = () => this.deObject;
     }
 
     /**
@@ -380,17 +378,17 @@ export class DEngine {
     /**
      * @param {string} namespace
      * @param {string} scriptId
-     * @param {string} saveId
+     * @param {string} saveFile
      * @returns {Promise<void>}
      */
-    async initializeFromStoredState(namespace, scriptId, saveId) {
+    async initializeFromStoredState(namespace, scriptId, saveFile) {
         if (this.initialized) {
             throw new Error("DEngine already initialized");
         } else if (!this.dataManager) {
             throw new Error("Data manager not set, cannot initialize from stored state");
         }
 
-        await this.dataManager.loadSaveFile(namespace, scriptId, saveId);
+        await this.dataManager.loadSaveFile(namespace, scriptId, saveFile);
         const deObjectJSON = await this.dataManager.getDEObject();
         this.deObject = deObjectJSON;
         if (!this.deObject) {
@@ -412,11 +410,11 @@ export class DEngine {
     /**
      * @param {string} namespace
      * @param {string} scriptId
-     * @param {string} saveId
+     * @param {string} saveFile
      * @param {any} [metadata] 
      * @returns {Promise<void>}
      */
-    async saveCurrentState(namespace, scriptId, saveId, metadata) {
+    async saveCurrentState(namespace, scriptId, saveFile, metadata) {
         if (!this.dataManager) {
             throw new Error("Data manager not set, cannot save current state");
         } else if (!this.jsEngine) {
@@ -439,7 +437,7 @@ export class DEngine {
 
         await this.dataManager.setDEObject(lastSafe);
         await this.dataManager.setScriptOrder(scriptOrder);
-        return this.dataManager.saveCurrentDatabase(namespace, scriptId, saveId, metadata);
+        return this.dataManager.saveCurrentDatabase(namespace, scriptId, saveFile, metadata);
     }
 
     getDirtyReason() {

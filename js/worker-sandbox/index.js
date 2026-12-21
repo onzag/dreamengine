@@ -129,9 +129,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
     const engine = new DEngine();
     engine.setDataManager(new SQLiteBridge(createDatabaseController((method, args) =>
         requestMainThreadCall("databaseCall", { method, args })
-    ), () => {
-        return engine.inferenceAdapter;
-    }));
+    ), engine));
 
     const jsEngine = new DEJSEngine(engine, { resolver, listResolver });
     // Preview updates import scripts on their receiver. Keep those imports out of the game's execution order.
@@ -200,8 +198,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return engine.getLastSafeState();
         },
 
-        async saveCurrentState({ namespace, scriptId, saveId, metadata }) {
-            await engine.saveCurrentState(namespace, scriptId, saveId, metadata);
+        async saveCurrentState({ namespace, scriptId, saveFile, metadata }) {
+            await engine.saveCurrentState(namespace, scriptId, saveFile, metadata);
             return { ok: true };
         },
 
@@ -266,8 +264,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true };
         },
 
-        async initializeFromStoredState({ namespace, scriptId, saveId }) {
-            await engine.initializeFromStoredState(namespace, scriptId, saveId);
+        async initializeFromStoredState({ namespace, scriptId, saveFile }) {
+            await engine.initializeFromStoredState(namespace, scriptId, saveFile);
             return { ok: true };
         },
 

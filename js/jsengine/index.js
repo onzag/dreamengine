@@ -134,7 +134,7 @@ export class DEJSEngine {
      * @overload
      * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
      * @param {string} namespace
-     * @param {string} blockId
+     * @param {string} blockFile
      * @param {{ optional: true }} options
      * @returns {Promise<DEMemoryBlock | null>}
      */
@@ -142,26 +142,26 @@ export class DEJSEngine {
      * @overload
      * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
      * @param {string} namespace
-     * @param {string} blockId
+     * @param {string} blockFile
      * @param {{ optional?: false }} [options]
      * @returns {Promise<DEMemoryBlock>}
      */
     /**
      * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
      * @param {string} namespace 
-     * @param {string} blockId
+     * @param {string} blockFile
      * @param {{ optional?: boolean }} [options]
      * @returns {Promise<DEMemoryBlock | null>}
      */
-    async importMemoryBlock(importer, namespace, blockId, options) {
-        const key = `${namespace}/${blockId}`;
+    async importMemoryBlock(importer, namespace, blockFile, options) {
+        const key = `${namespace}/${blockFile}`;
 
         this.dependencyGraph[importer] = this.dependencyGraph[importer] || { dependencies: new Set(), memoryBlocks: new Set() };
         this.dependencyGraph[importer].memoryBlocks.add(key);
 
         if (this.previewMode) {
             return {
-                id: namespace + "/" + blockId,
+                id: namespace + "/" + blockFile,
             }
         } else {
             if (!this.engine?.dataManager) {
@@ -171,7 +171,7 @@ export class DEJSEngine {
             // data manager has its own way to prevent reimporting the same memory block multiple times, so we don't need to do that here
             // the memory blocks are persistant in the data manager, so it even checks when loading
             // save files and whatnot, so we don't need to worry about that here either
-            const result = await this.engine.dataManager.importMemoryBlock(namespace, blockId);
+            const result = await this.engine.dataManager.importMemoryBlock(namespace, blockFile);
             return result;
         }
     }
@@ -248,11 +248,11 @@ export class DEJSEngine {
 
         /**
          * @param {string} ns - The namespace of the memory block being imported
-         * @param {string} blockId - The ID of the memory block being imported
+         * @param {string} blockFile - The ID of the memory block being imported
          * @param {*} [opts] - Import options
          */
-        const importMemoryBlockOverride = async (ns, blockId, opts) => {
-            const result = await this.importMemoryBlock(key, ns, blockId, opts);
+        const importMemoryBlockOverride = async (ns, blockFile, opts) => {
+            const result = await this.importMemoryBlock(key, ns, blockFile, opts);
             return result;
         };
 
@@ -270,12 +270,8 @@ export class DEJSEngine {
             engine.exports.metadata = {};
         }
 
-        // engine.exports.metadata.__placeholder = engine.exports.metadata.__placeholder || file.src.startsWith("//@placeholder");
-
-        // if (file.src.startsWith("//@state") && !engine.exports.metadata.__placeholder) {
-        //     engine.exports.metadata.__in_progress = engine.exports.metadata.__in_progress || /"guidedWizardInProgress"\s*:\s*true/.test(file.src)
-        //         || /"automaticWizardInProgress"\s*:\s*true/.test(file.src);
-        // }
+        engine.exports.metadata.__placeholder = engine.exports.metadata.__placeholder || file.src.startsWith("//@placeholder");
+        engine.exports.metadata.__in_progress = engine.exports.metadata.__in_progress || file.src.startsWith("//@in-progress");
 
         if (!this.previewMode) {
             console.log("Adding script to execution order:", key);
