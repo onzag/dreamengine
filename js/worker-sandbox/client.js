@@ -26,18 +26,14 @@ export class EngineWorkerClient extends EventTarget {
     #nextId = 0;
     /** @type {Set<() => void>} */
     #deObjectUpdatedListeners = new Set();
+    /** @type {Set<(level: "info" | "warning" | "error", message: string) => void>} */
+    #informListeners = new Set();
     /** @type {Set<(processing: boolean) => void>} */
     #turnProcessingListeners = new Set();
     // The game view can mount after the worker has already started a turn.
     turnProcessing = false;
 
     // ── Event callbacks (set by consumer) ───────────────────────────
-    /** @type {(() => void) | null} */
-    onDEObjectUpdated = null;
-    /** @type {((level: "info" | "warning" | "error", message: string) => void) | null} */
-    onInform = null;
-    /** @type {((thinking: boolean, characterName: string | null, noMoreCharactersToTalk: boolean) => void) | null} */
-    onThinkingInform = null;
     /** @type {((data: {qid: number, questionType: string, question: string, options?: string[], defaultValue?: any}) => void) | null} */
     onScriptTypeGuiderQuestion = null;
     /** @type {((data: {currentCard: any}) => void) | null} */
@@ -122,14 +118,13 @@ export class EngineWorkerClient extends EventTarget {
                         this.dispatchEvent(new CustomEvent('engine-error', { detail: msg.data.error }));
                         break;
                     case "deObjectUpdated":
-                        this.onDEObjectUpdated?.();
                         for (const listener of this.#deObjectUpdatedListeners) listener();
                         break;
                     case "inform":
                         if (msg.data.level === 'error') {
                             this.dispatchEvent(new CustomEvent('engine-error', { detail: msg.data.message }));
                         }
-                        this.onInform?.(msg.data.level, msg.data.message);
+                        for (const listener of this.#informListeners) listener(msg.data.level, msg.data.message);
                         break;
                     case "thinkingInform": {
                         const { thinking, characterName, noMoreCharactersToTalk } = msg.data;
@@ -138,7 +133,6 @@ export class EngineWorkerClient extends EventTarget {
                             this.turnProcessing = processing;
                             for (const listener of this.#turnProcessingListeners) listener(processing);
                         }
-                        this.onThinkingInform?.(thinking, characterName, noMoreCharactersToTalk);
                         break;
                     }
                     case "ScriptTypeGuiderQuestion":
@@ -167,6 +161,9 @@ export class EngineWorkerClient extends EventTarget {
         try {
             let result;
             switch (method) {
+                case "getEmbeddingCacheDatabaseId":
+                    result = await window.API.getEmbeddingCacheDatabaseId();
+                    break;
                 case "newDatabase":
                     result = await window.API.newDatabase();
                     break;
@@ -353,13 +350,18 @@ export class EngineWorkerClient extends EventTarget {
     queryDEObject(args) { return this.#call("queryDEObject", args); }
 
     /**
-     * Subscribe without replacing the legacy onDEObjectUpdated callback.
      * @param {() => void} listener
      * @returns {() => void} Unsubscribe when the consumer disconnects.
      */
     addDEObjectUpdatedListener(listener) {
         this.#deObjectUpdatedListeners.add(listener);
         return () => { this.#deObjectUpdatedListeners.delete(listener); };
+    }
+
+    /** @param {(level: "info" | "warning" | "error", message: string) => void} listener */
+    addInformListener(listener) {
+        this.#informListeners.add(listener);
+        return () => { this.#informListeners.delete(listener); };
     }
 
     /** @param {(processing: boolean) => void} listener */

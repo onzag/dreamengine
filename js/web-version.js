@@ -17,7 +17,7 @@ import https from 'https';
 import { buildDreamEngineHome } from './util/build-dreamengine-home.js';
 import { watchScripts } from './util/watch-scripts.js';
 import express from 'express';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, importMemoryBlock, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
+import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, importMemoryBlock, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase, getEmbeddingCacheDatabaseId } from './db.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -841,12 +841,7 @@ async function startWebServer(creds) {
                 throw new Error('Invalid SQL');
             }
             const safeParams = Array.isArray(params) ? decodeParams(params) : [];
-            const result = runQuery(id, sql, safeParams);
-            if (Array.isArray(result)) {
-                res.json(result.map(encodeRow));
-            } else {
-                res.json(result);
-            }
+            res.json(runQuery(id, sql, safeParams).map(encodeRow));
         } catch (err) {
             // @ts-ignore
             res.status(400).json({ error: err?.message || String(err) });
@@ -1037,6 +1032,15 @@ async function startWebServer(creds) {
             validateDbSegment(fileName, 'file name');
             deleteDatabase('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null, fileName);
             res.json({ ok: true });
+        } catch (err) {
+            // @ts-ignore
+            res.status(400).json({ error: err?.message || String(err) });
+        }
+    });
+
+    app.get('/api/db/embeddingcache/id', async (/** @type {any} */ req, /** @type {any} */ res) => {
+        try {
+            res.json({ id: await getEmbeddingCacheDatabaseId(DREAMENGINE_HOME) });
         } catch (err) {
             // @ts-ignore
             res.status(400).json({ error: err?.message || String(err) });

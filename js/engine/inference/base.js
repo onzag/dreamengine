@@ -162,9 +162,14 @@ export class BaseInferenceAdapter {
         throw new Error("Method 'ensureInitialized()' must be implemented.");
     }
 
-    /** @param {string[]} texts @returns {Promise<number[][]>} */
-    async getEmbeddingFor(texts) {
+    /** @param {string[]} texts @param {AbortSignal} [signal] @returns {Promise<number[][]>} */
+    async getEmbeddingFor(texts, signal) {
         if (texts.length === 0) return [];
+        throw new Error("This inference adapter does not support embeddings.");
+    }
+
+    /** @returns {string | null} */
+    getEmbeddingModelName() {
         throw new Error("This inference adapter does not support embeddings.");
     }
 

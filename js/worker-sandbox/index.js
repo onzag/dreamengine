@@ -126,6 +126,11 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
     };
 
     // ── Instances ───────────────────────────────────────────────────────
+    // Initialize request tracking before creating clients of the main thread.
+    let mainThreadCallId = 0;
+    /** @type {Map<number, {resolve: (result: any) => void, reject: (err: Error) => void}>} */
+    const pendingMainThreadCalls = new Map();
+
     const engine = new DEngine();
     engine.setDataManager(new SQLiteBridge(createDatabaseController((method, args) =>
         requestMainThreadCall("databaseCall", { method, args })
@@ -723,12 +728,6 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
         // @ts-ignore
         return { promise, cancel };
     }
-
-    /** @type {number} */
-    let mainThreadCallId = 0;
-
-    /** @type {Map<number, {resolve: (result: any) => void, reject: (err: Error) => void}>} */
-    const pendingMainThreadCalls = new Map();
 
     /**
      * @param {string} event

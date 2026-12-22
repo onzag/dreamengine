@@ -350,25 +350,23 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
                 throw new Error(`runQuery failed: ${detail}`);
             }
             const result = await res.json();
+            if (!Array.isArray(result)) throw new Error('Expected an array of database rows.');
             // Decode base64-encoded BLOB columns back to Uint8Array.
-            if (Array.isArray(result)) {
-                return result.map((row) => {
-                    if (!row || typeof row !== 'object') return row;
-                    const out = /** @type {Record<string, any>} */ ({});
-                    for (const [k, v] of Object.entries(row)) {
-                        if (v && typeof v === 'object' && /** @type {any} */ (v).__type === 'binary') {
-                            const bin = atob(/** @type {any} */ (v).data);
-                            const u8 = new Uint8Array(bin.length);
-                            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-                            out[k] = u8;
-                        } else {
-                            out[k] = v;
-                        }
+            return result.map((row) => {
+                if (!row || typeof row !== 'object') return row;
+                const out = /** @type {Record<string, any>} */ ({});
+                for (const [k, v] of Object.entries(row)) {
+                    if (v && typeof v === 'object' && /** @type {any} */ (v).__type === 'binary') {
+                        const bin = atob(/** @type {any} */ (v).data);
+                        const u8 = new Uint8Array(bin.length);
+                        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+                        out[k] = u8;
+                    } else {
+                        out[k] = v;
                     }
-                    return out;
-                });
-            }
-            return result;
+                }
+                return out;
+            });
         },
 
         saveDatabaseAsSaveFile: async (id, namespace, scriptId, saveName, fileName, metadata) => {
@@ -441,6 +439,11 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
                 'memoryblock/delete', `deleteMemoryBlock("${namespace}/${fileName}")`,
                 { namespace, fileName },
             );
+        },
+
+        getEmbeddingCacheDatabaseId: async () => {
+            const { id } = await requestDatabase('embeddingcache/id', 'getEmbeddingCacheDatabaseId');
+            return id;
         },
     }
 } else {

@@ -1,16 +1,31 @@
 import { loadPlayCharacters } from '../play/character-card.js';
 
+/**
+ * @param {import('../game.js').GameOverlay} game
+ * @param {() => Promise<unknown>} start
+ */
+async function initializeEngine(game, start) {
+    if (!game.isConnected || game.failed) throw new DOMException('Game closed', 'AbortError');
+    game.initializingEngine = true;
+    try {
+        await start();
+    } finally {
+        game.initializingEngine = false;
+    }
+    if (!game.isConnected || game.failed) throw new DOMException('Game closed', 'AbortError');
+}
+
 /** Restore the saved engine state, including its script order and player settings.
- * @param {HTMLElement} game
+ * @param {import('../game.js').GameOverlay} game
  * @returns {Promise<{userId: string, lastConversationAndMessageInfo: { conversation: DEConversation | null, message: DEConversationMessage | null }}>}
  */
 export async function initializeSavedGame(game) {
     await window.ENGINE_WORKER_CLIENT.jsEngineRecreate();
-    await window.ENGINE_WORKER_CLIENT.initializeFromStoredState({
+    await initializeEngine(game, () => window.ENGINE_WORKER_CLIENT.initializeFromStoredState({
         namespace: game.getAttribute('world-namespace') || '',
         scriptId: game.getAttribute('world-id') || '',
         saveFile: game.getAttribute('save-file') || '',
-    });
+    }));
 
     const userId = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ["user"]});
     const lastConversationAndMessageInfo = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ["utils", "conversations", "getLastConversationAndMessageForCharacter"], call: [userId]});
@@ -24,7 +39,7 @@ export async function initializeSavedGame(game) {
 /**
  * Initialize a new world using setup attributes supplied by app-play.
  * Kept apart from the game controller and scene-selection presentation.
- * @param {HTMLElement} game
+ * @param {import('../game.js').GameOverlay} game
  * @returns {Promise<{userId: string, lastConversationAndMessageInfo: { conversation: DEConversation | null, message: DEConversationMessage | null }}>}
  */
 export async function initializeNewGame(game) {
@@ -147,14 +162,14 @@ export async function initializeNewGame(game) {
 
     }
 
-    await window.ENGINE_WORKER_CLIENT.initialize({
+    await initializeEngine(game, () => window.ENGINE_WORKER_CLIENT.initialize({
         user,
         playMode,
         userMode,
         lyricism,
         lyricismAppliesTo: userMode !== 'standard' && lyricism !== 'none' && game.getAttribute('lyricism-applies-to') === 'party' ? 'party' : 'user',
         lyricalEffects: lyricism !== 'none' && lyricalEffect ? [lyricalEffect] : [],
-    });
+    }));
 
     const dreamStability = game.getAttribute('dream-stability') || 'stable';
     await window.ENGINE_WORKER_CLIENT.setDreamStability({ stability: dreamStability === "stable" ? 1 : (dreamStability === "unstable" ? 0.99 : 0.95) });

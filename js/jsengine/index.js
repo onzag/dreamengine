@@ -171,8 +171,17 @@ export class DEJSEngine {
             // data manager has its own way to prevent reimporting the same memory block multiple times, so we don't need to do that here
             // the memory blocks are persistant in the data manager, so it even checks when loading
             // save files and whatnot, so we don't need to worry about that here either
-            const result = await this.engine.dataManager.importMemoryBlock(namespace, blockFile);
-            return result;
+            try {
+                const result = await this.engine.dataManager.importMemoryBlock(namespace, blockFile);
+                return result;
+            } catch (error) {
+                if (options?.optional) {
+                    console.warn(`Optional memory block ${namespace}/${blockFile} failed to import:`, error);
+                    return null;
+                } else {
+                    throw error;
+                }
+            }
         }
     }
 

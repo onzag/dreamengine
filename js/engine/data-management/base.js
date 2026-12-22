@@ -7,6 +7,7 @@
  * @property {(id: string, namespace: string, scriptId: string, saveFile: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
  * @property {(id: string) => Promise<void>} closeDatabase
  * @property {(id: string, query: string, params?: any[]) => Promise<any[]>} runQuery
+ * @property {() => Promise<string>} getEmbeddingCacheDatabaseId
  */
 
 /** @typedef {import('../index.js').DEngine} DEngine */
@@ -27,53 +28,74 @@ export class BaseDataManager {
         this.engine = engine;
     }
 
+    openingDatabase = false;
+
     /**
      * Return general conversational embeddings in input order.
      * @param {string[]} texts
+     * @param {AbortSignal} [signal]
      * @returns {Promise<number[][]>}
      */
-    async getEmbedding(texts) {
+    async getEmbedding(texts, signal) {
         if (texts.length === 0) return [];
         const adapter = this.engine?.inferenceAdapter ?? null;
         if (!adapter) throw new Error("No inference adapter is currently configured.");
-        return adapter.getEmbeddingFor(texts);
-    }
-
-    #openingDatabase = false;
-
-    /** @param {() => Promise<string>} open @param {"creating" | "loading"} action */
-    async #openDatabase(open, action) {
-        if (this.currentDatabaseId || this.#openingDatabase) {
-            throw new Error(`A database is already loaded. Close it before ${action} a new one.`);
-        }
-        this.#openingDatabase = true;
-        try {
-            this.currentDatabaseId = await open();
-        } finally {
-            this.#openingDatabase = false;
-        }
-    }
-
-    async newDatabase() {
-        await this.#openDatabase(() => this.databaseController.newDatabase(), "creating");
+        return adapter.getEmbeddingFor(texts, signal);
     }
 
     /**
+     * // OVERRIDE TO PROVIDE ADDITIONAL INITIALIZATION IN SUBCLASSES
+     * @returns {Promise<void>}
+     */
+    async newDatabase() {
+        if (this.currentDatabaseId || this.openingDatabase) {
+            throw new Error(`A database is already loaded. Close it before creating a new one.`);
+        }
+        this.openingDatabase = true;
+        try {
+            this.currentDatabaseId = await this.databaseController.newDatabase();
+        } finally {
+            this.openingDatabase = false;
+        }
+    }
+
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ADDITIONAL INITIALIZATION
      * @param {string} namespace
      * @param {string} scriptId
      * @param {string} saveFile
      */
     async loadSaveFile(namespace, scriptId, saveFile) {
-        await this.#openDatabase(() => this.databaseController.loadSaveFile(namespace, scriptId, saveFile), "loading");
+        if (this.currentDatabaseId || this.openingDatabase) {
+            throw new Error(`A database is already loaded. Close it before loading another one.`);
+        }
+        this.openingDatabase = true;
+        try {
+            this.currentDatabaseId = await this.databaseController.loadSaveFile(namespace, scriptId, saveFile);
+        } finally {
+            this.openingDatabase = false;
+        }
     }
 
-    /** @param {string} namespace @param {string} blockFile */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ADDITIONAL INITIALIZATION
+     * @param {string} namespace
+     * @param {string} blockFile
+     */
     async loadMemoryBlock(namespace, blockFile) {
-        await this.#openDatabase(() => this.databaseController.loadMemoryBlock(namespace, blockFile), "loading");
+        if (this.currentDatabaseId || this.openingDatabase) {
+            throw new Error(`A database is already loaded. Close it before loading another one.`);
+        }
+        this.openingDatabase = true;
+        try {
+            this.currentDatabaseId = await this.databaseController.loadMemoryBlock(namespace, blockFile);
+        } finally {
+            this.openingDatabase = false;
+        }
     }
 
     /** @type {Map<string, Promise<DEMemoryBlock>>} */
-    #pendingMemoryImports = new Map();
+    pendingMemoryImports = new Map();
 
     /**
      * @param {string} namespace
@@ -84,18 +106,13 @@ export class BaseDataManager {
         const id = this.currentDatabaseId;
         if (!id) return Promise.reject(new Error("No database is currently loaded."));
         const key = JSON.stringify([id, namespace, blockFile]);
-        const pending = this.#pendingMemoryImports.get(key);
+        const pending = this.pendingMemoryImports.get(key);
         if (pending) return pending;
 
-        const request = this.performMemoryBlockImport(id, namespace, blockFile)
-            .finally(() => this.#pendingMemoryImports.delete(key));
-        this.#pendingMemoryImports.set(key, request);
+        const request = this.databaseController.importMemoryBlock(id, namespace, blockFile)
+            .finally(() => this.pendingMemoryImports.delete(key));
+        this.pendingMemoryImports.set(key, request);
         return request;
-    }
-
-    /** @protected @param {string} id @param {string} namespace @param {string} blockFile */
-    async performMemoryBlockImport(id, namespace, blockFile) {
-        return this.databaseController.importMemoryBlock(id, namespace, blockFile);
     }
 
     async closeCurrentDatabase() {
@@ -120,6 +137,18 @@ export class BaseDataManager {
     }
 
     /**
+     * Iterate to rebuild missing or outdated memory embeddings. Each completed chunk
+     * reports its one-based index and the initial number of chunks for the target model.
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {AbortSignal} [signal]
+     * @returns {AsyncGenerator<{current: number, outOf: number, targetEmbedding: string}, void>}
+     */
+    async *rebuildMemoryEmbeddings(signal) {
+
+    }
+
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {DEObject} deObject
      * @returns {Promise<void>}
      */
@@ -128,6 +157,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string[]} scriptOrder 
      * @returns {Promise<void>}
      */
@@ -136,6 +166,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @return {Promise<DEObject | null>}
      */
     async getDEObject() {
@@ -143,7 +174,7 @@ export class BaseDataManager {
     }
 
     /**
-     * 
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @returns {Promise<string[] | null>}
      */
     async getScriptOrder() {
@@ -151,7 +182,7 @@ export class BaseDataManager {
     }
 
     /**
-     * 
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} conversationId 
      * @returns {Promise<DEConversation|null>}
      */
@@ -160,6 +191,24 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {{
+     *   query?: string,
+     *   type?: "belief" | "event",
+     *   mustContradict?: string,
+     *   mustEntail?: string,
+     *   maxConfidence?: number,
+     *   minConfidence?: number,
+     *   charIdsMustBeInvolved?: string[],
+     *   charId?: string,
+     * }} options 
+     */
+    async searchIndividualMemory(options) {
+
+    }
+
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Return matching location snapshots from conversations charId participated in,
      * including the locations of other participants. Match the recorded location or slot
      * name, ignoring case, accents, punctuation and spacing. Empty normalized searches
@@ -174,6 +223,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} messageId 
      * @returns {Promise<DEConversationMessage|null>}
      */
@@ -182,6 +232,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {Omit<DEConversation, "id">} conversation 
      * @returns {Promise<DEConversation>}
      */
@@ -192,6 +243,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Append a new message with isProcessingSideEffects set to true.
      * @param {string} conversationId
      * @param {Omit<DEConversationMessage, "id" | "isProcessingSideEffects">} message
@@ -204,6 +256,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Update supplied conversation fields while preserving its ID and messages.
      * @param {string} conversationId
      * @param {Partial<Omit<DEConversation, "id" | "messages">>} conversation
@@ -214,6 +267,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Update supplied fields while preserving the message's ID and insertion order.
      * Completed messages cannot be modified; return null if an update is refused.
      * @param {string} messageId
@@ -225,6 +279,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Finalize timing for all untimed messages, including those with completed side effects.
      * Only duration, endTime and untimed are changed. Requires an active transaction.
      * @param {DETimeDescription} time
@@ -235,6 +290,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Begin a new transaction. Only one transaction may be active at a time.
      * Throws if a transaction is already active.
      * @returns {Promise<void>}
@@ -244,6 +300,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Commit the active transaction. Throws if no transaction is active.
      * @returns {Promise<void>}
      */
@@ -252,6 +309,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Roll back the active transaction. Throws if no transaction is active.
      * @returns {Promise<void>}
      */
@@ -260,6 +318,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @returns {boolean}
      */
     hasActiveTransaction() {
@@ -267,6 +326,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Serialize a character perspective snapshot and return its new storage ID.
      * @param {DEPerspective} perspective
      * @param {boolean} deleteAllPrevious Remove earlier snapshots for this observer.
@@ -279,6 +339,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Retrieve a stored character perspective snapshot by its ID.
      * @param {string} perspectiveId
      * @returns {Promise<DEPerspective | null>}
@@ -288,6 +349,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * Return this observer's most recently stored snapshot, or null if absent.
      * @param {string} charId
      * @returns {Promise<DEPerspective | null>}
@@ -296,77 +358,142 @@ export class BaseDataManager {
         return null;
     }
 
-    /** @param {string} characterId @returns {Promise<DECharacterPlacement | null>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} characterId
+     * @returns {Promise<DECharacterPlacement | null>}
+     */
     async getCharacterPlacement(characterId) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} characterId @returns {Promise<DELocationAndLocationSlot>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} characterId
+     * @returns {Promise<DELocationAndLocationSlot>}
+     */
     async getCharacterLocationAndLocationSlot(characterId) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} locationId @returns {Promise<string[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} locationId
+     * @returns {Promise<string[]>}
+     */
     async getAllCharactersAtLocation(locationId) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} locationId @param {string} slotId @returns {Promise<string[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} locationId
+     * @param {string} slotId
+     * @returns {Promise<string[]>}
+     */
     async getAllCharactersAtLocationSlot(locationId, slotId) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /**  @returns {Promise<string[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @returns {Promise<string[]>}
+     */
     async getUnplacedCharacters() {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} itemId @returns {Promise<DECharacterPosition[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} itemId
+     * @returns {Promise<DECharacterPosition[]>}
+     */
     async getCharactersInside(itemId) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} itemId @returns {Promise<DECharacterPosition[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} itemId
+     * @returns {Promise<DECharacterPosition[]>}
+     */
     async getCharactersOnTop(itemId) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} characterId @returns {Promise<DECharacterPosition[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} characterId
+     * @returns {Promise<DECharacterPosition[]>}
+     */
     async getCharactersCarriedByCharacter(characterId) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string[]} itemIds @returns {Promise<DEItemOccupant[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string[]} itemIds
+     * @returns {Promise<DEItemOccupant[]>}
+     */
     async getCharactersOnItems(itemIds) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} characterId @param {string} itemId @param {string | null} [relativePosition] @returns {Promise<void>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} characterId
+     * @param {string} itemId
+     * @param {string | null} [relativePosition]
+     * @returns {Promise<void>}
+     */
     async moveCharacterInsideItem(characterId, itemId, relativePosition) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} characterId @param {string} itemId @param {string | null} [relativePosition] @returns {Promise<void>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} characterId
+     * @param {string} itemId
+     * @param {string | null} [relativePosition]
+     * @returns {Promise<void>}
+     */
     async moveCharacterOnTopOfItem(characterId, itemId, relativePosition) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} characterId @param {string} carrierId @param {string | null} [relativePosition] @returns {Promise<void>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} characterId
+     * @param {string} carrierId
+     * @param {string | null} [relativePosition]
+     * @returns {Promise<void>}
+     */
     async moveCharacterCarriedByCharacter(characterId, carrierId, relativePosition) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} characterId @param {string} locationId @param {string} slotId @returns {Promise<void>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} characterId
+     * @param {string} locationId
+     * @param {string} slotId
+     * @returns {Promise<void>}
+     */
     async moveCharacterToLocationSlot(characterId, locationId, slotId) {
         throw new Error("Character placement is not implemented.");
     }
 
-    /** @param {string} characterId @returns {Promise<void>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} characterId
+     * @returns {Promise<void>}
+     */
     async moveCharacterToUnplaced(characterId) {
         throw new Error("Character placement is not implemented.");
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {Omit<DEItem, "id">} item
      * @returns {Promise<DEItem>}
      */
@@ -375,6 +502,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @returns {Promise<Array<{ item: DEItem, placement: DEItemPlacement }>>}
      */
@@ -383,6 +511,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string[]} itemIds
      * @returns {Promise<Array<{ item: DEItem, parentId: string, relation: "containing" | "ontop" }>>}
      */
@@ -391,6 +520,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @returns {Promise<DEItem | null>}
      */
@@ -398,12 +528,17 @@ export class BaseDataManager {
         throw new Error("Item storage is not implemented.");
     }
 
-    /** @param {string} itemId @returns {Promise<DELocationAndLocationSlot>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} itemId
+     * @returns {Promise<DELocationAndLocationSlot>}
+     */
     async getItemLocationAndLocationSlot(itemId) {
         throw new Error("Item storage is not implemented.");
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} charId
      * @returns {Promise<DEItem[]>}
      */
@@ -412,6 +547,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} charId
      * @returns {Promise<DEItem[]>}
      */
@@ -420,6 +556,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @returns {Promise<DEItem[]>}
      */
@@ -428,6 +565,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @returns {Promise<DEItem[]>}
      */
@@ -435,17 +573,27 @@ export class BaseDataManager {
         throw new Error("Item storage is not implemented.");
     }
 
-    /** @param {string} locationId @returns {Promise<DEItem[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} locationId
+     * @returns {Promise<DEItem[]>}
+     */
     async getItemsAtLocation(locationId) {
         throw new Error("Item storage is not implemented.");
     }
 
-    /** @param {string} locationId @param {string} slotId @returns {Promise<DEItem[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} locationId
+     * @param {string} slotId
+     * @returns {Promise<DEItem[]>}
+     */
     async getItemsDirectlyAtLocationSlot(locationId, slotId) {
         throw new Error("Item storage is not implemented.");
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} locationId
      * @param {string} slotId
      * @returns {Promise<DEItem[]>}
@@ -455,6 +603,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @param {string} charId
      * @returns {Promise<void>}
@@ -464,6 +613,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @param {string} charId
      * @returns {Promise<void>}
@@ -473,6 +623,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @param {string} locationId
      * @param {string} slotId
@@ -483,6 +634,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @param {string} topOfItemId
      * @returns {Promise<void>}
@@ -492,6 +644,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @param {string} insideOfItemId
      * @returns {Promise<void>}
@@ -501,6 +654,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @param {Partial<Omit<DEItem, "id">>} item
      * @returns {Promise<DEItem | null>}
@@ -510,6 +664,7 @@ export class BaseDataManager {
     }
 
     /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} itemId
      * @returns {Promise<void>}
      */
@@ -517,17 +672,28 @@ export class BaseDataManager {
         throw new Error("Item storage is not implemented.");
     }
 
-    /** @returns {Promise<DEItem[]>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @returns {Promise<DEItem[]>}
+     */
     async getUnplacedItems() {
         throw new Error("Item storage is not implemented.");
     }
 
-    /** @param {string} itemId @returns {Promise<void>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} itemId
+     * @returns {Promise<void>}
+     */
     async moveItemToUnplaced(itemId) {
         throw new Error("Item storage is not implemented.");
     }
 
-    /** @param {string} itemId @returns {Promise<void>} */
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {string} itemId
+     * @returns {Promise<void>}
+     */
     async destroyRecursive(itemId) {
         throw new Error("Item storage is not implemented.");
     }

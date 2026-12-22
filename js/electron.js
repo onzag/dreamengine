@@ -6,7 +6,7 @@ import { execFile, spawn } from 'child_process';
 import { buildDreamEngineHomeSync } from './util/build-dreamengine-home.js';
 import buildTypes from './util/build-types.js';
 import { watchScripts } from './util/watch-scripts.js';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, importMemoryBlock, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase } from './db.js';
+import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, importMemoryBlock, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase, getEmbeddingCacheDatabaseId } from './db.js';
 
 // @ts-ignore
 const __filename = fileURLToPath(import.meta.url);
@@ -96,7 +96,7 @@ const createWindow = () => {
     win.loadFile('./js/app/index.html')
 
     // Open dev tools with Ctrl+Shift+I (or Cmd+Option+I on macOS)
-    // win.webContents.openDevTools();
+    win.webContents.openDevTools();
 }
 
 const ALLOWED_LIBRARY_PATHS = [
@@ -773,11 +773,7 @@ ipcMain.handle('db:query', (_event, id, sql, params) => {
         throw new Error('Invalid SQL');
     }
     const safeParams = Array.isArray(params) ? prepareParams(params) : [];
-    const result = runQuery(id, sql, safeParams);
-    if (Array.isArray(result)) {
-        return result.map(normaliseRow);
-    }
-    return result;
+    return runQuery(id, sql, safeParams).map(normaliseRow);
 });
 
 ipcMain.handle('db:saveAsSaveFile', async (_event, id, namespace, scriptId, saveName, fileName, metadata) => {
@@ -889,4 +885,9 @@ ipcMain.handle('db:deleteMemoryBlock', (_event, namespace, fileName) => {
     validateDbSegment(namespace, 'namespace');
     validateDbSegment(fileName, 'file name');
     deleteDatabase('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null, fileName);
+});
+
+ipcMain.handle('db:getEmbeddingCacheDatabaseId', async () => {
+    const id = await getEmbeddingCacheDatabaseId(DREAMENGINE_HOME);
+    return id;
 });

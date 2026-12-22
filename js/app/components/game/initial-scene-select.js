@@ -26,23 +26,21 @@ export class InitialSceneSelect extends HTMLElement {
     }
 
     /**
-     * Start after mounting. Initialization can run behind the intro; its errors
-     * are observed immediately and reported once the intro has ended.
-     * @param {{ ready: Promise<unknown>, introMessages?: Array<{ title?: string, subtitle?: string, delay?: number }> }} options
+     * Play the intro while setup runs. The overlay observes both promises
+     * immediately, and scene queries must wait for setup to finish.
+     * @param {{ ready: Promise<unknown>, introMessages: Promise<Array<{ title?: string, subtitle?: string, delay?: number }>> }} options
      * @returns {Promise<{ sceneName: string | null, alreadySelected: boolean }>}
      */
-    async select({ ready, introMessages = [] }) {
-        const initialization = ready.then(
-            () => ({ ok: true, error: undefined }),
-            error => ({ ok: false, error }),
-        );
+    async select({ ready, introMessages }) {
         this.render();
         const signal = this.controller.signal;
         const fade = /** @type {HTMLElement} */ (this.root.querySelector('.light-fade'));
-        if (introMessages.length) {
+        const messages = await introMessages;
+        signal.throwIfAborted();
+        if (messages.length) {
             const intro = new GameIntro();
             fade.appendChild(intro);
-            await intro.play(introMessages);
+            await intro.play(messages);
         } else {
             await this.wait(1000);
         }
@@ -51,12 +49,12 @@ export class InitialSceneSelect extends HTMLElement {
         this.beginReveal();
         await this.wait(1100);
         fade.remove();
+        this.root.querySelector('.game-background-message')?.removeAttribute('hidden');
         this.dispatchEvent(new CustomEvent('phase-change', { detail: { phase: 'loading' } }));
         this.finishIntro();
 
-        const { ok, error } = await initialization;
+        await Promise.all([ready, this.wait(1000)]);
         signal.throwIfAborted();
-        if (!ok) throw error;
         const selectedScene = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ['world', 'selectedScene'] });
         signal.throwIfAborted();
         if (selectedScene) return { sceneName: selectedScene, alreadySelected: true };
@@ -76,6 +74,12 @@ export class InitialSceneSelect extends HTMLElement {
         signal.throwIfAborted();
         if (!Object.keys(options).length) return { sceneName: null, alreadySelected: false };
         return { sceneName: await this.prompt(options), alreadySelected: false };
+    }
+
+    /** @param {string} message */
+    setLoadingMessage(message) {
+        const progress = this.root.querySelector('.game-loading-progress');
+        if (progress) progress.textContent = message;
     }
 
     /** @param {number} ms */
@@ -239,6 +243,29 @@ export class InitialSceneSelect extends HTMLElement {
     user-select: none;
     text-align: center;
     text-shadow: 0 0 1px black, 0 0 1px black, 0 0 1px black, 0 0 1px black, 0 0 1px black;
+    background: rgba(255, 255, 255, 0.1);
+    padding: 2vh;
+    width: 100vw;
+    backdrop-filter: blur(10px);
+    border-bottom: solid 1vh;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .game-background-message {
+        animation: dream-message-in 800ms ease-out both;
+    }
+}
+
+@keyframes dream-message-in {
+    from { opacity: 0; transform: translateY(1.5vh); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.game-loading-progress:not(:empty) {
+    max-width: 85vw;
+    margin: 3vh auto 0;
+    font-size: 2.6vh;
+    overflow-wrap: anywhere;
 }
 
 .game-background-message-title {
@@ -372,9 +399,10 @@ export class InitialSceneSelect extends HTMLElement {
             </style>
             <div class="game-background">
                 <app-asset-image class="game-background-image game-background-loading" default-image="./images/default-world.png"></app-asset-image>
-                <div class="game-background-message" role="status">
+                <div class="game-background-message" role="status" hidden>
                     <div class="game-background-message-title">Entering dream...</div>
                     <div class="game-background-message-subtitle"></div>
+                    <div class="game-loading-progress"></div>
                 </div>
             </div>
             <div class="light-fade"></div>`;

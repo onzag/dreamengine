@@ -9,7 +9,6 @@ import zlib from "zlib";
 import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
 
 /** @typedef {import("better-sqlite3").Database} BetterSqlite3Database */
-/** @typedef {import("better-sqlite3").RunResult} RunResult */
 
 /**
  * @typedef {Object} SaveEntry
@@ -31,13 +30,17 @@ import { SYSTEM_MEMORYBLOCKS } from "./default-memoryblocks/index.js";
 
 /** Extension appended to stored (gzip-compressed) database files. */
 const ZIP_EXT = ".gz";
-const systemMemoryBlocksRoot = fileURLToPath(new URL("./default-memoryblocks/", import.meta.url));
 
 /** @type {Map<string, { db: BetterSqlite3Database, tempPath: string }>} */
 const connections = new Map();
 
 /** @type {Map<string, BetterSqlite3Database>} Maps a resolved saves root → its open index database. */
 const indexDbs = new Map();
+
+/**
+ * @type {string | null}
+ */
+let cachedEmbeddingCacheDatabaseId = null;
 
 /**
  * Open (creating if needed) the `index.sqlite` tracking database at the root of
@@ -117,13 +120,12 @@ function removeTemporaryDatabase(tempPath) {
 /**
  * Run a SQL query on the database identified by the given UUID.
  *
- * - SELECT statements return an array of row objects.
- * - INSERT/UPDATE/DELETE return `{ changes, lastInsertRowid }`.
+ * Return rows for queries and statements with RETURNING, or [] for statements without rows.
  *
  * @param {string} id - The UUID returned by newDatabase/loadDatabase.
  * @param {string} sql - The SQL statement to execute.
  * @param {any[] | Record<string, any>} [params=[]] - Positional or named parameters.
- * @returns {any[] | RunResult}
+ * @returns {any[]}
  */
 export function runQuery(id, sql, params = []) {
   const entry = connections.get(id);
@@ -131,10 +133,9 @@ export function runQuery(id, sql, params = []) {
     throw new Error(`No database connection found for id "${id}".`);
   }
   const stmt = entry.db.prepare(sql);
-  if (stmt.reader) {
-    return stmt.all(params);
-  }
-  return stmt.run(params);
+  if (stmt.reader) return stmt.all(params);
+  stmt.run(params);
+  return [];
 }
 
 /**
@@ -302,7 +303,7 @@ function quoteIdentifier(name) {
 }
 
 /**
- * Append collective memories with fresh IDs, keeping blobs and 64-bit integers
+ * Append collective memories and their holders with fresh memory IDs, keeping blobs and 64-bit integers
  * in-process. The transaction nests as a savepoint in an active game transaction.
  * @param {string} id
  * @param {string} memoryBlocksRoot
@@ -314,16 +315,17 @@ export async function importMemoryBlock(id, memoryBlocksRoot, namespace, fileNam
   const target = connections.get(id)?.db;
   if (!target) throw new Error(`No database connection found for id "${id}".`);
   const block = { id: `${namespace}/${fileName}` };
-  // Older games and standalone blocks may predate source tracking.
-  if (!target.prepare("SELECT 1 FROM pragma_table_info('collective_memory') WHERE name = 'source_block_id'").get()) {
-    target.exec("ALTER TABLE collective_memory ADD COLUMN source_block_id TEXT");
-    target.exec("CREATE INDEX IF NOT EXISTS collective_memory_by_source ON collective_memory(source_block_id) WHERE source_block_id IS NOT NULL");
-  }
   const imported = target.prepare("SELECT 1 FROM main.collective_memory WHERE source_block_id = ? LIMIT 1");
   if (imported.get(block.id)) return block;
 
   const source = await loadDatabase("memoryblock", memoryBlocksRoot, namespace, null, fileName);
   try {
+    // first let's check that the table exists at all, if it doesn't exist then it is technically valid but empty and we can just return the block id
+    const tableExists = source.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='collective_memory'").get();
+    if (!tableExists) {
+      return block;
+    }
+
     // table_info omits generated and hidden columns. Use the same names on both
     // sides so column order can change and destination-only defaults still apply.
     const columns = /** @type {string[]} */ (
@@ -335,16 +337,30 @@ export async function importMemoryBlock(id, memoryBlocksRoot, namespace, fileNam
     // Assign fresh numeric IDs and override any provenance in the source.
     const fields = columns.filter(name => name !== "memory_id" && name !== "source_block_id").map(quoteIdentifier);
     const read = source.db.prepare(
-      `SELECT ${["?", ...fields].join(", ")} FROM main.collective_memory ORDER BY memory_id`
+      `SELECT ${["memory_id", ...fields].join(", ")} FROM main.collective_memory ORDER BY memory_id`
     ).raw().safeIntegers();
     const names = ["source_block_id", ...fields];
     const insert = target.prepare(
       `INSERT INTO main.collective_memory (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`
-    );
+    ).safeIntegers();
+    const readHolders = source.db.prepare(`
+      SELECT character_id, confidence, acquired_from, learned_time, level
+      FROM main.collective_memory_holders WHERE memory_id = ?
+    `).raw().safeIntegers();
+    const insertHolder = target.prepare(`
+      INSERT INTO main.collective_memory_holders (memory_id, character_id, confidence, acquired_from, learned_time, level)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
     target.transaction(() => {
       // Another caller may have finished while the source was opening.
       if (imported.get(block.id)) return;
-      for (const row of read.iterate(block.id)) insert.run(/** @type {any[]} */(row));
+      for (const row of read.iterate()) {
+        const [sourceMemoryId, ...values] = /** @type {any[]} */ (row);
+        const { lastInsertRowid: memoryId } = insert.run(block.id, ...values);
+        for (const holder of readHolders.iterate(sourceMemoryId)) {
+          insertHolder.run(memoryId, .../** @type {any[]} */ (holder));
+        }
+      }
     })();
     return block;
   } finally {
@@ -505,3 +521,36 @@ export function deleteDatabase(type, savesRoot, namespace, scriptId, fileName) {
   }
 }
 
+
+/**
+ * @param {string} root - Absolute path to the root folder containing the embedding cache database.
+ * @returns {Promise<string>} - The ID of the embedding cache database.
+ */
+export async function getEmbeddingCacheDatabaseId(root) {
+  if (cachedEmbeddingCacheDatabaseId) {
+    return cachedEmbeddingCacheDatabaseId;
+  }
+
+  const id = randomUUID();
+
+  // create the database at root/embedding_cache.sqlite if it doesn't exist
+  const embeddingCacheDbPath = path.join(root, "embedding_cache.sqlite");
+
+  const db = new Database(embeddingCacheDbPath);
+  sqliteVec.load(db);
+  db.pragma("journal_mode = WAL");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS embeddings (
+      hash BLOB NOT NULL,
+      model TEXT NOT NULL,
+      embedding BLOB NOT NULL,
+      PRIMARY KEY (hash, model)
+    );
+  `);
+
+  connections.set(id, { db, tempPath: embeddingCacheDbPath });
+
+  cachedEmbeddingCacheDatabaseId = id;
+  return cachedEmbeddingCacheDatabaseId;
+}

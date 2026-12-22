@@ -49,6 +49,7 @@ class MemoryWizard extends HTMLElement {
 
         try {
             await ownSQLiteBridge.loadMemoryBlock(this.getAttribute('block-namespace') || '', this.getAttribute('block-file') || '');
+            this.showSearchResults("");
         } catch (error) {
             console.error('Failed to load memory block:', error);
             const warning = document.createElement('app-overlay-input-warning');
@@ -56,6 +57,10 @@ class MemoryWizard extends HTMLElement {
             warning.textContent = `Failed to load memory block: ${message}`;
             overlay?.append(warning);
         }
+    }
+
+    async showSearchResults(searchTerm) {
+        
     }
 
     async disconnectedCallback() {

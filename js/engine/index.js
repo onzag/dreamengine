@@ -381,30 +381,32 @@ export class DEngine {
      * @param {string} saveFile
      * @returns {Promise<void>}
      */
-    async initializeFromStoredState(namespace, scriptId, saveFile) {
-        if (this.initialized) {
-            throw new Error("DEngine already initialized");
-        } else if (!this.dataManager) {
-            throw new Error("Data manager not set, cannot initialize from stored state");
-        }
+    initializeFromStoredState(namespace, scriptId, saveFile) {
+        return this.startInitialization(async (signal) => {
+            if (this.initialized) {
+                throw new Error("DEngine already initialized");
+            } else if (!this.dataManager) {
+                throw new Error("Data manager not set, cannot initialize from stored state");
+            }
 
-        await this.dataManager.loadSaveFile(namespace, scriptId, saveFile);
-        const deObjectJSON = await this.dataManager.getDEObject();
-        this.deObject = deObjectJSON;
-        if (!this.deObject) {
-            throw new Error("Invalid DEObject JSON");
-        } else if (!this.jsEngine) {
-            throw new Error("JS Engine not set, cannot import scripts");
-        }
+            await this.dataManager.loadSaveFile(namespace, scriptId, saveFile);
+            const deObjectJSON = await this.dataManager.getDEObject();
+            this.deObject = deObjectJSON;
+            if (!this.deObject) {
+                throw new Error("Invalid DEObject JSON");
+            } else if (!this.jsEngine) {
+                throw new Error("JS Engine not set, cannot import scripts");
+            }
 
-        this.deObject = regenerateDEFromSavedDE(this, this.deObject);
-        const scriptOrder = await this.dataManager.getScriptOrder();
+            this.deObject = regenerateDEFromSavedDE(this, this.deObject);
+            const scriptOrder = await this.dataManager.getScriptOrder();
 
-        for (const script of scriptOrder || []) {
-            await this.jsEngine.importScript("@ROOT", script.split("/")[0] || '', script.split("/")[1] || '');
-        }
+            for (const script of scriptOrder || []) {
+                await this.jsEngine.importScript("@ROOT", script.split("/")[0] || '', script.split("/")[1] || '');
+            }
 
-        await this.runInitializationScripts(false);
+            await this.runInitializationScripts(false, signal);
+        });
     }
 
     /**
@@ -456,96 +458,117 @@ export class DEngine {
      * @param {Omit<DEMinimalCharacterReference, "id" | "scriptGivenId" | "script"> | null} user
      * @param {EngineInitializeOptions} [options]
      */
-    async initialize(user, { playMode = "instruct", userMode = "standard", lyricism = "none", lyricalEffects = [], lyricismAppliesTo = "user" } = {}) {
-        if (this.initialized) {
-            throw new Error("DEngine already initialized");
-        }
+    initialize(user, options = {}) {
+        return this.startInitialization(async (signal) => {
+            if (this.initialized) {
+                throw new Error("DEngine already initialized");
+            }
 
-        if (!this.dataManager) {
-            throw new Error("Data manager not set, cannot initialize");
-        }
+            if (!this.dataManager) {
+                throw new Error("Data manager not set, cannot initialize");
+            }
 
-        /**
-         * @type {DETimeDescription}
-         */
-        const defaultTimeDEFormat = millisecondsToTime((new Date()).getTime());
-        this.deObject = {
-            user: "",
-            party: [],
-            lyricismAppliesTo: lyricismAppliesTo,
-            world: {
-                metadata: {},
-                name: "Unnamed World",
-                connections: {},
-                scenes: {},
-                initialScenes: [],
-                locations: {},
-                lore: "",
+            /**
+             * @type {DETimeDescription}
+             */
+            const defaultTimeDEFormat = millisecondsToTime((new Date()).getTime());
+            this.deObject = {
+                user: "",
+                party: [],
+                lyricismAppliesTo: options.lyricismAppliesTo || "user",
+                world: {
+                    metadata: {},
+                    name: "Unnamed World",
+                    connections: {},
+                    scenes: {},
+                    initialScenes: [],
+                    locations: {},
+                    lore: "",
+                    state: {},
+                    selectedScene: null,
+                    temp: {},
+                },
+                characters: {},
+                bonds: {},
+                worldNames: {
+                    mal: [],
+                    fem: [],
+                    amb: [],
+                },
+                stateFor: {},
+                initialTime: defaultTimeDEFormat,
+                currentTime: { ...defaultTimeDEFormat },
+                worldRules: {},
+                narrationStyle: {
+                    maxParagraphs: 2,
+                    minParagraphs: 2,
+                    narrativeBias: 0.2,
+                    lyricism: options.lyricism ?? "none",
+                    lyricalEffects: [...(options.lyricalEffects || [])],
+                    contagion: 0,
+                },
+                lastContagiedNarrationStyle: null,
+                playMode: options.playMode ?? "instruct",
+                importantEvents: {},
+                interests: {},
+                internalState: {},
                 state: {},
-                selectedScene: null,
-                temp: {},
-            },
-            characters: {},
-            bonds: {},
-            worldNames: {
-                mal: [],
-                fem: [],
-                amb: [],
-            },
-            stateFor: {},
-            initialTime: defaultTimeDEFormat,
-            currentTime: { ...defaultTimeDEFormat },
-            worldRules: {},
-            narrationStyle: {
-                maxParagraphs: 2,
-                minParagraphs: 2,
-                narrativeBias: 0.2,
-                lyricism,
-                lyricalEffects: [...lyricalEffects],
-                contagion: 0,
-            },
-            lastContagiedNarrationStyle: null,
-            playMode,
-            importantEvents: {},
-            interests: {},
-            internalState: {},
-            state: {},
-            stability: 0,
-            counters: {
-                characters: 0,
-                locationId: {},
-            },
-            userMode,
-            utils:  /** @type {*} */ (/** @type {unknown} */ (null)),
-            database: this.dataManager.getDatabaseForDEObject(),
-        };
+                stability: 0,
+                counters: {
+                    characters: 0,
+                    locationId: {},
+                },
+                userMode: options.userMode ?? "standard",
+                utils:  /** @type {*} */ (/** @type {unknown} */ (null)),
+                database: this.dataManager.getDatabaseForDEObject(),
+            };
 
-        await this.dataManager.newDatabase();
+            await this.dataManager.newDatabase();
 
-        this.deObject.utils = deEngineUtilsFn(this.deObject, this);
+            this.deObject.utils = deEngineUtilsFn(this.deObject, this);
 
-        const userValue = user ? repairPotentialUserWithDefaults(user) : repairPotentialUserWithDefaults({ name: "Player" });
-        const actualUserId = this.deObject.utils.id.characterIdGenerator(userValue.name);
-        this.deObject.user = actualUserId;
+            const userValue = user ? repairPotentialUserWithDefaults(user) : repairPotentialUserWithDefaults({ name: "Player" });
+            const actualUserId = this.deObject.utils.id.characterIdGenerator(userValue.name);
+            this.deObject.user = actualUserId;
 
-        userValue.id = actualUserId;
-        userValue.scriptGivenId = "@engine-" + actualUserId;
-        userValue.script = "@engine";
+            userValue.id = actualUserId;
+            userValue.scriptGivenId = "@engine-" + actualUserId;
+            userValue.script = "@engine";
 
-        if (user) {
-            await this.addCharacter(createCharacterFromUser(userValue));
+            if (user) {
+                await this.addCharacter(createCharacterFromUser(userValue));
+            }
+
+            if (!this.jsEngine) {
+                throw new Error("JS Engine not set, cannot import scripts");
+            }
+
+            await this.runInitializationScripts(true, signal);
+        });
+    }
+
+    /** @type {{ controller: AbortController, pending: Promise<void> } | null} */
+    initialization = null;
+
+    /** @param {(signal: AbortSignal) => Promise<void>} start */
+    async startInitialization(start) {
+        if (this.initialization) throw new Error("DEngine initialization already in progress");
+        const controller = new AbortController();
+        const pending = start(controller.signal);
+        this.initialization = { controller, pending };
+        try {
+            await pending;
+        } finally {
+            this.initialization = null;
         }
-
-        if (!this.jsEngine) {
-            throw new Error("JS Engine not set, cannot import scripts");
-        }
-
-        await this.runInitializationScripts(true);
     }
 
     async endSimulation() {
-        if (!this.deObject) {
-            throw new Error("DEngine not initialized");
+        const initialization = this.initialization;
+        if (initialization) {
+            initialization.controller.abort();
+            // The caller of initialize receives any failure. Drain writes before closing SQLite.
+            await Promise.allSettled([initialization.pending]);
         }
 
         if (this.dataManager) {
@@ -774,10 +797,56 @@ export class DEngine {
         }
     }
 
-    /** @param {boolean} isNewGame */
-    async runInitializationScripts(isNewGame) {
+    /** @param {boolean} isNewGame @param {AbortSignal} [signal] */
+    async runInitializationScripts(isNewGame, signal) {
+        signal?.throwIfAborted();
+        if (!this.dataManager) {
+            throw new Error("Data manager not set, cannot run initialization scripts");
+        } else if (!this.jsEngine) {
+            throw new Error("JS Engine not set, cannot run initialization scripts");
+        } else if (!this.deObject) {
+            throw new Error("DEngine not initialized, cannot run initialization scripts");
+        }
+
         await this.withEngineTransaction(() => this.initializeWorld(isNewGame));
+
+        // Keeping this for testing purposes, commented out because it is not part of the actual initialization process
+        // /**
+        //  * @param {number} ms 
+        //  * @returns {Promise<void>}
+        //  */
+        // const fakeWait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+        // let waitCount = 0;
+        // while (true) {
+        //     signal?.throwIfAborted();
+        //     await fakeWait(3000);
+        //     this.inform("info", `Test wait... ${waitCount * 3} seconds elapsed`);
+        //     waitCount++;
+        // }
+
+        // Keep long-running embedding requests outside the world setup transaction.
+        signal?.throwIfAborted();
+        for await (const { current, outOf, targetEmbedding } of this.dataManager.rebuildMemoryEmbeddings(signal)) {
+            signal?.throwIfAborted();
+            this.inform("info", `Rebuilding collective memory with ${targetEmbedding}: ${current}/${outOf} (${Math.round(current / outOf * 100)}%)`);
+        }
+        signal?.throwIfAborted();
         this.initialized = true;
+
+        // Keeping this for testing purposes, commented out because it is not part of the actual initialization process, just some fake notifications
+        // (async () => {
+        //     /**
+        //      * @param {number} ms 
+        //      * @returns {Promise<void>}
+        //      */
+        //     const fakeWait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+        //     let waitCount = 0; 
+        //     while (true) {
+        //         await fakeWait(3000);
+        //         this.inform("info", `Test wait... ${waitCount * 3} seconds elapsed`);
+        //         waitCount++;
+        //     }
+        // })();
     }
 
     /** @param {boolean} isNewGame */

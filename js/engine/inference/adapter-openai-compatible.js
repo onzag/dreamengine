@@ -2510,11 +2510,12 @@ ${identifierInstruction}`);
         await accessValidationCache(this.embeddingBaseUrl, model.id, fingerprint, true, 'embedding');
     }
 
-    /** @param {string[]} text @returns {Promise<number[][]>} */
-    async _requestEmbedding(text) {
+    /** @param {string[]} text @param {AbortSignal} [signal] @returns {Promise<number[][]>} */
+    async _requestEmbedding(text, signal) {
         if (!this.embeddingBaseUrl || !this.selectedEmbeddingModel) throw new Error('No embedding model selected.');
         const response = await fetch(`${this.embeddingBaseUrl}/v1/embeddings`, {
             method: 'POST',
+            signal,
             headers: { ...this._embeddingHeaders(), 'Content-Type': 'application/json' },
             body: JSON.stringify({ model: this.selectedEmbeddingModel.id, input: text }),
         });
@@ -2539,11 +2540,15 @@ ${identifierInstruction}`);
         return vectors;
     }
 
-    /** @param {string[]} text @returns {Promise<number[][]>} */
-    async getEmbeddingFor(text) {
+    /** @param {string[]} text @param {AbortSignal} [signal] @returns {Promise<number[][]>} */
+    async getEmbeddingFor(text, signal) {
         if (text.length === 0) return [];
         await this.ensureInitialized();
-        return this._requestEmbedding(text);
+        return this._requestEmbedding(text, signal);
+    }
+
+    getEmbeddingModelName() {
+        return this.selectedEmbeddingModel?.id || null;
     }
 
     /** @returns {Record<string, string>} */

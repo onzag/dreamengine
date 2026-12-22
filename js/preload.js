@@ -171,7 +171,7 @@ contextBridge.exposeInMainWorld('eAPI', {
      * @param {string} id - UUID returned by newDatabase/loadSaveFile.
      * @param {string} sql - SQL statement to execute.
      * @param {Array<string | number | bigint | Uint8Array | null>} [params] - Bound parameters.
-     * @returns {Promise<any[] | { changes: number, lastInsertRowid: number | bigint }>}
+     * @returns {Promise<any[]>}
      */
     runQuery: (id, sql, params) => {
         return ipcRenderer.invoke('db:query', id, sql, params ?? []);
@@ -296,4 +296,8 @@ contextBridge.exposeInMainWorld('eAPI', {
     deleteMemoryBlock: (namespace, fileName) => {
         return ipcRenderer.invoke('db:deleteMemoryBlock', namespace, fileName);
     },
+
+    getEmbeddingCacheDatabaseId: () => {
+        return ipcRenderer.invoke('db:getEmbeddingCacheDatabaseId');
+    }
 });

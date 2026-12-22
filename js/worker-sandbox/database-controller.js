@@ -30,9 +30,12 @@ export function createDatabaseController(call) {
         closeDatabase(id) {
             return call("closeDatabase", [id]);
         },
-        async runQuery(id, query, params) {
-            const result = await call("runQuery", [id, query, params ?? []]);
-            return Array.isArray(result) ? result : [];
+        runQuery(id, query, params) {
+            return call("runQuery", [id, query, params ?? []]);
+        },
+        async getEmbeddingCacheDatabaseId() {
+            const result = await call("getEmbeddingCacheDatabaseId", []);
+            return typeof result === "string" ? result : "";
         },
     };
 }
@@ -40,7 +43,32 @@ export function createDatabaseController(call) {
 /** @returns {BaseDatabaseController} */
 export function getRawDatabaseController() {
     const api = window.API;
-    return createDatabaseController(async (method, args) => Reflect.apply(api[method], api, args));
+    return {
+        newDatabase() {
+            return api.newDatabase();
+        },
+        loadSaveFile(namespace, scriptId, saveFile) {
+            return api.loadSaveFile(namespace, scriptId, saveFile);
+        },
+        loadMemoryBlock(namespace, blockFile) {
+            return api.loadMemoryBlock(namespace, blockFile);
+        },
+        importMemoryBlock(id, namespace, blockFile) {
+            return api.importMemoryBlock(id, namespace, blockFile);
+        },
+        saveDatabaseAsSaveFile(id, namespace, scriptId, saveFile, metadata) {
+            return api.saveDatabaseAsSaveFile(id, namespace, scriptId, saveFile, saveFile, metadata);
+        },
+        closeDatabase(id) {
+            return api.closeDatabase(id);
+        },
+        async runQuery(id, query, params) {
+            return api.runQuery(id, query, params ?? []);
+        },
+        getEmbeddingCacheDatabaseId() {
+            return api.getEmbeddingCacheDatabaseId();
+        },
+    }
 }
 
 /**

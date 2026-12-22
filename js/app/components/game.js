@@ -10,6 +10,11 @@ export class GameOverlay extends HTMLElement {
         super();
         this.root = this.attachShadow({ mode: 'open' });
         this.initialized = false;
+        this.initializingEngine = false;
+        /** @type {(() => void) | undefined} */
+        this.unsubscribeInform = undefined;
+        /** @type {number | undefined} */
+        this.infoTimer = undefined;
         /** @type {Promise<{userId: string, lastConversationAndMessageInfo: { conversation: DEConversation | null, message: DEConversationMessage | null }}> | null} */
         this.setupPromise = null;
         /** @type {Promise<unknown> | null} */
@@ -68,6 +73,24 @@ export class GameOverlay extends HTMLElement {
     z-index: 0;
 }
 
+.game-info {
+    position: absolute;
+    bottom: 2vh;
+    right: 2vw;
+    max-width: 65vw;
+    z-index: 4;
+    pointer-events: none;
+    overflow-wrap: anywhere;
+    text-align: right;
+    font: 1.65vh/1.4 'LexendDeca', sans-serif;
+    color: #fff;
+    opacity: .65;
+    text-shadow: 0 1px 3px #000, 0 0 5px #000;
+    background: rgba(15, 25, 45, .55);
+    padding: .5em .8em;
+    border-radius: .4em;
+}
+
 .game-setup {
     position: absolute;
     inset: 0;
@@ -120,6 +143,7 @@ export class GameOverlay extends HTMLElement {
             </style>
             <main class="game-root">
                 <div class="game-content"></div>
+                <div class="game-info" role="status" hidden></div>
                 <div class="game-setup">
                     <button class="game-exit game-action-button" type="button" aria-label="Exit game" hidden>
                         <svg viewBox="0 0 24 24" width="2.2vh" height="2.2vh" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -147,8 +171,29 @@ export class GameOverlay extends HTMLElement {
 
     async initialize() {
         const selector = new InitialSceneSelect();
+        const info = /** @type {HTMLElement} */ (this.root.querySelector('.game-info'));
+        let waiting = false;
+        let setupFinished = false;
+        this.unsubscribeInform = window.ENGINE_WORKER_CLIENT.addInformListener((level, message) => {
+            if (level !== 'info' || this.failed) return;
+            window.clearTimeout(this.infoTimer);
+            info.textContent = message;
+            if (waiting) {
+                selector.setLoadingMessage(message);
+            } else {
+                info.hidden = false;
+                this.infoTimer = window.setTimeout(() => { info.hidden = true; }, 3000);
+            }
+        });
         selector.addEventListener('phase-change', event => {
-            this.setSetupPhase(/** @type {CustomEvent} */ (event).detail.phase);
+            const phase = /** @type {CustomEvent} */ (event).detail.phase;
+            this.setSetupPhase(phase);
+            if (phase === 'loading' && !setupFinished) {
+                waiting = true;
+                window.clearTimeout(this.infoTimer);
+                info.hidden = true;
+                selector.setLoadingMessage(info.textContent || '');
+            }
         });
         for (const name of ['world-namespace', 'world-id']) {
             selector.setAttribute(name, this.getAttribute(name) || '');
@@ -157,12 +202,16 @@ export class GameOverlay extends HTMLElement {
         setup.appendChild(selector);
         try {
             const loadingSave = !!this.getAttribute('save-file');
-            const introMessages = loadingSave ? [] : await this.getIntroMessages();
-            if (!this.isConnected || this.failed) return;
+            const introMessages = loadingSave ? Promise.resolve([]) : this.getIntroMessages();
             const ready = loadingSave ? initializeSavedGame(this) : initializeNewGame(this);
             this.setupPromise = ready;
+            const initialized = ready.then(() => {
+                setupFinished = true;
+                waiting = false;
+                selector.setLoadingMessage('');
+            });
             this.startInitialThemeSong(ready, selector.revealStarted);
-            const [result] = await Promise.all([selector.select({ ready, introMessages }), ready]);
+            const [result] = await Promise.all([selector.select({ ready: initialized, introMessages }), initialized]);
             if (!this.isConnected || this.failed) return;
             setup.inert = true;
             await this.onInitialSceneSelected(result);
@@ -191,7 +240,7 @@ export class GameOverlay extends HTMLElement {
         const isIntro = phase === 'intro';
         this.root.querySelector('.game-root')?.classList.toggle('intro', isIntro);
         const exit = /** @type {HTMLButtonElement | null} */ (this.root.querySelector('.game-exit'));
-        if (exit) exit.hidden = !isIntro && phase !== 'select';
+        if (exit) exit.hidden = !isIntro && phase !== 'select' && phase !== 'loading';
         for (const { element, visibility } of this.controlLayers) {
             element.style.visibility = isIntro ? 'hidden' : visibility;
         }
@@ -239,6 +288,7 @@ export class GameOverlay extends HTMLElement {
     showGameError(error) {
         if (!this.isConnected || this.failed) return;
         this.failed = true;
+        this.root.querySelector('.game-info')?.remove();
         this.setSetupPhase('error');
         this.root.querySelector('.game-setup')?.remove();
         this.root.querySelector('.game-content')?.replaceChildren();
@@ -306,6 +356,8 @@ export class GameOverlay extends HTMLElement {
     }
 
     disconnectedCallback() {
+        this.unsubscribeInform?.();
+        window.clearTimeout(this.infoTimer);
         window.ENGINE_WORKER_CLIENT.removeEventListener('engine-error', this.onEngineError);
         this.exitDialog?.remove();
         this.exitDialog = null;
@@ -322,11 +374,11 @@ export class GameOverlay extends HTMLElement {
         // Removing the selectors cancels pending input and intro key listeners.
         this.root.querySelectorAll('app-initial-scene-select').forEach(selector => selector.remove());
         if (!this.setupPromise) return;
-        // Setup may still be running in the worker. Let it settle before ending
-        // the simulation so a late initialize() cannot leave a closed game alive.
-        Promise.allSettled([this.setupPromise, this.sceneStart]).then(() =>
-            window.ENGINE_WORKER_CLIENT.endSimulation(),
-        ).catch(error => console.error('Failed to end simulation:', error));
+        // Interrupt an active rebuild immediately. Other setup and scene writes
+        // must settle before closing the database.
+        const end = () => window.ENGINE_WORKER_CLIENT.endSimulation();
+        const ending = this.initializingEngine ? end() : Promise.allSettled([this.setupPromise, this.sceneStart]).then(end);
+        ending.catch(error => console.error('Failed to end simulation:', error));
     }
 }
 

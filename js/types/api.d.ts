@@ -72,10 +72,8 @@ declare interface DEAPI {
   /**
    * Execute a SQL statement on the database identified by `id`.
    *
-   * - **SELECT** → resolves with an array of plain row objects. BLOB columns
-   *   are delivered as `Uint8Array` (pass vector embeddings in the same way).
-   * - **INSERT / UPDATE / DELETE** → resolves with
-   *   `{ changes: number, lastInsertRowid: number | bigint }`.
+   * Returns rows for queries and statements with RETURNING, or [] for statements
+   * without rows. BLOB columns are delivered as Uint8Array.
    *
    * @param id UUID returned by {@link newDatabase} / {@link loadSaveFile}.
    * @param sql SQL statement to execute.
@@ -85,7 +83,7 @@ declare interface DEAPI {
     id: string,
     sql: string,
     params?: Array<string | number | bigint | Uint8Array | null>,
-  ): Promise<any[] | { changes: number; lastInsertRowid: number | bigint }>;
+  ): Promise<any[]>;
 
   /**
    * Persist a gzip-compressed, pristine copy of an open database into the saves
@@ -170,6 +168,9 @@ declare interface DEAPI {
 
   /** Delete a memory block by its base file name and remove its index entry. */
   deleteMemoryBlock(namespace: string, fileName: string): Promise<void>;
+
+  /** Get the embedding cache database ID. */
+  getEmbeddingCacheDatabaseId(): Promise<string>;
 }
 
 declare global {

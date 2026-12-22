@@ -1,9 +1,5 @@
 import { BaseDataManager } from "./base.js";
 
-const conversationalEmbeddingsTable = `CREATE TABLE IF NOT EXISTS engine_conversational_embeddings (
-    hash BLOB PRIMARY KEY NOT NULL,
-    embedding BLOB NOT NULL
-)`;
 const embeddingQueryBatchSize = 128;
 
 /** @param {number[]} vector */
@@ -112,42 +108,6 @@ function numericId(value, prefix) {
     return Number.isSafeInteger(id) ? id : null;
 }
 
-// Item IDs are also used in narration and saved perspectives. Preserve their
-// readable per-name suffixes even after deletion, renaming or reloading.
-const placementSchema = [
-    `CREATE TABLE IF NOT EXISTS engine_item_counters (
-        prefix TEXT PRIMARY KEY NOT NULL, last INTEGER NOT NULL
-    )`,
-    `CREATE TABLE IF NOT EXISTS engine_items (
-        id TEXT PRIMARY KEY NOT NULL,
-        document TEXT NOT NULL CHECK (json_valid(document)
-            AND json_type(document, '$.id') IS NULL
-            AND json_type(document, '$.containing') IS NULL
-            AND json_type(document, '$.ontop') IS NULL
-            AND json_type(document, '$.containingCharacters') IS NULL
-            AND json_type(document, '$.ontopCharacters') IS NULL),
-        relation TEXT NOT NULL DEFAULT 'unplaced',
-        target TEXT, slot TEXT, position INTEGER NOT NULL DEFAULT 0,
-        CHECK (
-            (relation = 'unplaced' AND target IS NULL AND slot IS NULL)
-            OR (relation = 'slot' AND target IS NOT NULL AND slot IS NOT NULL)
-            OR (relation IN ('carrying','wearing','containing','ontop') AND target IS NOT NULL AND slot IS NULL)
-        )
-    )`,
-    `CREATE INDEX IF NOT EXISTS engine_items_by_placement ON engine_items(target, relation, slot, position)`,
-    `CREATE INDEX IF NOT EXISTS engine_items_by_position ON engine_items(position)`,
-    `CREATE TABLE IF NOT EXISTS engine_character_placements (
-        id TEXT PRIMARY KEY NOT NULL,
-        relation TEXT NOT NULL, target TEXT, slot TEXT, relativePosition TEXT,
-        CHECK (
-            (relation = 'unplaced' AND target IS NULL AND slot IS NULL AND relativePosition IS NULL)
-            OR (relation = 'slot' AND target IS NOT NULL AND slot IS NOT NULL AND relativePosition IS NULL)
-            OR (relation IN ('carrying','containing','ontop') AND target IS NOT NULL AND slot IS NULL)
-        )
-    )`,
-    `CREATE INDEX IF NOT EXISTS engine_characters_by_placement ON engine_character_placements(target, relation, slot)`,
-];
-
 // Walk only parent edges. An item and a character may share the same ID.
 /** @param {string} seed */
 function ancestry(seed) {
@@ -210,9 +170,25 @@ function itemDocument(item) {
     return JSON.stringify(fields);
 }
 
+const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory (
+                        memory_id INTEGER PRIMARY KEY,
+                        memory_type TEXT NOT NULL,
+                        content_raw TEXT NOT NULL,
+                        embedding BLOB,
+                        embedding_model TEXT,
+                        concept_tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(concept_tags) = 'array'),
+                        involved_characters TEXT NOT NULL DEFAULT '[]' CHECK (json_type(involved_characters) = 'array'),
+                        tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tags) = 'array'),
+                        source_block_id TEXT
+                    )`;
+
 export class SQLiteBridge extends BaseDataManager {
     // All engine reads and writes share the same ordered transaction queue.
     #operations = Promise.resolve();
+    // Serialize cache access separately from the game database.
+    #embeddingOperations = Promise.resolve();
+    /** @type {string | null} */
+    #embeddingCacheDatabaseId = null;
     /** @type {Map<string, any>} */
     #readCache = new Map();
     // A single user-facing transaction may be active at a time. Setters require it;
@@ -231,7 +207,27 @@ export class SQLiteBridge extends BaseDataManager {
         }
         const result = this.#operations.then(() => operation(id));
         // A failed operation must not prevent later operations from running.
-        this.#operations = result.then(() => {}, () => {});
+        this.#operations = result.then(() => { }, () => { });
+        return result;
+    }
+
+    /**
+     * @template T
+     * @param {(id: string) => Promise<T>} operation
+     * @returns {Promise<T>}
+     */
+    async withEmbeddingCacheDatabase(operation) {
+        const result = this.#embeddingOperations.then(async () => {
+            // Open on first use so constructing the worker requires no database calls.
+            if (!this.#embeddingCacheDatabaseId) {
+                const id = await this.databaseController.getEmbeddingCacheDatabaseId();
+                if (!id) throw new Error("Embedding cache database is unavailable.");
+                this.#embeddingCacheDatabaseId = id;
+            }
+            return operation(this.#embeddingCacheDatabaseId);
+        });
+        // A failed operation must not prevent later operations from running.
+        this.#embeddingOperations = result.then(() => { }, () => { });
         return result;
     }
 
@@ -852,15 +848,49 @@ export class SQLiteBridge extends BaseDataManager {
                         key TEXT PRIMARY KEY NOT NULL,
                         value TEXT NOT NULL
                     )`,
-                    `CREATE TABLE IF NOT EXISTS collective_memory (
-                        memory_id INTEGER PRIMARY KEY,
-                        label TEXT,
-                        source_block_id TEXT
-                    )`,
+                    collectiveMemoryStatement,
                     `CREATE INDEX IF NOT EXISTS collective_memory_by_source
                         ON collective_memory(source_block_id) WHERE source_block_id IS NOT NULL`,
-                    conversationalEmbeddingsTable,
-                    ...placementSchema,
+                    `CREATE TABLE IF NOT EXISTS collective_memory_holders (
+                        memory_id INTEGER NOT NULL REFERENCES collective_memory(memory_id) ON DELETE CASCADE,
+                        character_id TEXT NOT NULL,
+                        confidence REAL NOT NULL,
+                        acquired_from TEXT,
+                        learned_time INTEGER NOT NULL,
+                        level INTEGER NOT NULL CHECK (typeof(level) = 'integer' AND level BETWEEN 1 AND 5),
+                        PRIMARY KEY (memory_id, character_id)
+                    )`,
+                    `CREATE TABLE IF NOT EXISTS engine_item_counters (
+                        prefix TEXT PRIMARY KEY NOT NULL, last INTEGER NOT NULL
+                    )`,
+                    `CREATE TABLE IF NOT EXISTS engine_items (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        document TEXT NOT NULL CHECK (json_valid(document)
+                            AND json_type(document, '$.id') IS NULL
+                            AND json_type(document, '$.containing') IS NULL
+                            AND json_type(document, '$.ontop') IS NULL
+                            AND json_type(document, '$.containingCharacters') IS NULL
+                            AND json_type(document, '$.ontopCharacters') IS NULL),
+                        relation TEXT NOT NULL DEFAULT 'unplaced',
+                        target TEXT, slot TEXT, position INTEGER NOT NULL DEFAULT 0,
+                        CHECK (
+                            (relation = 'unplaced' AND target IS NULL AND slot IS NULL)
+                            OR (relation = 'slot' AND target IS NOT NULL AND slot IS NOT NULL)
+                            OR (relation IN ('carrying','wearing','containing','ontop') AND target IS NOT NULL AND slot IS NULL)
+                        )
+                    )`,
+                    `CREATE INDEX IF NOT EXISTS engine_items_by_placement ON engine_items(target, relation, slot, position)`,
+                    `CREATE INDEX IF NOT EXISTS engine_items_by_position ON engine_items(position)`,
+                    `CREATE TABLE IF NOT EXISTS engine_character_placements (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        relation TEXT NOT NULL, target TEXT, slot TEXT, relativePosition TEXT,
+                        CHECK (
+                            (relation = 'unplaced' AND target IS NULL AND slot IS NULL AND relativePosition IS NULL)
+                            OR (relation = 'slot' AND target IS NOT NULL AND slot IS NOT NULL AND relativePosition IS NULL)
+                            OR (relation IN ('carrying','containing','ontop') AND target IS NOT NULL AND slot IS NULL)
+                        )
+                    )`,
+                    `CREATE INDEX IF NOT EXISTS engine_characters_by_placement ON engine_character_placements(target, relation, slot)`,
                     `CREATE TABLE IF NOT EXISTS engine_conversations (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         ${columnDefinitions(conversationFields)}
@@ -915,11 +945,54 @@ export class SQLiteBridge extends BaseDataManager {
     async loadMemoryBlock(namespace, blockFile) {
         await super.loadMemoryBlock(namespace, blockFile);
         this.#readCache.clear();
+
+        // let's check that the tables are there and create them if not
+        if (!this.currentDatabaseId) throw new Error("No database is currently open.");
+        await this.databaseController.runQuery(this.currentDatabaseId, collectiveMemoryStatement);
     }
 
-    /** @protected @param {string} id @param {string} namespace @param {string} blockFile */
-    performMemoryBlockImport(id, namespace, blockFile) {
-        return this.withWrite(() => super.performMemoryBlockImport(id, namespace, blockFile));
+    /** @param {AbortSignal} [signal] */
+    async *rebuildMemoryEmbeddings(signal) {
+        const databaseId = this.currentDatabaseId;
+        if (!databaseId) throw new Error("No database is currently open.");
+        const model = this.engine?.inferenceAdapter?.getEmbeddingModelName();
+        if (!model) return;
+
+        const pending = "(embedding_model IS NOT ? OR embedding IS NULL)";
+        const [{ total }] = await this.databaseController.runQuery(databaseId,
+            `SELECT COUNT(*) AS total FROM collective_memory WHERE ${pending}`, [model]);
+        const outOf = Math.ceil(total / embeddingQueryBatchSize);
+        if (!outOf) return;
+
+        let current = 0;
+        /** @type {number | null} */
+        let lastId = null;
+        while (true) {
+            signal?.throwIfAborted();
+            const rows = await this.databaseController.runQuery(databaseId, `
+                SELECT memory_id, content_raw FROM collective_memory
+                WHERE ${pending}
+                    ${lastId === null ? "" : "AND memory_id > ?"}
+                ORDER BY memory_id LIMIT ?
+            `, lastId === null ? [model, embeddingQueryBatchSize] : [model, lastId, embeddingQueryBatchSize]);
+            if (!rows.length) return;
+
+            signal?.throwIfAborted();
+            const vectors = await this.getEmbedding(rows.map(row => row.content_raw), signal);
+            signal?.throwIfAborted();
+            if (this.engine?.inferenceAdapter?.getEmbeddingModelName() !== model) {
+                throw new Error("Embedding model changed during memory rebuild.");
+            }
+            await this.databaseController.runQuery(databaseId, `
+                WITH batch(memory_id, vector) AS (VALUES ${rows.map(() => "(?, ?)").join(", ")})
+                UPDATE collective_memory SET embedding = batch.vector, embedding_model = ?
+                FROM batch WHERE collective_memory.memory_id = batch.memory_id
+            `, [...rows.flatMap((row, index) => [row.memory_id, encodeEmbedding(vectors[index])]), model]);
+            current++;
+            yield { current, outOf, targetEmbedding: model };
+            if (rows.length < embeddingQueryBatchSize) return;
+            lastId = rows[rows.length - 1].memory_id;
+        }
     }
 
     /**
@@ -946,13 +1019,23 @@ export class SQLiteBridge extends BaseDataManager {
     /**
      * Cache one Float32 vector per text hash and return vectors in input order.
      * @param {string[]} texts
+     * @param {AbortSignal} [signal]
      * @returns {Promise<number[][]>}
      */
-    async getEmbedding(texts) {
+    async getEmbedding(texts, signal) {
         if (texts.length === 0) return [];
+        if (!this.engine?.inferenceAdapter) {
+            throw new Error("Inference adapter is not available.");
+        }
+
+        const embeddingModel = this.engine.inferenceAdapter.getEmbeddingModelName();
+        if (!embeddingModel) {
+            throw new Error("Embedding model is not available.");
+        }
+
         const inputs = texts.slice();
         // Keep lookup through insert in the database queue so overlapping calls reuse the first result.
-        return this.withDatabase(async (id) => {
+        return await this.withEmbeddingCacheDatabase(async (id) => {
             const encoder = new TextEncoder();
             const entries = await Promise.all(Array.from(new Set(inputs), async (text) => {
                 // JSON encoding preserves lone surrogates instead of replacing them during UTF-8 encoding.
@@ -966,9 +1049,10 @@ export class SQLiteBridge extends BaseDataManager {
                 const hashes = entries.slice(start, start + embeddingQueryBatchSize).map(entry => entry.hash);
                 const placeholders = hashes.map(() => "?").join(", ");
                 const rows = await this.databaseController.runQuery(id, `
-                    SELECT hex(hash) AS hash, embedding FROM engine_conversational_embeddings
-                    WHERE hash IN (${placeholders})
-                `, hashes);
+                    SELECT hex(hash) AS hash,
+                    embedding FROM embeddings
+                    WHERE hash IN (${placeholders}) AND model = ?
+                `, [...hashes, embeddingModel]);
                 for (const row of rows) {
                     vectors.set(row.hash, decodeEmbedding(row.embedding));
                 }
@@ -976,7 +1060,9 @@ export class SQLiteBridge extends BaseDataManager {
 
             const missing = entries.filter(entry => !vectors.has(entry.key));
             if (missing.length > 0) {
-                const fetched = await super.getEmbedding(missing.map(entry => entry.text));
+                signal?.throwIfAborted();
+                const fetched = await super.getEmbedding(missing.map(entry => entry.text), signal);
+                signal?.throwIfAborted();
                 if (fetched.length !== missing.length || fetched.some(vector => !vector.length ||
                     !vector.every(value => Number.isFinite(Math.fround(value))))) {
                     throw new Error("Expected a finite Float32 embedding vector for each cache miss.");
@@ -986,12 +1072,12 @@ export class SQLiteBridge extends BaseDataManager {
                     const params = batch.flatMap((entry, index) => {
                         const bytes = encodeEmbedding(fetched[start + index]);
                         vectors.set(entry.key, decodeEmbedding(bytes));
-                        return [entry.hash, bytes];
+                        return [entry.hash, bytes, embeddingModel];
                     });
                     await this.databaseController.runQuery(id, `
-                        INSERT INTO engine_conversational_embeddings (hash, embedding)
-                        VALUES ${batch.map(() => "(?, ?)").join(", ")}
-                        ON CONFLICT(hash) DO NOTHING
+                        INSERT INTO embeddings (hash, embedding, model)
+                        VALUES ${batch.map(() => "(?, ?, ?)").join(", ")}
+                        ON CONFLICT(hash, model) DO NOTHING
                     `, params);
                 }
             }
@@ -1261,7 +1347,7 @@ export class SQLiteBridge extends BaseDataManager {
                     UPDATE engine_perspectives SET ownId = ?, locationId = ?, locationSlotId = ?,
                         timeOfPerspective = ?, perspectiveTime = ? WHERE id = ?
                 `, [perspective.ownId, perspective.ownLocationId, perspective.ownLocationSlotId,
-                    JSON.stringify(perspective.timeOfPerspective), perspective.timeOfPerspective.time, row.id]);
+                JSON.stringify(perspective.timeOfPerspective), perspective.timeOfPerspective.time, row.id]);
             }
         }
     }
