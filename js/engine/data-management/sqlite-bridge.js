@@ -1,4 +1,5 @@
 import { BaseDataManager } from "./base.js";
+import { buildMemorySearch, collectiveResult, embeddingRules, filterByNLI, individualResult } from "./sqlite-search-query-builder.js";
 
 const embeddingQueryBatchSize = 128;
 
@@ -951,6 +952,66 @@ export class SQLiteBridge extends BaseDataManager {
         // let's check that the tables are there and create them if not
         if (!this.currentDatabaseId) throw new Error("No database is currently open.");
         await this.databaseController.runQuery(this.currentDatabaseId, collectiveMemoryStatement);
+    }
+
+    /** @param {DEDatabaseSearchOptions} options */
+    async searchCollectiveMemory(options) {
+        return this.#searchMemory(options, undefined, collectiveResult);
+    }
+
+    /** @param {string} charId @param {DEDatabaseIndividualSearchOptions} options */
+    async searchIndividualMemory(charId, options) {
+        if (typeof charId !== "string") throw new TypeError("Individual memory search requires a character ID.");
+        return this.#searchMemory(options, charId, individualResult);
+    }
+
+    /**
+     * @template {DEDatabaseCollectiveMemorySearchResult} T
+     * @param {DEDatabaseIndividualSearchOptions} options
+     * @param {string | undefined} charId
+     * @param {(row: any) => T} toResult
+     * @returns {Promise<DEDatabaseSearchResult<T>>}
+     */
+    async #searchMemory(options, charId, toResult) {
+        for (const value of [options.limit, options.offset, options.limitNLI ?? 0]) {
+            if (!Number.isSafeInteger(value) || value < 0) {
+                throw new RangeError("Memory search limits and offset must be nonnegative integers.");
+            }
+        }
+        const adapter = this.engine?.inferenceAdapter;
+        const rules = embeddingRules(options);
+        const rows = await this.withDatabase(async id => {
+            let embedding;
+            if (rules.length) {
+                const model = adapter?.getEmbeddingModelName();
+                if (!adapter || !model) throw new Error("Embedding model is not available.");
+                const threshold = adapter.getEmbeddingRanges()[options.embeddingMatchThreshold ?? "strong"];
+                const vectors = await this.getEmbedding(rules.flatMap(rule => rule.texts));
+                if (adapter !== this.engine?.inferenceAdapter || model !== adapter.getEmbeddingModelName()) {
+                    throw new Error("Embedding model changed during memory search.");
+                }
+                embedding = { rules, model, threshold, vectors: vectors.map(encodeEmbedding) };
+            }
+            const { sql, params } = buildMemorySearch(options, charId, embedding);
+            return this.databaseController.runQuery(id, sql, params);
+        });
+
+        // The extra row indicates another page and must never reach the classifier.
+        const potentiallyMoreResultsAvailable = rows.length > options.limit;
+        if (potentiallyMoreResultsAvailable) rows.pop();
+        const page = rows.map(toResult);
+        let results = page;
+        if (page.length && (options.mustConflict !== undefined || options.mustComplement !== undefined)) {
+            if (!adapter) throw new Error("NLI inference adapter is not available.");
+            results = await filterByNLI(page, options, adapter);
+            if (options.limitNLI !== undefined) results = results.slice(0, options.limitNLI);
+        }
+        return {
+            results,
+            potentiallyMoreResultsAvailable,
+            preNLIResultsCount: page.length,
+            postNLIResultsCount: results.length,
+        };
     }
 
     /** @param {AbortSignal} [signal] */

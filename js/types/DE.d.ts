@@ -6175,16 +6175,18 @@ declare interface DEDatabasePerspectiveFns {
 }
 
 declare interface DEDatabaseSearchOptions {
-    /** Query texts that the memory must match semantically, all of which must match. */
+    /** Literal substring filter using SQLite case folding. Percent and underscore are ordinary characters. */
+    fullTextMatch?: string;
+    /** Average similarity across these query texts. */
     embeddingMatchAll?: string[];
-    /** Query texts that the memory must match semantically, at least one of which must match. */
+    /** Highest similarity to any of these query texts. */
     embeddingMatchAny?: string[];
-    /** Exclude memories that semantically match any of these query texts. */
+    /** Average dissimilarity (1 minus similarity) across these query texts. */
     embeddingExcludeAll?: string[];
-    /** Exclude memories that semantically match all of these query texts. */
+    /** Highest dissimilarity to any of these query texts. */
     embeddingExcludeAny?: string[];
     /**
-     * The minimum embedding match threshold for the memory. The default is "strong". The thresholds are defined by the embedding model and may vary between models.
+     * Minimum average score across nonempty embedding rules. Defaults to the model's "strong" threshold.
      */
     embeddingMatchThreshold?: "strong" | "medium" | "weak";
     /** Exact concept tag required on the memory. Intended primarily for construction. */
@@ -6197,10 +6199,21 @@ declare interface DEDatabaseSearchOptions {
     mustConflict?: string;
     /** NLI statement that must entail or be entailed by the memory. */
     mustComplement?: string;
-    /** Minimum bidirectional conflict score when mustConflict is set. Numeric defaults are given by the NLI model. */
+    /**
+     * Minimum bidirectional conflict score when mustConflict is set. Numeric defaults are given by the NLI model.
+     * The default is "strong"
+     */
     conflictThreshold?: "strong" | "medium" | "weak";
-    /** Minimum bidirectional complement score when mustComplement is set. Numeric defaults are given by the NLI model. */
+    /**
+     * Minimum bidirectional complement score when mustComplement is set. Numeric defaults are given by the NLI model.
+     * The default is "strong"
+     */
     complementThreshold?: "strong" | "medium" | "weak";
+    /**
+     * Maximum number of conflicts or complements to return, if mustConflict or mustComplement is set. The default is unlimited.
+     * And will attempt to provide all the results that match the NLI evaluation from the filtered output
+     */
+    limitNLI?: number;
     type: "belief" | "event";
     /** Character IDs that must be involved in the memory, at least for events. */
     charIdsMustBeInvolved?: string[];
@@ -6226,10 +6239,18 @@ declare interface DEDatabaseCollectiveMemorySearchResult {
     involvedCharacters: string[];
     tags: string[];
     locationId?: string;
+    /**
+     * Average embedding rule score from 0 to 1, or the fraction of requested tags
+     * and concepts matched when there are no embedding rules. Defaults to 1.
+     * Full text matching only filters results.
+     */
+    score: number;
     /** Maximum of the forward and reverse contradiction scores. */
     conflictScore?: "strong" | "medium" | "weak";
+    conflictNumericScore?: number;
     /** Maximum of the forward and reverse entailment scores. */
     complementScore?: "strong" | "medium" | "weak";
+    complementNumericScore?: number;
 }
 
 declare interface DEDatabaseSearchResult<T> {
@@ -6239,7 +6260,9 @@ declare interface DEDatabaseSearchResult<T> {
      * since the NLI evaluation is done after the limit and offset, it is possible that there are more results that match the NLI evaluation but were not included in the current result set due to the limit and offset.
      */
     potentiallyMoreResultsAvailable: boolean;
+    /** Number of candidates on the requested page before NLI. */
     preNLIResultsCount: number;
+    /** Number of results returned after NLI filtering and limitNLI. */
     postNLIResultsCount: number;
 }
 
