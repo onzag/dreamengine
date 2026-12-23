@@ -171,16 +171,17 @@ function itemDocument(item) {
 }
 
 const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory (
-                        memory_id INTEGER PRIMARY KEY,
-                        memory_type TEXT NOT NULL,
-                        content_raw TEXT NOT NULL,
-                        embedding BLOB,
-                        embedding_model TEXT,
-                        concept_tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(concept_tags) = 'array'),
-                        involved_characters TEXT NOT NULL DEFAULT '[]' CHECK (json_type(involved_characters) = 'array'),
-                        tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tags) = 'array'),
-                        source_block_id TEXT
-                    )`;
+    memory_id INTEGER PRIMARY KEY,
+    memory_type TEXT NOT NULL,
+    content_raw TEXT NOT NULL,
+    embedding BLOB,
+    embedding_model TEXT,
+    concept_tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(concept_tags) = 'array'),
+    involved_characters TEXT NOT NULL DEFAULT '[]' CHECK (json_type(involved_characters) = 'array'),
+    location_id TEXT,
+    tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tags) = 'array'),
+    source_block_id TEXT
+)`;
 
 export class SQLiteBridge extends BaseDataManager {
     // All engine reads and writes share the same ordered transaction queue.
@@ -839,6 +840,7 @@ export class SQLiteBridge extends BaseDataManager {
 
     /** Create every table and index before engine operations begin. */
     async newDatabase() {
+        // TODO a cleanup old memories based on the level of the memory for characters and the new time in time-forwards
         await super.newDatabase();
         this.#readCache.clear();
         try {

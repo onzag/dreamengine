@@ -6174,7 +6174,88 @@ declare interface DEDatabasePerspectiveFns {
     getLastPerspectiveOfCharacter(charId: string): Promise<DEPerspective | null>;
 }
 
-declare interface DEDatabase extends DEDatabaseConversationFns, DEDatabasePerspectiveFns, DETransactionFns, DEDatabaseItemFns, DEDatabaseCharacterFns {
+declare interface DEDatabaseSearchOptions {
+    /** Query texts that the memory must match semantically, all of which must match. */
+    embeddingMatchAll?: string[];
+    /** Query texts that the memory must match semantically, at least one of which must match. */
+    embeddingMatchAny?: string[];
+    /** Exclude memories that semantically match any of these query texts. */
+    embeddingExcludeAll?: string[];
+    /** Exclude memories that semantically match all of these query texts. */
+    embeddingExcludeAny?: string[];
+    /**
+     * The minimum embedding match threshold for the memory. The default is "strong". The thresholds are defined by the embedding model and may vary between models.
+     */
+    embeddingMatchThreshold?: "strong" | "medium" | "weak";
+    /** Exact concept tag required on the memory. Intended primarily for construction. */
+    mustBeAbout?: string;
+    /** Exact tags that must all be present. Intended primarily for construction. */
+    mustHaveAllTags?: string[];
+    /** Exact tags, at least one of which must be present. Intended primarily for construction. */
+    mustHaveAnyTags?: string[];
+    /** NLI statement that must conflict with the memory in either direction. */
+    mustConflict?: string;
+    /** NLI statement that must entail or be entailed by the memory. */
+    mustComplement?: string;
+    /** Minimum bidirectional conflict score when mustConflict is set. Numeric defaults are given by the NLI model. */
+    conflictThreshold?: "strong" | "medium" | "weak";
+    /** Minimum bidirectional complement score when mustComplement is set. Numeric defaults are given by the NLI model. */
+    complementThreshold?: "strong" | "medium" | "weak";
+    type: "belief" | "event";
+    /** Character IDs that must be involved in the memory, at least for events. */
+    charIdsMustBeInvolved?: string[];
+    /** Location ID associated with the memory, at least for events. */
+    locationId?: string;
+    /** Maximum results to take after embedding filtering and before NLI evaluation. */
+    limit: number;
+    /** Number of results to skip after embedding filtering and before NLI evaluation. */
+    offset: number;
+}
+
+declare interface DEDatabaseIndividualSearchOptions extends DEDatabaseSearchOptions {
+    minConfidence?: number;
+    maxConfidence?: number;
+    learnedFromCharIds?: string;
+}
+
+declare interface DEDatabaseCollectiveMemorySearchResult {
+    memoryId: string;
+    memoryType: "belief" | "event";
+    content: string;
+    conceptTags: string[];
+    involvedCharacters: string[];
+    tags: string[];
+    locationId?: string;
+    /** Maximum of the forward and reverse contradiction scores. */
+    conflictScore?: "strong" | "medium" | "weak";
+    /** Maximum of the forward and reverse entailment scores. */
+    complementScore?: "strong" | "medium" | "weak";
+}
+
+declare interface DEDatabaseSearchResult<T> {
+    results: T[];
+    /**
+     * Whether there are more potential results available beyond the current limit and offset.
+     * since the NLI evaluation is done after the limit and offset, it is possible that there are more results that match the NLI evaluation but were not included in the current result set due to the limit and offset.
+     */
+    potentiallyMoreResultsAvailable: boolean;
+    preNLIResultsCount: number;
+    postNLIResultsCount: number;
+}
+
+declare interface DEDatabaseIndividualMemorySearchResult extends DEDatabaseCollectiveMemorySearchResult {
+    confidence: number;
+    learnedFromCharIds: string[];
+}
+
+declare interface DEDatabaseMemoryFns {
+    /** Search the memories known to a specific character. */
+    searchIndividualMemory(charId: string, options: DEDatabaseIndividualSearchOptions): Promise<DEDatabaseSearchResult<DEDatabaseIndividualMemorySearchResult>>;
+    /** Search the collective memory. */
+    searchCollectiveMemory(options: DEDatabaseSearchOptions): Promise<DEDatabaseSearchResult<DEDatabaseCollectiveMemorySearchResult>>;
+}
+
+declare interface DEDatabase extends DEDatabaseConversationFns, DEDatabasePerspectiveFns, DETransactionFns, DEDatabaseItemFns, DEDatabaseCharacterFns, DEDatabaseMemoryFns {
 }
 
 declare type DE = DEObject;

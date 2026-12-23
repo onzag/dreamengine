@@ -296,6 +296,13 @@ export function buildVoiceTagInstructions(options, soundOnly = false) {
  *   nativeReasoning: boolean | null;
  *   reasoningEffortMap?: Partial<Record<"none" | "low" | "medium" | "high" | "xhigh" | "max", string>>;
  *   maxModelLen?: number;
+ *   ranges?: {
+ *      one: 1;
+ *      strong: number;
+ *      medium: number;
+ *      weak: number;
+ *      zero: 0;
+ *   }
  * }} OpenAIModelEntry
  */
 
@@ -1318,7 +1325,20 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             defaultEmbedding: metadata.defaultEmbedding === true,
             defaultNLIClassifier: (metadata.defaultNLIClassifier ?? metadata.defaultEntailment) === true,
             maxModelLen: typeof model.max_model_len === 'number' ? model.max_model_len : undefined,
+            ranges: typeof metadata.ranges === 'object' && metadata.ranges !== null ? metadata.ranges : undefined,
         };
+    }
+
+    getEmbeddingRanges() {
+        if (!this.selectedEmbeddingModel) throw new Error("No embedding model selected");
+        if (!this.selectedEmbeddingModel.ranges) throw new Error(`Embedding model "${this.selectedEmbeddingModel.id}" does not provide ranges, you might want to add them manually in Advanced Model Configuration by setting the "ranges" field for this model, ${this.selectedEmbeddingModel?.id}: { "ranges": { "one": 1, "strong": 0.7, "medium": 0.5, "weak": 0.3, "zero": 0 } }`);
+        return this.selectedEmbeddingModel?.ranges;
+    }
+
+    getNLIRanges() {
+        if (!this.selectedNLIClassifierModel) throw new Error("No NLI classifier model selected");
+        if (!this.selectedNLIClassifierModel.ranges) throw new Error(`NLI classifier model "${this.selectedNLIClassifierModel.id}" does not provide ranges, you might want to add them manually in Advanced Model Configuration by setting the "ranges" field for this model ${this.selectedNLIClassifierModel?.id} : { "ranges": { "one": 1, "strong": 0.7, "medium": 0.5, "weak": 0.3, "zero": 0 } }`);
+        return this.selectedNLIClassifierModel?.ranges;
     }
 
     /** @param {OpenAIModelEntry[]} models @param {string | undefined} requested @param {'default' | 'defaultAnalysis' | 'defaultEmbedding' | 'defaultNLIClassifier'} role */
@@ -2503,6 +2523,7 @@ ${identifierInstruction}`);
 
     async _ensureEmbeddings() {
         const model = this.selectedEmbeddingModel;
+        this.getEmbeddingRanges();
         if (!model) throw new Error('No embedding model selected.');
         const fingerprint = 'indexed-finite-vector-batch-v1';
         if (await accessValidationCache(this.embeddingBaseUrl, model.id, fingerprint, false, 'embedding')) return;
@@ -2590,6 +2611,9 @@ ${identifierInstruction}`);
 
         const model = this._selectModel(this.nliClassifierBaseUrl, candidates, requested, 'defaultNLIClassifier');
         this.selectedNLIClassifierModel = model;
+
+        this.getNLIRanges();
+
         const fingerprint = 'directional-scores-v2';
         if (await accessValidationCache(this.nliClassifierBaseUrl, model.id, fingerprint, false, 'nli')) return;
         await this._requestNLI('The door is open.', ['The door is closed.', 'The door is open.'], 'only', AbortSignal.timeout(15000));

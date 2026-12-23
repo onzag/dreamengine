@@ -192,19 +192,21 @@ export class BaseDataManager {
 
     /**
      * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
-     * @param {{
-     *   query?: string,
-     *   type?: "belief" | "event",
-     *   mustContradict?: string,
-     *   mustEntail?: string,
-     *   maxConfidence?: number,
-     *   minConfidence?: number,
-     *   charIdsMustBeInvolved?: string[],
-     *   charId?: string,
-     * }} options 
+     * @param {string} charId
+     * @param {DEDatabaseIndividualSearchOptions} options
+     * @returns {Promise<DEDatabaseSearchResult<DEDatabaseIndividualMemorySearchResult>>}
      */
-    async searchIndividualMemory(options) {
+    async searchIndividualMemory(charId, options) {
+        throw new Error("Individual memory search is not implemented.");
+    }
 
+    /**
+     * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
+     * @param {DEDatabaseSearchOptions} options
+     * @returns {Promise<DEDatabaseSearchResult<DEDatabaseCollectiveMemorySearchResult>>}
+     */
+    async searchCollectiveMemory(options) {
+        throw new Error("Collective memory search is not implemented.");
     }
 
     /**
@@ -739,6 +741,8 @@ export class BaseDataManager {
             updateItem: this.updateItem.bind(this),
             destroyRecursive: this.destroyRecursive.bind(this),
             destroyItem: this.destroyItem.bind(this),
+            searchIndividualMemory: this.searchIndividualMemory.bind(this),
+            searchCollectiveMemory: this.searchCollectiveMemory.bind(this),
             getConversation: this.getConversation.bind(this),
             getPossibleLocationsCharKnowsAlikeTo: this.getPossibleLocationsCharKnowsAlikeTo.bind(this),
             getConversationMessage: this.getConversationMessage.bind(this),

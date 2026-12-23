@@ -117,6 +117,16 @@ import { DEngine } from "../index.js";
  * }} NLIResult
  */
 
+/**
+ * @typedef {{
+ *   one: 1;
+ *   strong: number;
+ *   medium: number;
+ *   weak: number;
+ *   zero: 0;
+ * }} ModelRanges
+ */
+
 export class BaseInferenceAdapter {
     /**
      * @param {DEngine} parent
@@ -151,6 +161,20 @@ export class BaseInferenceAdapter {
      */
     async getNLIFor(premise, hypotheses, calculateReverses = "no") {
         throw new Error("This inference adapter does not support NLI.");
+    }
+
+    /**
+     * @returns {ModelRanges}
+     */
+    getNLIRanges() {
+        throw new Error("This inference adapter does not support NLI.");
+    }
+
+    /**
+     * @returns {ModelRanges}
+     */
+    getEmbeddingRanges() {
+        throw new Error("This inference adapter does not support embeddings.");
     }
 
     /** A displayable JSON snapshot, or null until one is available. @returns {DEInferenceSummary} */
