@@ -344,12 +344,13 @@ export async function importMemoryBlock(id, memoryBlocksRoot, namespace, fileNam
       `INSERT INTO main.collective_memory (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`
     ).safeIntegers();
     const readHolders = source.db.prepare(`
-      SELECT character_id, confidence, acquired_from, learned_time, level
+      SELECT character_id, confidence, acquired_from, learned_time, learned_at, learned_at_location_id, level
       FROM main.collective_memory_holders WHERE memory_id = ?
     `).raw().safeIntegers();
     const insertHolder = target.prepare(`
-      INSERT INTO main.collective_memory_holders (memory_id, character_id, confidence, acquired_from, learned_time, level)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO main.collective_memory_holders (
+        memory_id, character_id, confidence, acquired_from, learned_time, learned_at, learned_at_location_id, level
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     target.transaction(() => {
       // Another caller may have finished while the source was opening.

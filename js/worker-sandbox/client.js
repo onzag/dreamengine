@@ -200,13 +200,14 @@ export class EngineWorkerClient extends EventTarget {
     /**
      * @param {string} method
      * @param {any} [args]
+     * @param {Transferable[]} [transfer]
      * @returns {Promise<any>}
      */
-    #call(method, args) {
+    #call(method, args, transfer = []) {
         const id = String(this.#nextId++);
         return new Promise((resolve, reject) => {
             this.#pending.set(id, { resolve, reject });
-            this.#worker.postMessage({ type: "rpc", id, method, args });
+            this.#worker.postMessage({ type: "rpc", id, method, args }, transfer);
         });
     }
 
@@ -326,6 +327,27 @@ export class EngineWorkerClient extends EventTarget {
 
     /** @returns {Promise<DEInferenceSummary>} */
     getInferenceSummary() { return this.#call("getInferenceSummary"); }
+
+    /**
+     * @param {string} databaseId
+     * @param {AbortSignal} signal
+     * @param {(progress: {current: number, outOf: number, targetEmbedding: string}) => void} onProgress
+     */
+    async rebuildMemoryEmbeddings(databaseId, signal, onProgress) {
+        signal.throwIfAborted();
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = event => onProgress(event.data);
+        const cancel = () => port1.postMessage("cancel");
+        signal.addEventListener("abort", cancel);
+        try {
+            const result = await this.#call("rebuildMemoryEmbeddings", { databaseId, port: port2 }, [port2]);
+            signal.throwIfAborted();
+            return result;
+        } finally {
+            signal.removeEventListener("abort", cancel);
+            port1.close();
+        }
+    }
 
     /**
      * @param {string} lang 

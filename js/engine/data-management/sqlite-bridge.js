@@ -180,8 +180,22 @@ const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory 
     concept_tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(concept_tags) = 'array'),
     involved_characters TEXT NOT NULL DEFAULT '[]' CHECK (json_type(involved_characters) = 'array'),
     location_id TEXT,
+    location_slot_id TEXT,
+    location_name TEXT,
     tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tags) = 'array'),
     source_block_id TEXT
+)`;
+
+const memoryHoldersStatement = `CREATE TABLE IF NOT EXISTS collective_memory_holders (
+    memory_id INTEGER NOT NULL REFERENCES collective_memory(memory_id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    acquired_from TEXT,
+    learned_time INTEGER NOT NULL,
+    learned_at TEXT NOT NULL,
+    learned_at_location_id TEXT NOT NULL,
+    level INTEGER NOT NULL CHECK (typeof(level) = 'integer' AND level BETWEEN 1 AND 5),
+    PRIMARY KEY (memory_id, character_id)
 )`;
 
 export class SQLiteBridge extends BaseDataManager {
@@ -854,15 +868,7 @@ export class SQLiteBridge extends BaseDataManager {
                     collectiveMemoryStatement,
                     `CREATE INDEX IF NOT EXISTS collective_memory_by_source
                         ON collective_memory(source_block_id) WHERE source_block_id IS NOT NULL`,
-                    `CREATE TABLE IF NOT EXISTS collective_memory_holders (
-                        memory_id INTEGER NOT NULL REFERENCES collective_memory(memory_id) ON DELETE CASCADE,
-                        character_id TEXT NOT NULL,
-                        confidence REAL NOT NULL,
-                        acquired_from TEXT,
-                        learned_time INTEGER NOT NULL,
-                        level INTEGER NOT NULL CHECK (typeof(level) = 'integer' AND level BETWEEN 1 AND 5),
-                        PRIMARY KEY (memory_id, character_id)
-                    )`,
+                    memoryHoldersStatement,
                     `CREATE TABLE IF NOT EXISTS engine_item_counters (
                         prefix TEXT PRIMARY KEY NOT NULL, last INTEGER NOT NULL
                     )`,
@@ -952,6 +958,127 @@ export class SQLiteBridge extends BaseDataManager {
         // let's check that the tables are there and create them if not
         if (!this.currentDatabaseId) throw new Error("No database is currently open.");
         await this.databaseController.runQuery(this.currentDatabaseId, collectiveMemoryStatement);
+        await this.databaseController.runQuery(this.currentDatabaseId, memoryHoldersStatement);
+    }
+
+    /** @param {string} content @param {{ noEmbedding?: boolean }} [options] */
+    async #memoryEmbedding(content, options) {
+        const adapter = options?.noEmbedding ? null : this.engine?.inferenceAdapter;
+        const model = adapter?.getEmbeddingModelName();
+        if (!adapter || !model) return { embedding: null, embedding_model: null };
+        const [vector] = await this.getEmbedding([content]);
+        if (adapter !== this.engine?.inferenceAdapter || model !== adapter.getEmbeddingModelName()) {
+            throw new Error("Embedding model changed during memory write.");
+        }
+        return { embedding: encodeEmbedding(vector), embedding_model: model };
+    }
+
+    /**
+     * @param {Omit<DECollectiveMemory, "memoryId">} memory
+     * @param {{ noEmbedding?: boolean }} [options]
+     * @returns {Promise<string>}
+     */
+    async createCollectiveMemory(memory, options) {
+        return this.withTransactionalWrite(async id => {
+            const content = memory.content;
+            const { embedding, embedding_model } = await this.#memoryEmbedding(content, options);
+            const [row] = await this.databaseController.runQuery(id, `
+                INSERT INTO collective_memory (
+                    memory_type, content_raw, concept_tags, involved_characters, tags,
+                    location_id, location_slot_id, location_name, embedding, embedding_model
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                RETURNING CAST(memory_id AS TEXT) AS memoryId
+            `, [
+                memory.memoryType, content, JSON.stringify(memory.conceptTags),
+                JSON.stringify(memory.involvedCharacters), JSON.stringify(memory.tags),
+                memory.locationId ?? null, memory.locationSlotId ?? null, memory.locationName ?? null,
+                embedding, embedding_model,
+            ]);
+            return row.memoryId;
+        });
+    }
+
+    /**
+     * @param {string} memoryId
+     * @param {Partial<Omit<DECollectiveMemory, "memoryId">>} memory
+     * @param {{ noEmbedding?: boolean }} [options]
+     */
+    async updateCollectiveMemory(memoryId, memory, options) {
+        await this.withTransactionalWrite(async id => {
+            const fields = {
+                memory_type: memory.memoryType,
+                concept_tags: JSON.stringify(memory.conceptTags),
+                involved_characters: JSON.stringify(memory.involvedCharacters),
+                tags: JSON.stringify(memory.tags),
+                location_id: "locationId" in memory ? memory.locationId ?? null : undefined,
+                location_slot_id: "locationSlotId" in memory ? memory.locationSlotId ?? null : undefined,
+                location_name: "locationName" in memory ? memory.locationName ?? null : undefined,
+            };
+            const content = memory.content;
+            if (content !== undefined) {
+                const [stored] = await this.databaseController.runQuery(id,
+                    "SELECT content_raw FROM collective_memory WHERE memory_id = ?", [memoryId]);
+                if (!stored) throw new Error("Memory not found.");
+                if (stored.content_raw !== content) {
+                    Object.assign(fields, { content_raw: content }, await this.#memoryEmbedding(content, options));
+                }
+            }
+            await this.#updateMemoryFields(id, "collective_memory", fields, { memory_id: memoryId });
+        });
+    }
+
+    /**
+     * Only internal column names enter the SQL. Undefined skips a column, null clears it.
+     * @param {string} id
+     * @param {"collective_memory" | "collective_memory_holders"} table
+     * @param {Record<string, unknown>} fields
+     * @param {Record<string, string>} keys
+     */
+    async #updateMemoryFields(id, table, fields, keys) {
+        const changes = Object.entries(fields).filter(([, value]) => value !== undefined);
+        if (!changes.length) return;
+        const assignments = changes.map(([column]) => column + " = ?").join(", ");
+        const where = Object.keys(keys).map(column => column + " = ?").join(" AND ");
+        const rows = await this.databaseController.runQuery(id,
+            `UPDATE ${table} SET ${assignments} WHERE ${where} RETURNING 1`,
+            [...changes.map(([, value]) => value), ...Object.values(keys)]);
+        if (!rows.length) throw new Error(table === "collective_memory" ? "Memory not found." : "Memory assignment not found.");
+    }
+
+    /**
+     * @param {string} memoryId
+     * @param {DEIndividualMemoryBase} personalization
+     * @returns {Promise<void>}
+     */
+    async assignMemoryToCharacter(memoryId, personalization) {
+        await this.withTransactionalWrite(id => this.databaseController.runQuery(id, `
+            INSERT INTO collective_memory_holders (
+                memory_id, character_id, confidence, acquired_from, learned_time, learned_at, learned_at_location_id, level
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(memory_id, character_id) DO UPDATE SET
+                confidence = excluded.confidence,
+                acquired_from = excluded.acquired_from,
+                learned_time = excluded.learned_time,
+                learned_at = excluded.learned_at,
+                learned_at_location_id = excluded.learned_at_location_id,
+                level = excluded.level
+        `, [
+            memoryId, personalization.characterId, personalization.confidence, personalization.adquiredFrom,
+            personalization.learnedTime.time, personalization.learnedAt, personalization.learnedAtLocationId,
+            personalization.level,
+        ]));
+    }
+
+    /** @param {string} memoryId @param {DEIndividualMemoryUpdate} personalization */
+    async updateAssignedMemoryToCharacter(memoryId, personalization) {
+        await this.withTransactionalWrite(id => this.#updateMemoryFields(id, "collective_memory_holders", {
+            confidence: personalization.confidence,
+            acquired_from: personalization.adquiredFrom,
+            learned_time: personalization.learnedTime?.time,
+            learned_at: personalization.learnedAt,
+            learned_at_location_id: personalization.learnedAtLocationId,
+            level: personalization.level,
+        }, { memory_id: memoryId, character_id: personalization.characterId }));
     }
 
     /** @param {DEDatabaseSearchOptions} options */
@@ -1002,9 +1129,7 @@ export class SQLiteBridge extends BaseDataManager {
         const page = rows.map(toResult);
         let results = page;
         if (page.length && (options.mustConflict !== undefined || options.mustComplement !== undefined)) {
-            if (!adapter) throw new Error("NLI inference adapter is not available.");
             results = await filterByNLI(page, options, adapter);
-            if (options.limitNLI !== undefined) results = results.slice(0, options.limitNLI);
         }
         return {
             results,
@@ -1047,10 +1172,11 @@ export class SQLiteBridge extends BaseDataManager {
                 throw new Error("Embedding model changed during memory rebuild.");
             }
             await this.databaseController.runQuery(databaseId, `
-                WITH batch(memory_id, vector) AS (VALUES ${rows.map(() => "(?, ?)").join(", ")})
+                WITH batch(memory_id, content, vector) AS (VALUES ${rows.map(() => "(?, ?, ?)").join(", ")})
                 UPDATE collective_memory SET embedding = batch.vector, embedding_model = ?
                 FROM batch WHERE collective_memory.memory_id = batch.memory_id
-            `, [...rows.flatMap((row, index) => [row.memory_id, encodeEmbedding(vectors[index])]), model]);
+                    AND collective_memory.content_raw = batch.content
+            `, [...rows.flatMap((row, index) => [row.memory_id, row.content_raw, encodeEmbedding(vectors[index])]), model]);
             current++;
             yield { current, outOf, targetEmbedding: model };
             if (rows.length < embeddingQueryBatchSize) return;

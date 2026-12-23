@@ -191,6 +191,43 @@ export class BaseDataManager {
     }
 
     /**
+     * @param {Omit<DECollectiveMemory, "memoryId">} memory
+     * @param {{ noEmbedding?: boolean }} [options]
+     * @returns {Promise<string>}
+     */
+    async createCollectiveMemory(memory, options) {
+        throw new Error("Collective memory creation is not implemented.");
+    }
+
+    /**
+     * @param {string} memoryId
+     * @param {Partial<Omit<DECollectiveMemory, "memoryId">>} memory
+     * @param {{ noEmbedding?: boolean }} [options]
+     * @returns {Promise<void>}
+     */
+    async updateCollectiveMemory(memoryId, memory, options) {
+        throw new Error("Collective memory updates are not implemented.");
+    }
+
+    /**
+     * @param {string} memoryId
+     * @param {DEIndividualMemoryBase} personalization
+     * @returns {Promise<void>}
+     */
+    async assignMemoryToCharacter(memoryId, personalization) {
+        throw new Error("Memory assignment is not implemented.");
+    }
+
+    /**
+     * @param {string} memoryId
+     * @param {DEIndividualMemoryUpdate} personalization
+     * @returns {Promise<void>}
+     */
+    async updateAssignedMemoryToCharacter(memoryId, personalization) {
+        throw new Error("Memory assignment updates are not implemented.");
+    }
+
+    /**
      * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ACTUAL FUNCTIONALITY
      * @param {string} charId
      * @param {DEDatabaseIndividualSearchOptions} options
@@ -741,6 +778,10 @@ export class BaseDataManager {
             updateItem: this.updateItem.bind(this),
             destroyRecursive: this.destroyRecursive.bind(this),
             destroyItem: this.destroyItem.bind(this),
+            createCollectiveMemory: this.createCollectiveMemory.bind(this),
+            updateCollectiveMemory: this.updateCollectiveMemory.bind(this),
+            assignMemoryToCharacter: this.assignMemoryToCharacter.bind(this),
+            updateAssignedMemoryToCharacter: this.updateAssignedMemoryToCharacter.bind(this),
             searchIndividualMemory: this.searchIndividualMemory.bind(this),
             searchCollectiveMemory: this.searchCollectiveMemory.bind(this),
             getConversation: this.getConversation.bind(this),

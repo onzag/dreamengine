@@ -6210,8 +6210,9 @@ declare interface DEDatabaseSearchOptions {
      */
     complementThreshold?: "strong" | "medium" | "weak";
     /**
-     * Maximum number of conflicts or complements to return, if mustConflict or mustComplement is set. The default is unlimited.
-     * And will attempt to provide all the results that match the NLI evaluation from the filtered output
+     * Stop NLI evaluation once this many matches are found. Each batch requests at
+     * most the remaining number of matches. Rejections can require more comparisons.
+     * Zero skips NLI and returns no matches. Omit to evaluate the full selected page.
      */
     limitNLI?: number;
     type: "belief" | "event";
@@ -6219,6 +6220,10 @@ declare interface DEDatabaseSearchOptions {
     charIdsMustBeInvolved?: string[];
     /** Location ID associated with the memory, at least for events. */
     locationId?: string;
+    /**
+     * Location slot ID associated with the memory, at least for events. If locationId is also provided, the slot must be in that location.
+     */
+    locationSlotId?: string;
     /** Maximum results to take after embedding filtering and before NLI evaluation. */
     limit: number;
     /** Number of results to skip after embedding filtering and before NLI evaluation. */
@@ -6231,7 +6236,7 @@ declare interface DEDatabaseIndividualSearchOptions extends DEDatabaseSearchOpti
     learnedFromCharIds?: string;
 }
 
-declare interface DEDatabaseCollectiveMemorySearchResult {
+declare interface DECollectiveMemory {
     memoryId: string;
     memoryType: "belief" | "event";
     content: string;
@@ -6239,6 +6244,31 @@ declare interface DEDatabaseCollectiveMemorySearchResult {
     involvedCharacters: string[];
     tags: string[];
     locationId?: string;
+    locationSlotId?: string;
+    /**
+     * Optional freeform location name
+     */
+    locationName?: string;
+}
+
+declare interface DEIndividualMemoryBase {
+    /** Character who holds this memory. */
+    characterId: string;
+    confidence: number;
+    adquiredFrom: string;
+    learnedTime: DETimeDescription;
+    learnedAt: string;
+    learnedAtLocationId: string;
+    level: 1 | 2 | 3 | 4 | 5;
+}
+
+declare interface DEIndividualMemory extends DECollectiveMemory, DEIndividualMemoryBase {
+}
+
+/** The holder identifies the assignment. Only supplied personal details are changed. */
+declare type DEIndividualMemoryUpdate = Pick<DEIndividualMemoryBase, "characterId"> & Partial<DEIndividualMemoryBase>;
+
+declare interface DEDatabaseCollectiveMemorySearchResult extends DECollectiveMemory {
     /**
      * Average embedding rule score from 0 to 1, or the fraction of requested tags
      * and concepts matched when there are no embedding rules. Defaults to 1.
@@ -6266,13 +6296,27 @@ declare interface DEDatabaseSearchResult<T> {
     postNLIResultsCount: number;
 }
 
-declare interface DEDatabaseIndividualMemorySearchResult extends DEDatabaseCollectiveMemorySearchResult {
-    confidence: number;
-    learnedFromCharIds: string[];
+declare interface DEDatabaseIndividualMemorySearchResult extends DEDatabaseCollectiveMemorySearchResult, DEIndividualMemoryBase {
 }
 
 declare interface DEDatabaseMemoryFns {
-    /** Search the memories known to a specific character. */
+    /** Create a memory in the active transaction. Set noEmbedding to defer vector generation until rebuild. */
+    createCollectiveMemory(memory: Omit<DECollectiveMemory, "memoryId">, options?: { noEmbedding?: boolean }): Promise<string>;
+    /**
+     * Update supplied fields in the active transaction. Explicit undefined clears an optional location field.
+     * Only changed content regenerates the embedding. With noEmbedding, changed content clears it for rebuild.
+     */
+    updateCollectiveMemory(memoryId: string, memory: Partial<Omit<DECollectiveMemory, "memoryId">>, options?: { noEmbedding?: boolean }): Promise<void>;
+    /** Assign or update the holder's personal details in the active transaction. */
+    assignMemoryToCharacter(memoryId: string, personalization: DEIndividualMemoryBase): Promise<void>;
+    /** Update an existing holder in the active transaction. */
+    updateAssignedMemoryToCharacter(memoryId: string, personalization: DEIndividualMemoryUpdate): Promise<void>;
+    /**
+     * Search the memories known to a specific character. Search rank determines the
+     * page selected by limit and offset. With mustConflict or mustComplement, NLI
+     * evaluates and returns that page's matches in descending character confidence,
+     * preserving search rank for ties. Evaluation stops at limitNLI matches.
+     */
     searchIndividualMemory(charId: string, options: DEDatabaseIndividualSearchOptions): Promise<DEDatabaseSearchResult<DEDatabaseIndividualMemorySearchResult>>;
     /** Search the collective memory. */
     searchCollectiveMemory(options: DEDatabaseSearchOptions): Promise<DEDatabaseSearchResult<DEDatabaseCollectiveMemorySearchResult>>;

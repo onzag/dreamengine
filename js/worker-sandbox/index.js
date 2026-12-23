@@ -132,9 +132,10 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
     const pendingMainThreadCalls = new Map();
 
     const engine = new DEngine();
-    engine.setDataManager(new SQLiteBridge(createDatabaseController((method, args) =>
+    const databaseController = createDatabaseController((method, args) =>
         requestMainThreadCall("databaseCall", { method, args })
-    ), engine));
+    );
+    engine.setDataManager(new SQLiteBridge(databaseController, engine));
 
     const jsEngine = new DEJSEngine(engine, { resolver, listResolver });
     // Preview updates import scripts on their receiver. Keep those imports out of the game's execution order.
@@ -222,6 +223,29 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
 
         getInferenceSummary() {
             return engine.inferenceAdapter?.getSummary() ?? null;
+        },
+
+        /** @param {{databaseId: string, port: MessagePort}} args */
+        async rebuildMemoryEmbeddings({ databaseId, port }) {
+            // The wizard owns this connection and its transaction, independently of the game.
+            const block = new SQLiteBridge(databaseController, engine);
+            block.currentDatabaseId = databaseId;
+            const controller = new AbortController();
+            port.onmessage = () => controller.abort();
+            try {
+                const model = engine.inferenceAdapter?.getEmbeddingModelName();
+                if (!model) throw new Error("Configure an embedding model in Settings before prebuilding.");
+                let updated = false;
+                for await (const progress of block.rebuildMemoryEmbeddings(controller.signal)) {
+                    updated = true;
+                    port.postMessage(progress);
+                }
+                return { updated, model };
+            } catch (error) {
+                if (!controller.signal.aborted) throw error;
+            } finally {
+                port.close();
+            }
         },
 
         async initializeInferenceAdapter({ lang }) {

@@ -1,3 +1,5 @@
+import { millisecondsToTime } from "../util/time.js";
+
 /** @typedef {import("../inference/base.js").BaseInferenceAdapter} InferenceAdapter */
 
 /**
@@ -72,6 +74,10 @@ export function buildMemorySearch(options, charId, embedding) {
         filters.push("m.location_id = ?");
         params.push(options.locationId);
     }
+    if (options.locationSlotId !== undefined) {
+        filters.push("m.location_slot_id = ?");
+        params.push(options.locationSlotId);
+    }
     if (options.mustBeAbout !== undefined) {
         filters.push("EXISTS (SELECT 1 FROM json_each(m.concept_tags) WHERE value = ?)");
         params.push(options.mustBeAbout);
@@ -119,7 +125,7 @@ export function buildMemorySearch(options, charId, embedding) {
     const sql = `
         WITH scored AS ${embedding ? "MATERIALIZED" : ""} (
             SELECT m.memory_id, ${score} AS score
-                ${individual ? ", h.confidence, h.acquired_from" : ""}
+                ${individual ? ", h.character_id, h.confidence, h.acquired_from, h.learned_time, h.learned_at, h.learned_at_location_id, h.level" : ""}
             FROM collective_memory m
             ${individual ? "JOIN collective_memory_holders h USING (memory_id)" : ""}
             WHERE ${filters.join("\n              AND ")}
@@ -131,8 +137,8 @@ export function buildMemorySearch(options, charId, embedding) {
         )
         SELECT CAST(page.memory_id AS TEXT) AS memoryId, page.score,
                m.memory_type AS memoryType, m.content_raw AS content,
-               m.concept_tags, m.involved_characters, m.tags, m.location_id
-               ${individual ? ", page.confidence, page.acquired_from" : ""}
+               m.concept_tags, m.involved_characters, m.tags, m.location_id, m.location_slot_id, m.location_name
+               ${individual ? ", page.character_id, page.confidence, page.acquired_from, page.learned_time, page.learned_at, page.learned_at_location_id, page.level" : ""}
         FROM page JOIN collective_memory m USING (memory_id)
         ORDER BY page.score DESC, page.memory_id`;
     return { sql, params: [...scoreParams, ...params, options.limit + 1, options.offset] };
@@ -148,6 +154,8 @@ export function collectiveResult(row) {
         involvedCharacters: JSON.parse(row.involved_characters),
         tags: JSON.parse(row.tags),
         ...(row.location_id === null ? {} : { locationId: row.location_id }),
+        ...(row.location_slot_id === null ? {} : { locationSlotId: row.location_slot_id }),
+        ...(row.location_name === null ? {} : { locationName: row.location_name }),
         score: row.score,
     };
 }
@@ -156,18 +164,30 @@ export function collectiveResult(row) {
 export function individualResult(row) {
     return {
         ...collectiveResult(row),
+        characterId: row.character_id,
         confidence: row.confidence,
-        learnedFromCharIds: row.acquired_from === null ? [] : [row.acquired_from],
+        adquiredFrom: row.acquired_from,
+        learnedTime: millisecondsToTime(row.learned_time),
+        learnedAt: row.learned_at,
+        learnedAtLocationId: row.learned_at_location_id,
+        level: row.level,
     };
 }
 
 /**
- * @template {DEDatabaseCollectiveMemorySearchResult} T
+ * Evaluate the selected page after SQL limit and offset. Individual memories
+ * go to NLI in descending confidence order, preserving search order for ties.
+ * Request only enough candidates to fill the remaining slots. A rejected
+ * candidate opens a slot for the next batch until the page is exhausted.
+ * @template {DEDatabaseCollectiveMemorySearchResult & {confidence?: number}} T
  * @param {T[]} page
  * @param {DEDatabaseSearchOptions} options
- * @param {InferenceAdapter} adapter
+ * @param {InferenceAdapter | null | undefined} adapter
  */
 export async function filterByNLI(page, options, adapter) {
+    const limit = options.limitNLI ?? page.length;
+    if (!limit || !page.length) return [];
+    if (!adapter) throw new Error("NLI inference adapter is not available.");
     const ranges = adapter.getNLIRanges();
     /** @param {number} score @returns {"strong" | "medium" | "weak"} */
     function strength(score) {
@@ -176,30 +196,44 @@ export async function filterByNLI(page, options, adapter) {
         return "weak";
     }
 
-    const hypotheses = page.map(memory => memory.content);
-    const premises = new Set([options.mustConflict, options.mustComplement]);
-    for (const premise of premises) {
-        if (premise === undefined) continue;
-        const comparisons = await adapter.getNLIFor(premise, hypotheses, "always");
-        for (const comparison of comparisons) {
-            const memory = page[comparison.index];
-            if (premise === options.mustConflict) {
-                const score = Math.max(comparison.contradiction ?? 0, comparison.reverseContradiction ?? 0);
-                memory.conflictNumericScore = score;
-                memory.conflictScore = strength(score);
-            }
-            if (premise === options.mustComplement) {
-                const score = Math.max(comparison.entailment ?? 0, comparison.reverseEntailment ?? 0);
-                memory.complementNumericScore = score;
-                memory.complementScore = strength(score);
-            }
-        }
+    if (page[0]?.confidence !== undefined) {
+        page.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
     }
-
     const conflictThreshold = ranges[options.conflictThreshold ?? "strong"];
     const complementThreshold = ranges[options.complementThreshold ?? "strong"];
-    return page.filter(memory =>
-        (options.mustConflict === undefined || (memory.conflictNumericScore ?? -1) >= conflictThreshold) &&
-        (options.mustComplement === undefined || (memory.complementNumericScore ?? -1) >= complementThreshold)
-    );
+    const premises = new Set([options.mustConflict, options.mustComplement]);
+    /** @type {T[]} */
+    const matches = [];
+    let cursor = 0;
+    while (cursor < page.length && matches.length < limit) {
+        const remaining = limit - matches.length;
+        let batch = page.slice(cursor, cursor + remaining);
+        cursor += batch.length;
+        for (const premise of premises) {
+            if (premise === undefined || !batch.length) continue;
+            const hypotheses = batch.map(memory => memory.content);
+            const comparisons = await adapter.getNLIFor(premise, hypotheses, "always");
+            // Keep the original ranking even if the adapter returns comparisons out of order.
+            const accepted = new Set();
+            for (const comparison of comparisons) {
+                const memory = batch[comparison.index];
+                if (premise === options.mustConflict) {
+                    const score = Math.max(comparison.contradiction ?? 0, comparison.reverseContradiction ?? 0);
+                    if (score < conflictThreshold) continue;
+                    memory.conflictNumericScore = score;
+                    memory.conflictScore = strength(score);
+                }
+                if (premise === options.mustComplement) {
+                    const score = Math.max(comparison.entailment ?? 0, comparison.reverseEntailment ?? 0);
+                    if (score < complementThreshold) continue;
+                    memory.complementNumericScore = score;
+                    memory.complementScore = strength(score);
+                }
+                accepted.add(comparison.index);
+            }
+            batch = batch.filter((_, index) => accepted.has(index));
+        }
+        for (const memory of batch) matches.push(memory);
+    }
+    return matches;
 }
