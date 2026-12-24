@@ -657,6 +657,108 @@ export async function putNarrationInPerspective(DE, message, resolvedEmitter, re
     };
 }
 
+const speechPunctuation = new Map([
+    ["!", "exclamation"], ["?", "question"], [",", "short pause"], [".", "pause"], [";", "pause"],
+]);
+
+/**
+ * @typedef {{ text: string, heard: number, recognized: boolean }} SpeechWord
+ * @typedef {SpeechWord | string | DEConversationMessageFragmentIdentifier} SpeechPart
+ */
+
+/**
+ * Rank ordinary words across the whole message so sound and narration breaks
+ * don't affect rounding. Forced phrases and identifiers are always audible.
+ * @param {DEConversationMessageDialogueFragment[]} message
+ * @param {string[]} phrases
+ * @param {Record<string, number>} heardWords
+ * @param {number} fluency
+ */
+function recognizeSpeech(message, phrases, heardWords, fluency) {
+    const alternatives = phrases.map(phrase => phrase.trim()).filter(Boolean)
+        .sort((a, b) => b.length - a.length)
+        .map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const phrasePattern = alternatives.length ? new RegExp("(" + alternatives.join("|") + ")", "iu") : null;
+    /** @type {Map<DEConversationMessageDialogueFragmentText, SpeechPart[]>} */
+    const speech = new Map();
+    /** @type {SpeechWord[]} */
+    const words = [];
+    for (const fragment of message) {
+        if (fragment.type !== "dialogue") continue;
+        /** @type {SpeechPart[]} */
+        const parts = [];
+        speech.set(fragment, parts);
+        for (const inner of fragment.fragments) {
+            if (typeof inner !== "string") {
+                parts.push(inner);
+                continue;
+            }
+            const chunks = phrasePattern ? inner.split(phrasePattern) : [inner];
+            for (const [index, chunk] of chunks.entries()) {
+                if (index % 2) {
+                    parts.push(chunk);
+                    continue;
+                }
+                for (const text of chunk.match(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*|\s+|./gu) || []) {
+                    if (!text.trim() || speechPunctuation.has(text)) {
+                        parts.push(text);
+                        continue;
+                    }
+                    const key = text.toLowerCase();
+                    const heard = Object.prototype.hasOwnProperty.call(heardWords, key) ? heardWords[key] : 0;
+                    const word = { text, heard, recognized: false };
+                    if (/[\p{L}\p{N}]/u.test(text)) words.push(word);
+                    parts.push(word);
+                }
+            }
+        }
+    }
+
+    // Stable ordering keeps repeated views of the same line consistent.
+    words.sort((a, b) => b.heard - a.heard);
+    for (const word of words.slice(0, Math.max(0, Math.round(words.length * fluency)))) {
+        word.recognized = true;
+    }
+    return speech;
+}
+
+/**
+ * @param {SpeechPart[]} parts
+ * @param {string} label
+ * @param {DEConversationMessageDialogueFragment[]} output
+ */
+function appendMaskedSpeech(parts, label, output) {
+    /** @type {DEConversationMessageDialogueFragmentText | undefined} */
+    let dialogue;
+    let masking = false;
+    let space = "";
+    for (const part of parts) {
+        if (typeof part === "string" && !part.trim()) {
+            if (dialogue) space += part;
+            continue;
+        }
+        const punctuation = typeof part === "string" && speechPunctuation.get(part);
+        const masked = typeof part !== "string" && "recognized" in part && !part.recognized;
+        if (punctuation || masked) {
+            if (!masked || !masking) {
+                output.push({ type: "sound", text: punctuation || label, soundInfo: {} });
+            }
+            dialogue = undefined;
+            space = "";
+            masking = masked;
+            continue;
+        }
+        masking = false;
+        if (!dialogue) {
+            dialogue = { type: "dialogue", fragments: [] };
+            output.push(dialogue);
+        }
+        if (space) dialogue.fragments.push(space);
+        space = "";
+        dialogue.fragments.push(typeof part === "string" || "type" in part ? part : part.text);
+    }
+}
+
 /**
  * 
  * @param {DEObject} DE 
@@ -705,6 +807,8 @@ export async function putDialogueInPerspective(DE, language, message, resolvedEm
         const labelForRecognizedLanguage = `${language} speech`;
         const labelToUse = isRecognizedLanguage ? labelForRecognizedLanguage : labelForUnrecognizedLanguage;
 
+        const speech = percentFluency === 1 ? null : recognizeSpeech(message,
+            languageMatch.forcefullyRecognizedPhrases, languageMatch.heardWords, percentFluency);
         reprocessedMessage = [];
         for (const fragment of message) {
             if (fragment.type === "dialogue") {
@@ -723,6 +827,11 @@ export async function putDialogueInPerspective(DE, language, message, resolvedEm
                 // and then apply the fluency based on that, where the more times a word has been heard, the more likely it is to be recognized, and the less likely it is to be masked.
                 // but we need to aim for having our percentFluency met, they could have heard a lot of words, and still be zero fluency, so everything gets
                 // masked with the exception of the recognized phrases and the given punctuation
+                if (speech) {
+                    appendMaskedSpeech(speech.get(fragment) || [], labelToUse, reprocessedMessage);
+                } else {
+                    reprocessedMessage.push(fragment);
+                }
             } else {
                 reprocessedMessage.push(fragment);
             }

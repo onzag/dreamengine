@@ -563,13 +563,13 @@ export function convertContentToSimpleList(
             if (contentPart.type === "auditory-hallucination") {
                 if (inPerspectiveOfCharacterId === characterId) {
                     // they don't get information it was a hallucination, so we just show it as normal dialogue
-                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + ">: " + languageInfo + pieces.join(" "))) + onlyHeardBy);
+                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + ">" + languageInfo + ": " + pieces.join(" "))) + onlyHeardBy);
                 } else {
                     // they get information it was a hallucination, so we show it as such, they are most likely a telepathic observer or psychic observer, so they know it was a hallucination
                     finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + "> (auditory hallucination by " + name + "): " + languageInfo + pieces.join(" "))) + onlyHeardBy);
                 }
             } else {
-                finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<" + characterId + ":" + name + ">: " + languageInfo + pieces.join(" "))) + onlyHeardBy);
+                finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<" + characterId + ":" + name + ">" + languageInfo + ": " + pieces.join(" "))) + onlyHeardBy);
             }
         }
     }

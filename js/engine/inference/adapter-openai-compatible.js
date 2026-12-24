@@ -2257,6 +2257,7 @@ ${identifierInstruction}`);
      */
     async buildPrompt(DE, character, options) {
         const { description, externalDescription, relationships, states, lore, characterRules, worldRules, narrativeEffects } = options;
+        const commonLanguage = DE.utils.world.getCommonLanguage();
 
         const expressiveActiveStates = states.filter(s => s.expressive);
 
@@ -2302,11 +2303,17 @@ ${worldRules.map(rule => `RULE: ${rule}`).join("\n")}
                 options.likes.map(like => `- ${like}`).join("\n") : ""}${options.dislikes.length > 0 ? `\n\n# ${nameFormatted} Dislikes:\n\n` +
                     options.dislikes.map(dislike => `- ${dislike}`).join("\n") : ""}
 
-# Narration and Dialogue Examples:
+# Narration and Dialogue:
+
+${commonLanguage ? "The common language of the world is " + commonLanguage + ". Unless otherwise specified all spoken dialogue occurs in this language." : "The world has many diverse and rich languages. All spoken dialogue must specify the language being spoken."}
+
+Note that all dialogue must be written in english, regardless of the language being spoken.
+
+## Examples:
 \`\`\`
 *This is narration*
 
-${DE.utils.templates.formatCharacterName(character)}: This is spoken dialogue *${DE.utils.templates.formatCharacterName(character)} does something* this is more spoken dialogue
+${DE.utils.templates.formatCharacterName(character)} ${commonLanguage ? "" : " (in the language: english)"}: This is spoken dialogue *${DE.utils.templates.formatCharacterName(character)} does something* this is more spoken dialogue
 
 ${DE.utils.templates.formatCharacterName(character)} (thought): This is a thought.
 
