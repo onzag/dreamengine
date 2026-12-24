@@ -87,7 +87,7 @@ export default async function learnNames(engine) {
         }
         const messages = fragments.flatMap((fragment, index) => {
             const label = `[Fragment ${index + 1}]`;
-            return convertMessagesToSimpleList("objective", [{ ...fragment, unprocessed: true }], null)
+            return convertMessagesToSimpleList(engine.getDEObject(), "objective", [{ ...fragment, unprocessed: true }], null)
                 .map(message => ({ ...message, message: label + "\n" + message.message }));
         });
         if (messages.length === 0) {
@@ -162,7 +162,7 @@ export default async function learnNames(engine) {
                 `${index + 1} = ${fragment.storyMaster ? "Story Master" : fragment.characterId}`);
             const name = await ask("own-name-learn", ownSystem,
                 `Character ID: ${id} (species: ${deObject.characters[id].species})\nFragment authors by ID: ${authors.join(", ")}`,
-                [...convertMessagesToSimpleList("objective", context, null), ...messages],
+                [...convertMessagesToSimpleList(engine.getDEObject(), "objective", context, null), ...messages],
                 `What name, if any, has character ${id} come to believe is their own in the last story fragment?`,
                 ownNameGrammar,
             );

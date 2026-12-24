@@ -261,8 +261,8 @@ export async function talk(engine, character, options) {
     }) : character.schizophrenia?.objectiveEffectTrigger) || null);
 
     const session = engine.inferenceAdapter.inferNextStoryFragmentFor(engine.deObject, character, {
-        objectiveMessages: convertMessagesToSimpleList("objective", history.messages, null),
-        perceptionMessages: convertMessagesToSimpleList("perception", history.messages, character.id),
+        objectiveMessages: convertMessagesToSimpleList(engine.getDEObject(), "objective", history.messages, null),
+        perceptionMessages: convertMessagesToSimpleList(engine.getDEObject(), "perception", history.messages, character.id),
         perspective: characterPerspective,
         narrativeEffects,
         mute: character.voices.considerMute,

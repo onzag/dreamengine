@@ -52,7 +52,7 @@ export default async function calculatePostureChange(engine, character) {
         {
             system: systemPrompt,
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList("objective", lastCycle.messages, null),
+            messages: convertMessagesToSimpleList(engine.getDEObject(), "objective", lastCycle.messages, null),
             contextInfoAfter: null,
         },
     );

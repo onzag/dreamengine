@@ -300,13 +300,13 @@ export async function* getHistory(engine, character, options) {
                     (
                         (
                             isCharacterPerspective && (
-                            (!isOmnicientUser &&
-                                (
-                                    message.characterId &&
-                                    options.excludeFrom &&
-                                    options.excludeFrom.includes(message.characterId)
-                                )) || !message.perspectiveMessageByCharacterId[character.id] || message.perspectiveMessageByCharacterId[character.id].length === 0
-                        )
+                                (!isOmnicientUser &&
+                                    (
+                                        message.characterId &&
+                                        options.excludeFrom &&
+                                        options.excludeFrom.includes(message.characterId)
+                                    )) || !message.perspectiveMessageByCharacterId[character.id] || message.perspectiveMessageByCharacterId[character.id].length === 0
+                            )
                         )
                     )
                 ) {
@@ -424,6 +424,7 @@ export async function* getHistory(engine, character, options) {
 }
 
 /**
+ * @param {DEObject} deObject
  * @param {"objective" | "perception" | "display"} displayMode
  * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} content
  * @param {string} name
@@ -434,6 +435,7 @@ export async function* getHistory(engine, character, options) {
  * @returns {Array<string>}
  */
 export function convertContentToSimpleList(
+    deObject,
     displayMode,
     content,
     name,
@@ -442,10 +444,13 @@ export function convertContentToSimpleList(
     onlySeenByCharacterIdNames,
     inPerspectiveOfCharacterId,
 ) {
+    const commonLanguage = deObject.utils.world.getCommonLanguage();
+
     /**
      * @type {Array<string>}
      */
     const finalList = [];
+
     for (const contentPart of content) {
         if (contentPart.type === "narration" || contentPart.type === "thought") {
             let message = contentPart.type === "thought" ? "" : "*";
@@ -472,6 +477,60 @@ export function convertContentToSimpleList(
             // The stored fragments never contain these markers themselves.
             const pieces = [];
             const fragmentsToDisplay = (displayMode === "display" ? (contentPart.displayFragments ?? contentPart.perceivedFragments ?? contentPart.objectiveFragments) : displayMode === "perception" ? (contentPart.perceivedFragments ?? contentPart.objectiveFragments) : contentPart.objectiveFragments);
+
+            let languageInfo = "";
+            const isCommonLanguage = contentPart.language.toLowerCase().trim() === commonLanguage;
+            const isSoundsOnly = fragmentsToDisplay.every(fragment => fragment.type !== "dialogue");
+            if (contentPart.language !== "*" && !isSoundsOnly) {
+                if (inPerspectiveOfCharacterId) {
+                    const perspectiveCharacterState = deObject.stateFor[inPerspectiveOfCharacterId];
+                    const doesNotUnderstandAnyLanguage = perspectiveCharacterState && perspectiveCharacterState.languages.length === 0;
+                    if (doesNotUnderstandAnyLanguage) {
+                        const isAnimal = deObject.characters[inPerspectiveOfCharacterId].speciesType === "animal";
+                        if (isAnimal) {
+                            languageInfo = " (+ " + inPerspectiveOfCharacterId + " is an animal and incapable of understanding language) ";
+                        } else {
+                            languageInfo = " (+ " + inPerspectiveOfCharacterId + " is incapable of understanding language) ";
+                        }
+                    } else {
+                        const languageMatch = perspectiveCharacterState && perspectiveCharacterState.languages.find(lang => lang.name.toLowerCase() === contentPart.language.toLowerCase());
+                        if (languageMatch) {
+                            if (languageMatch.native) {
+                                if (isCommonLanguage) {
+                                    // No message
+                                } else {
+                                    languageInfo = " (in the language: " + contentPart.language + " which is the native tongue of " + inPerspectiveOfCharacterId + ") ";
+                                }
+                            } else if (languageMatch.fluency >= 0.9) {
+                                if (isCommonLanguage) {
+                                    // No message
+                                } else {
+                                    languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands completely) ";
+                                }
+                            } else if (languageMatch.fluency >= 0.7) {
+                                if (isCommonLanguage) {
+                                    // No message
+                                } else {
+                                    languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands well) ";
+                                }
+                            } else if (languageMatch.fluency >= 0.5) {
+                                languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands with some difficulty) ";
+                            } else if (languageMatch.fluency >= 0.3) {
+                                languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands with great difficulty) ";
+                            } else if (languageMatch.fluency >= 0.1) {
+                                languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " barely understands) ";
+                            } else {
+                                languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " does not understand) ";
+                            }
+                        } else {
+                            languageInfo = " (in a language not understood nor recognized by " + inPerspectiveOfCharacterId + ") ";
+                        }
+                    }
+                } else {
+                    languageInfo = " (in the language: " + contentPart.language + ") ";
+                }
+            }
+
             for (const fragment of fragmentsToDisplay) {
                 if (fragment.type === "sound") {
                     const text = (fragment.text || "").trim();
@@ -500,18 +559,17 @@ export function convertContentToSimpleList(
                 }
             }
 
-            
             const onlyHeardBy = onlySeenByCharacterIdNames?.length ? " (only heard by " + onlySeenByCharacterIdNames.join(", ") + ")" : "";
             if (contentPart.type === "auditory-hallucination") {
                 if (inPerspectiveOfCharacterId === characterId) {
                     // they don't get information it was a hallucination, so we just show it as normal dialogue
-                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + ">: " + pieces.join(" "))) + onlyHeardBy);
+                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + ">: " + languageInfo + pieces.join(" "))) + onlyHeardBy);
                 } else {
                     // they get information it was a hallucination, so we show it as such, they are most likely a telepathic observer or psychic observer, so they know it was a hallucination
-                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + "> (auditory hallucination by " + name + "): " + pieces.join(" "))) + onlyHeardBy);
+                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + "> (auditory hallucination by " + name + "): " + languageInfo + pieces.join(" "))) + onlyHeardBy);
                 }
             } else {
-                finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<" + characterId + ":" + name + ">: " + pieces.join(" "))) + onlyHeardBy);
+                finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<" + characterId + ":" + name + ">: " + languageInfo + pieces.join(" "))) + onlyHeardBy);
             }
         }
     }
@@ -519,14 +577,15 @@ export function convertContentToSimpleList(
 }
 
 /**
+ * @param {DEObject} deObject
  * @param {"objective" | "perception" | "display"} displayMode
  * @param {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>, name: string, storyMaster: boolean, characterId: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>} messages
  * @param {string | null} inPerspectiveOfCharacterId
  * @returns {Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>}
  */
-export function convertMessagesToSimpleList(displayMode, messages, inPerspectiveOfCharacterId) {
+export function convertMessagesToSimpleList(deObject, displayMode, messages, inPerspectiveOfCharacterId) {
     const accumulatedLists = messages.map(msg => {
-        return convertContentToSimpleList(displayMode, msg.content, msg.name, msg.characterId, msg.storyMaster, msg.onlySeenByCharacterIdNames, inPerspectiveOfCharacterId).map(message => {
+        return convertContentToSimpleList(deObject, displayMode, msg.content, msg.name, msg.characterId, msg.storyMaster, msg.onlySeenByCharacterIdNames, inPerspectiveOfCharacterId).map(message => {
             return {
                 message,
                 author: msg.name,

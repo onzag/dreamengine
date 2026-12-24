@@ -433,6 +433,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 contextInfoAfter: null,
                 remarkUnprocessedMessagesForAnalysis: false,
                 messages: options.addStory !== "none" ? convertMessagesToSimpleList(
+                    DE,
                     options.addStory,
                     messagesToAnalyze ? messagesToAnalyze.messages : [],
                     // if objective the perspective is null so it shows hallucinations as they are
@@ -724,6 +725,34 @@ export const deEngineUtilsFn = (DE, engine) => ({
         locationIsSafe(locationId) {
             return resolveLocation(DE, locationId)?.isSafe || false;
         },
+
+        getCommonLanguage: (threshold) => {
+            /**
+             * @type {{ [language: string]: number }}
+             */
+            const languagesMapBySpeakers = {};
+            const totalSpeakers = Object.values(DE.characters).length;
+
+            for (const char of Object.values(DE.stateFor)) {
+                for (const language of char.languages) {
+                    if (language.fluency >= 0.5) {
+                        const lowerTrimmed = language.name.toLowerCase().trim();
+                        languagesMapBySpeakers[lowerTrimmed] = (languagesMapBySpeakers[lowerTrimmed] || 0) + 1;
+                    }
+                }
+            }
+            const allCommonLanguageCandidates = Object.entries(languagesMapBySpeakers).filter(([language, speakers]) => speakers / totalSpeakers >= (threshold ?? 0.7));
+            // return the one with the most speakers, or null if none meet the threshold
+            let commonLanguage = null;
+            let maxSpeakers = 0;
+            for (const [language, speakers] of allCommonLanguageCandidates) {
+                if (speakers > maxSpeakers) {
+                    maxSpeakers = speakers;
+                    commonLanguage = language;
+                }
+            }
+            return commonLanguage;
+        }
     },
 
     characters: {
@@ -1383,10 +1412,11 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 for (const dialogueOrNarration of message.content) {
                     if (dialogueOrNarration.type === "dialogue" || (dialogueOrNarration.type === "auditory-hallucination" && (isOminicientUser || canReadThoughts || (emitterChar && emitterChar.id === participantChar.id)))) {
                         const resultOfDialogueInPerspectiveDisplayFragments = dialogueOrNarration.displayFragments ?
-                            await putDialogueInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                            await putDialogueInPerspective(DE, dialogueOrNarration.language, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
                         const resultOfDialogueInPerspectivePerceivedFragments = dialogueOrNarration.perceivedFragments ?
-                            await putDialogueInPerspective(DE, dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
-                        const resultOfDialogueInPerspectiveFragments = await putDialogueInPerspective(DE, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
+                            await putDialogueInPerspective(DE, dialogueOrNarration.language, dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                        const resultOfDialogueInPerspectiveFragments =
+                            await putDialogueInPerspective(DE, dialogueOrNarration.language, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
                         for (const newIdentifier of (resultOfDialogueInPerspectiveDisplayFragments || resultOfDialogueInPerspectivePerceivedFragments || resultOfDialogueInPerspectiveFragments).heardIdentifiers) {
                             if (!heardIdentifiers.some(id => id.type === newIdentifier.type && id.text === newIdentifier.text && id.identifiers.every(id => newIdentifier.identifiers.includes(id)))) {
                                 // this should also modify the DE.stateFor[participantId].heardIdentifiers array, since heardIdentifiers is a reference to that array
@@ -1404,7 +1434,8 @@ export const deEngineUtilsFn = (DE, engine) => ({
                             await putNarrationInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
                         const resultOfNarrationInPerspectivePerceivedFragments = dialogueOrNarration.perceivedFragments ?
                             await putNarrationInPerspective(DE, dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
-                        const resultOfNarrationInPerspectiveFragments = await putNarrationInPerspective(DE, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
+                        const resultOfNarrationInPerspectiveFragments =
+                            await putNarrationInPerspective(DE, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
                         perspectiveMessage.push({
                             ...dialogueOrNarration,
                             objectiveFragments: resultOfNarrationInPerspectiveFragments.fragments,
@@ -2927,6 +2958,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
         },
         renderNarration: (messages) => {
             const result = convertContentToSimpleList(
+                DE,
                 "objective",
                 [
                     {
@@ -2948,11 +2980,13 @@ export const deEngineUtilsFn = (DE, engine) => ({
         },
         renderDialogue: (messages) => {
             const result = convertContentToSimpleList(
+                DE,
                 "objective",
                 [
                     {
                         objectiveFragments: messages,
                         type: "dialogue",
+                        language: "*",
                     }
                 ],
                 "unknown",
@@ -2968,10 +3002,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const resolvedPerspective = resolveCharacter(DE, perspectiveCharacter ?? null) || null;
             return (await putNarrationInPerspective(DE, message, resolvedEmitter, resolvedPerspective, previouslyHeardIdentifiers ?? null)).fragments;
         },
-        putDialogueInPerspective: async (message, emitterCharacter, perspectiveCharacter, previouslyHeardIdentifiers) => {
+        putDialogueInPerspective: async (language, message, emitterCharacter, perspectiveCharacter, previouslyHeardIdentifiers) => {
             const resolvedEmitter = resolveCharacter(DE, emitterCharacter ?? null) || null;
             const resolvedPerspective = resolveCharacter(DE, perspectiveCharacter ?? null) || null;
-            return (await putDialogueInPerspective(DE, message, resolvedEmitter, resolvedPerspective, previouslyHeardIdentifiers ?? null)).fragments;
+            return (await putDialogueInPerspective(DE, language, message, resolvedEmitter, resolvedPerspective, previouslyHeardIdentifiers ?? null)).fragments;
         },
     },
 

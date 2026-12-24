@@ -224,9 +224,20 @@ declare interface DEMinimalCharacterReference {
      */
     groupBelonging: string[];
     /**
-     * TODO implement blindness properly
+     * Whether the character has any form of blindness, this is useful for characters that are visually impaired or have a disability that affects their vision
      */
     blindness: "partial-good" | "partial-bad" | "full" | "no";
+    /**
+     * The languages that the character can speak, by default
+     */
+    initialLanguages: string[] | Array<{ name: string; fluency: number; native: boolean }>;
+    /**
+     * The rate at which the character can acquire new languages, this is used to determine how quickly they can learn new languages and how well they can communicate with other characters that speak different languages
+     * use small values for more realism, even for babies or kids that learn language fast
+     * a value of 1.0 means the character can learn a new language almost instantly
+     * default 0.01
+     */
+    languageAdquisitionRate: number;
 }
 
 declare interface DEActionPromptInjection<TemplateType> {
@@ -2761,6 +2772,14 @@ declare interface DEStateForCharacter {
      * What the character believes their own name is
      */
     believedOwnName: string | null;
+    languages: Array<{
+        name: string;
+        fluency: number;
+        native: boolean;
+        recognized: true;
+        forcefullyRecognizedPhrases: Array<string>;
+        heardWords: Record<string, number>;
+    }>;
 }
 
 declare interface DELocationSlot {
@@ -3320,6 +3339,10 @@ declare interface DEConversationMessageHallucination {
      */
     voiceName: string;
     /**
+     * The language of the hallucination, this is used to determine if the character can understand it or not
+     */
+    language: string;
+    /**
      * The objective fragments of the dialogue, these are the fragments as they actually happened in the world
      */
     objectiveFragments: Array<DEConversationMessageDialogueFragment>;
@@ -3339,6 +3362,10 @@ declare interface DEConversationMessageHallucination {
 
 declare interface DEConversationMessageDialogue {
     type: "dialogue";
+    /**
+     * The language of the dialogue, this is used to determine if the character can understand it or not
+     */
+    language: string;
     /**
      * The objective fragments of the dialogue, these are the fragments as they actually happened in the world
      */
@@ -5191,6 +5218,13 @@ declare interface DEUtils {
         getDescriptionOfLocation(location: DELocation | string, inPerspectiveOf: DECompleteCharacterReference | string): Promise<string>;
         /** Describe a slot within a particular location, validating that it belongs there. */
         getDescriptionOfLocationSlot(location: DELocation | string, slot: DELocationSlot | string, inPerspectiveOf: DECompleteCharacterReference | string): Promise<string>;
+
+        /**
+         * Gets the common language of the world, this is useful for when you want to know what language the characters are speaking in the world
+         * if a language is not shared by at least 70% of the characters in the world, it will return null, otherwise it will return the language that is shared by at least 70% of the characters in the world
+         * you can modify the threshold by passing a number between 0 and 1, for example, if you want to know what language is shared by at least 50% of the characters in the world, you can pass 0.5 as the threshold
+         */
+        getCommonLanguage(threshold?: number): string | null;
     },
     characters: {
         /**
@@ -5806,6 +5840,7 @@ declare interface DEUtils {
          * @param previouslyHeardIdentifiers Identifiers the perspective character has already heard, so their names are preserved, or null.
          */
         putDialogueInPerspective(
+            language: string,
             message: Array<DEConversationMessageDialogueFragment>,
             emitterCharacter: DECompleteCharacterReference | string | null,
             perspectiveCharacter: DECompleteCharacterReference | string | null,

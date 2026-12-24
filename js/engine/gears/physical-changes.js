@@ -44,7 +44,7 @@ export default async function calculatePhysicalChanges(engine) {
         perspective: "story-master",
     });
 
-    const messagesToAnalyze = convertMessagesToSimpleList("objective", lastCycleMessagesInfo.messages, null);
+    const messagesToAnalyze = convertMessagesToSimpleList(engine.getDEObject(), "objective", lastCycleMessagesInfo.messages, null);
 
     const currentLocationInfo = "# Current location:\n\n" + location.name + "\n\n" +
         "## Current location description:\n\n" + location.description + "\n\n" +

@@ -660,6 +660,7 @@ export async function putNarrationInPerspective(DE, message, resolvedEmitter, re
 /**
  * 
  * @param {DEObject} DE 
+ * @param {string} language
  * @param {Array<DEConversationMessageDialogueFragment>} message 
  * @param {DECompleteCharacterReference | null} resolvedEmitter 
  * @param {DECompleteCharacterReference | null} resolvedPerspectiveCharacter 
@@ -669,14 +670,67 @@ export async function putNarrationInPerspective(DE, message, resolvedEmitter, re
  *    heardIdentifiers: Array<DEConversationMessageFragmentIdentifier>
  * }>}
  */
-export async function putDialogueInPerspective(DE, message, resolvedEmitter, resolvedPerspectiveCharacter, previouslyHeardIdentifiers) {
+export async function putDialogueInPerspective(DE, language, message, resolvedEmitter, resolvedPerspectiveCharacter, previouslyHeardIdentifiers) {
     /** @type {Array<DEConversationMessageDialogueFragment>} */
     const fragments = [];
 
+    let reprocessedMessage = message;
+
     const actualHeardIdentifiers = [...(previouslyHeardIdentifiers || [])];
 
+    
+    if (resolvedPerspectiveCharacter && resolvedEmitter) {
+        // TODO this might also be able to tackle deafness
+        const languageMatch = DE.stateFor[resolvedPerspectiveCharacter.id]?.languages?.find(l => l.name === language) || {
+            fluency: 0,
+            name: language,
+            native: false,
+            recognized: false,
+            forcefullyRecognizedPhrases: [],
+            heardWords: {},
+        };
+
+        const isRecognizedLanguage = languageMatch.recognized;
+        // will mark it as "human speech" or "dragon speech" instead of "foreign speech" for non recognized languages
+        // if it is recognized it will use the name of the language instead, "elven speech" or "dwarven speech" or "english speech" or "spanish speech" etc...
+        const markItAsOtherSpeciesSpeechGenerally = !isRecognizedLanguage && resolvedEmitter.species !== resolvedPerspectiveCharacter.species;
+        // the amount of words that will be recognized
+        let percentFluency = languageMatch.fluency;
+        if (percentFluency >= 0.9) {
+            // treat high fluency as fully fluent
+            percentFluency = 1;
+        }
+
+        const labelForUnrecognizedLanguage = markItAsOtherSpeciesSpeechGenerally ? `${resolvedEmitter.species} speech` : "foreign speech";
+        const labelForRecognizedLanguage = `${language} speech`;
+        const labelToUse = isRecognizedLanguage ? labelForRecognizedLanguage : labelForUnrecognizedLanguage;
+
+        reprocessedMessage = [];
+        for (const fragment of message) {
+            if (fragment.type === "dialogue") {
+                // find potential phrases that are to be recognized from forcefullyRecognizedPhrases and split the text
+                // then we take the split text, and wherever it is a recognized phrase we leave it as it is
+                // also we will also convert ! and ? to sounds labeled "exclamation" and "question", commas become short pause, and periods and ; become "pause"
+                // every other text will become sound [labelToUse]
+                // so for example if the text is "Hello, how are <you:character-10>? <You:character-10> need some treats!" and the recognized phrases are ["treat"].
+                // and say they are a dog so they don't recognize that at all [human speech] [short pause] [human speech] <character-10:you> [question] <character-10:you> [human speech] treat [human speech] [exclamation]
+                // note the syntax in the example is [sounds] and <id:identifiers> and the plain text is just text
+                // yes the s added another piece of human speech, but that is fine, it is just a small detail
+                // it's funny to see that it picked up the phrase from a partial text, so say the word is cat, and the text is cattle it will still pick it up, that is on purpose
+                // it can cause confusion but that is exactly how you hear things when you don't know the language, you might pick up a word from a partial text and think it is something else, so it is realistic
+                // we need to however take priority on full matches, so if we have both "cat" and "cattle" as recognized phrases, and the text is "cattle", it will pick up "cattle" instead of "cat"
+                // then we need to apply the fluency and mask words, you can use heardWords to see what words have been heard and how many times.
+                // and then apply the fluency based on that, where the more times a word has been heard, the more likely it is to be recognized, and the less likely it is to be masked.
+                // but we need to aim for having our percentFluency met, they could have heard a lot of words, and still be zero fluency, so everything gets
+                // masked with the exception of the recognized phrases and the given punctuation
+            } else {
+                reprocessedMessage.push(fragment);
+            }
+        }
+    }
+
     // first let's process the dialogue fragments first, to accumulate the heard identifiers
-    for (const fragment of message) {
+    for (const fragment of reprocessedMessage) {
         if (fragment.type === "sound") {
             fragments.push(fragment);
         } else if (fragment.type === "dialogue") {

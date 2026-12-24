@@ -104,6 +104,7 @@ export default async function calculateBondsChange(engine, character) {
             ], null),
             contextInfoBefore: null,
             messages: convertMessagesToSimpleList(
+                engine.deObject,
                 "perception",
                 allUnprocessedMessages.messages,
                 character.id
