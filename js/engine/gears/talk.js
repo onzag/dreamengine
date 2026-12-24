@@ -240,7 +240,7 @@ export async function talk(engine, character, options) {
         includeRejectedMessages: false,
         msgLimit: "ALL",
         useExponentialShrinkingSelectiveContextWindowStrategy: true,
-        perspective: "character",
+        perspective: "average-observer",
     });
 
     /**
@@ -261,7 +261,7 @@ export async function talk(engine, character, options) {
     }) : character.schizophrenia?.objectiveEffectTrigger) || null);
 
     const session = engine.inferenceAdapter.inferNextStoryFragmentFor(engine.deObject, character, {
-        objectiveMessages: convertMessagesToSimpleList(engine.getDEObject(), "objective", history.messages, null),
+        objectiveMessages: convertMessagesToSimpleList(engine.getDEObject(), "objective", history.messages, character.id),
         perceptionMessages: convertMessagesToSimpleList(engine.getDEObject(), "perception", history.messages, character.id),
         perspective: characterPerspective,
         narrativeEffects,

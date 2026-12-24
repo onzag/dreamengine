@@ -22,6 +22,7 @@ article { display: flex; align-items: flex-start; gap: 2vh; min-height: 14vh; }
 article[data-type="thought"] { --accent: #b9d9ff; background: rgba(105, 160, 210, .09); }
 article[data-type="auditory-hallucination"] { --accent: #e2c6ff; border-radius: .7vh; background: rgba(135, 80, 190, .14); box-shadow: 0 0 1.6vh .3vh rgba(166, 105, 218, .28); }
 .hallucination-label { margin-bottom: .6vh; color: #e2c6ff; font-size: 2vh; }
+.language-label { margin-bottom: .4vh; color: var(--accent); font-size: 2vh; overflow-wrap: anywhere; }
 .body { flex: 1; min-width: 0; }
 .thought-label { display: inline-block; max-width: 100%; margin-bottom: .6vh; padding: .25vh .8vh; border: 1px solid rgba(150, 195, 235, .35); border-radius: .4vh; background: rgba(105, 160, 210, .14); font-size: 2vh; line-height: 1.4; color: #b9d9ff; overflow-wrap: anywhere; }
 .speaker { width: 14vh; flex: 0 0 14vh; }
@@ -39,7 +40,7 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
 .identifier:empty { display: none; }
 </style><article><div class="speaker" hidden>
 <app-game-tooltip align-with="top"><app-world-image default-image="./images/default-profile.png" aria-hidden="true"></app-world-image></app-game-tooltip>
-<div class="name"></div></div><div class="body"><div class="thought-label" hidden>Thinking...</div><div class="hallucination-label" hidden></div><div class="text" aria-label="Message"></div></div></article>`;
+<div class="name"></div></div><div class="body"><div class="thought-label" hidden>Thinking...</div><div class="hallucination-label" hidden></div><div class="language-label" hidden></div><div class="text" aria-label="Message"></div></div></article>`;
         this.text = /** @type {HTMLElement} */ (this.root.querySelector('.text'));
         /** @type {DEPerspective | null} */
         this.currentPerspective = null;
@@ -107,7 +108,8 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
         const renderedFragments = !dialogue ? narrationKey(content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments)
             : (content.displayFragments ?? content.perceivedFragments ?? content.objectiveFragments).map(fragment => [fragment.type,
                 fragment.type === 'sound' ? [fragment.text, fragment.soundInfo?.sound?.replacement] : narrationKey(fragment.fragments)]);
-        const key = JSON.stringify([selectionKey, message.id, speaker.name, displayType, label, renderedFragments]);
+        const language = dialogue && content.language && content.language !== '*' ? content.language : '';
+        const key = JSON.stringify([selectionKey, message.id, speaker.name, displayType, label, language, renderedFragments]);
         if (key === this.contentKey) { this.resume(); return; }
         this.contentKey = key;
         this.pause();
@@ -117,6 +119,9 @@ app-game-tooltip, app-world-image { display: block; width: 14vh; height: 14vh; }
         const hallucinationLabel = /** @type {HTMLElement} */ (this.root.querySelector('.hallucination-label'));
         hallucinationLabel.textContent = label;
         hallucinationLabel.hidden = !label;
+        const languageLabel = /** @type {HTMLElement} */ (this.root.querySelector('.language-label'));
+        languageLabel.textContent = language;
+        languageLabel.hidden = !language;
         const thoughtLabel = /** @type {HTMLElement} */ (this.root.querySelector('.thought-label'));
         thoughtLabel.hidden = content.type !== 'thought';
         this.text.setAttribute('aria-label', content.type === 'thought' ? 'Thought' : 'Message');

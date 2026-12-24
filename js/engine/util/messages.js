@@ -479,9 +479,10 @@ export function convertContentToSimpleList(
             const fragmentsToDisplay = (displayMode === "display" ? (contentPart.displayFragments ?? contentPart.perceivedFragments ?? contentPart.objectiveFragments) : displayMode === "perception" ? (contentPart.perceivedFragments ?? contentPart.objectiveFragments) : contentPart.objectiveFragments);
 
             let languageInfo = "";
-            const isCommonLanguage = contentPart.language.toLowerCase().trim() === commonLanguage;
             const isSoundsOnly = fragmentsToDisplay.every(fragment => fragment.type !== "dialogue");
-            if (contentPart.language !== "*" && !isSoundsOnly) {
+            const language = contentPart.language;
+            if (language && language !== "*" && !isSoundsOnly) {
+                const isCommonLanguage = language.toLowerCase().trim() === commonLanguage;
                 if (inPerspectiveOfCharacterId) {
                     const perspectiveCharacterState = deObject.stateFor[inPerspectiveOfCharacterId];
                     const doesNotUnderstandAnyLanguage = perspectiveCharacterState && perspectiveCharacterState.languages.length === 0;
@@ -493,7 +494,7 @@ export function convertContentToSimpleList(
                             languageInfo = " (+ " + inPerspectiveOfCharacterId + " is incapable of understanding language) ";
                         }
                     } else {
-                        const languageMatch = perspectiveCharacterState && perspectiveCharacterState.languages.find(lang => lang.name.toLowerCase() === contentPart.language.toLowerCase());
+                        const languageMatch = perspectiveCharacterState && perspectiveCharacterState.languages.find(lang => lang.name.toLowerCase() === language.toLowerCase());
                         if (languageMatch) {
                             if (languageMatch.native) {
                                 if (isCommonLanguage) {
@@ -561,7 +562,7 @@ export function convertContentToSimpleList(
 
             const onlyHeardBy = onlySeenByCharacterIdNames?.length ? " (only heard by " + onlySeenByCharacterIdNames.join(", ") + ")" : "";
             if (contentPart.type === "auditory-hallucination") {
-                if (inPerspectiveOfCharacterId === characterId) {
+                if (inPerspectiveOfCharacterId === characterId && (displayMode === "perception" || displayMode === "display")) {
                     // they don't get information it was a hallucination, so we just show it as normal dialogue
                     finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + ">" + languageInfo + ": " + pieces.join(" "))) + onlyHeardBy);
                 } else {
@@ -598,6 +599,24 @@ export function convertMessagesToSimpleList(deObject, displayMode, messages, inP
 }
 
 /**
+ * @typedef {Object} GetStoryFragmentOptions
+ * @property {string[] | null} [excludeFrom] - an array of character ids to exclude from the history, if any, otherwise null
+ * @property {boolean | null} [includeRejectedMessages] - whether to include rejected messages in the history, if any, otherwise null
+ * @property {"ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE" | "ALL_UNTIMED_MESSAGES_UNTIL_FIRST_TIMED_MESSAGE" | "ALL"} msgLimit - the limit of messages to include in the history
+ * @property {boolean} [useExponentialShrinkingSelectiveContextWindowStrategy] - whether to use the exponential shrinking selective context window strategy, if any, otherwise false
+ * @property {boolean} [enrichedMode] - whether to use enriched mode, if any, otherwise false
+ * @property {"character" | "story-master" | "average-observer"} perspective - the perspective to use for the history
+ * character: they get all the messages that they were among their senses including their own thoughts; this is the main mechanism to get the history, recommended to use to render objective, lyrical and perception from
+ * that character's perspective, including their own thoughts and hallucinations, but no private messages from other characters.
+ * 
+ * story-master: they get all the messages in the history, everything included, including the thoughts of all characters. With this you are most certainly not
+ * using the perception or lyrical mode rendering.
+ * 
+ * average-observer: they get a neutral perspective of the history, all public messages, but no thoughts or hallucinations, and no private messages. With this mode
+ * it is not recommended to use the perception or lyrical mode rendering, but rather the objective mode rendering.
+ */
+
+/**
  * Returns a chunk of the history for the character up to the specified depth, if the depth
  * is 0, returns all history.
  * 
@@ -606,17 +625,7 @@ export function convertMessagesToSimpleList(deObject, displayMode, messages, inP
  * 
  * @param {import("../index.js").DEngine} engine
  * @param {DECompleteCharacterReference} character
- * @param {{
- *   excludeFrom?: string[] | null,
- *   includeRejectedMessages?: boolean | null,
- *   msgLimit:
- *      "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE" |
- *      "ALL_UNTIMED_MESSAGES_UNTIL_FIRST_TIMED_MESSAGE" |
- *      "ALL",
- *   useExponentialShrinkingSelectiveContextWindowStrategy?: boolean,
- *   enrichedMode?: boolean,
- *   perspective: "character" | "story-master" | "average-observer"
- * }} options
+ * @param {GetStoryFragmentOptions} options
  * @returns {Promise<DEStoryFragment>}
  */
 export async function getStoryFragment(engine, character, options) {

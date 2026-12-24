@@ -61,6 +61,15 @@ engine.exports = {
                 },
                 sounds: {},
             }),
+            initialLanguages: [
+                {
+                    fluency: 1,
+                    name: "english",
+                    native: true,
+                },
+            ],
+            // dema language adquisition rate is absurd, him being a robot
+            languageAdquisitionRate: 0.01,
             script: engine.script,
             deductiveness: 0.8,
             inquisitiveness: 0.9,

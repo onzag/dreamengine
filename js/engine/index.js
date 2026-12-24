@@ -70,6 +70,8 @@ export function repairPotentialUserWithDefaults(character) {
         unknownName: character.unknownName || "Unknown Creature",
         unknownSelfName: character.unknownSelfName || "Unnamed Creature",
         startsWithoutName: typeof character.startsWithoutName === "boolean" ? character.startsWithoutName : false,
+        initialLanguages: character.initialLanguages?.length ? character.initialLanguages : ["english"],
+        languageAdquisitionRate: character.languageAdquisitionRate ?? 0.0001,
         scriptGivenId: character.scriptGivenId || "",
         attention: typeof character.attention === "number" ? character.attention : 0,
 
@@ -132,6 +134,8 @@ export function createCharacterFromUser(user) {
         attention: user.attention || 0,
         unknownName: user.species === "human" ? "Stranger" : "Unknown Creature",
         startsWithoutName: user.startsWithoutName || false,
+        initialLanguages: user.initialLanguages?.length ? user.initialLanguages : ["english"],
+        languageAdquisitionRate: user.languageAdquisitionRate ?? 0.0001,
         unknownSelfName: user.unknownSelfName || (user.species === "human" ? "Unnamed Person" : "Unnamed Creature"),
         adventurousness: 0,
         antagonism: 0,
@@ -2475,5 +2479,11 @@ function initialCharacterState(char) {
         primaryEmotion: "neutral",
         heardIdentifiers: [],
         believedOwnName: char.startsWithoutName ? null : char.name,
+        languages: (char.initialLanguages ?? []).map(language => ({
+            ...(typeof language === "string" ? { name: language, native: true, fluency: 1 } : language),
+            recognized: true,
+            forcefullyRecognizedPhrases: [],
+            heardWords: {},
+        })),
     };
 }

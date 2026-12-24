@@ -762,7 +762,7 @@ function appendMaskedSpeech(parts, label, output) {
 /**
  * 
  * @param {DEObject} DE 
- * @param {string} language
+ * @param {string | null} language
  * @param {Array<DEConversationMessageDialogueFragment>} message 
  * @param {DECompleteCharacterReference | null} resolvedEmitter 
  * @param {DECompleteCharacterReference | null} resolvedPerspectiveCharacter 
@@ -781,7 +781,7 @@ export async function putDialogueInPerspective(DE, language, message, resolvedEm
     const actualHeardIdentifiers = [...(previouslyHeardIdentifiers || [])];
 
     
-    if (resolvedPerspectiveCharacter && resolvedEmitter) {
+    if (language !== null && resolvedPerspectiveCharacter && resolvedEmitter) {
         // TODO this might also be able to tackle deafness
         const languageMatch = DE.stateFor[resolvedPerspectiveCharacter.id]?.languages?.find(l => l.name === language) || {
             fluency: 0,

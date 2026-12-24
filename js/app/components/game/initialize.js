@@ -95,7 +95,7 @@ export async function initializeNewGame(game) {
             stealth, perception, attractiveness, charisma,
             tier, tierValue, apparentTier, apparentTierValue, powerGrowthRate,
             species, speciesType, race, groupBelonging, initialClothing, initialClothingFitment,
-            blindness
+            blindness, initialLanguages, languageAdquisitionRate
         ] = await Promise.all([
             cfg('user.name'), cfg('user.sex'), cfg('user.gender'),
             cfg('user.heightCm'), cfg('user.weightKg'), cfg('user.ageYears'),
@@ -106,7 +106,7 @@ export async function initializeNewGame(game) {
             cfg('user.stealth'), cfg('user.perception'), cfg('user.attractiveness'), cfg('user.charisma'),
             cfg('user.tier'), cfg('user.tierValue'), cfg('user.apparentTier'), cfg('user.apparentTierValue'), cfg('user.powerGrowthRate'),
             cfg('user.species'), cfg('user.speciesType'), cfg('user.race'), cfg('user.groupBelonging'), cfg('user.initialClothing'), cfg('user.initialClothingFitment'),
-            cfg('user.blindness')
+            cfg('user.blindness'), cfg('user.initialLanguages'), cfg('user.languageAdquisitionRate')
         ]);
 
         const actualInitialClothing = initialClothing || "auto";
@@ -120,6 +120,8 @@ export async function initializeNewGame(game) {
             script: "",
             scriptGivenId: "",
             unknownName: (species || 'human') ? "Stranger" : "Unknown Creature",
+            unknownSelfName: "Unnamed Creature",
+            startsWithoutName: false,
             name: game.getAttribute('character-name') || name || 'Unnamed Dreamer',
             attention: 0.5,
             metadata: {
@@ -158,6 +160,8 @@ export async function initializeNewGame(game) {
             race: race || null,
             groupBelonging: groupBelonging || [],
             blindness: blindness || "no",
+            initialLanguages: initialLanguages?.length ? initialLanguages : ["english"],
+            languageAdquisitionRate: languageAdquisitionRate ?? 0.0001,
         };
 
     }

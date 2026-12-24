@@ -221,7 +221,7 @@ export function generateGrammarForVoice(charNameFormatted, languageNotCommon, fo
             : `root ::= ${JSON.stringify(charNameFormatted + inTheLanguageClause + ": ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
         thought: `root ::= ${JSON.stringify(charNameFormatted + " (thought): ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
         extraCharsNarrative: 0,
-        extraCharsDialogue: charNameFormatted.length + 2,
+        extraCharsDialogue: charNameFormatted.length + inTheLanguageClause.length + 2,
         extraCharsThought: charNameFormatted.length + " (thought): ".length,
     };
 }

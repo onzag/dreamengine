@@ -235,7 +235,7 @@ declare interface DEMinimalCharacterReference {
      * The rate at which the character can acquire new languages, this is used to determine how quickly they can learn new languages and how well they can communicate with other characters that speak different languages
      * use small values for more realism, even for babies or kids that learn language fast
      * a value of 1.0 means the character can learn a new language almost instantly
-     * default 0.01
+     * default 0.0001 (0.01%)
      */
     languageAdquisitionRate: number;
 }
@@ -3363,9 +3363,9 @@ declare interface DEConversationMessageHallucination {
 declare interface DEConversationMessageDialogue {
     type: "dialogue";
     /**
-     * The language of the dialogue, this is used to determine if the character can understand it or not
+     * The language of the dialogue, or null for a nonverbal reaction without a language.
      */
-    language: string;
+    language: string | null;
     /**
      * The objective fragments of the dialogue, these are the fragments as they actually happened in the world
      */
@@ -5840,7 +5840,7 @@ declare interface DEUtils {
          * @param previouslyHeardIdentifiers Identifiers the perspective character has already heard, so their names are preserved, or null.
          */
         putDialogueInPerspective(
-            language: string,
+            language: string | null,
             message: Array<DEConversationMessageDialogueFragment>,
             emitterCharacter: DECompleteCharacterReference | string | null,
             perspectiveCharacter: DECompleteCharacterReference | string | null,

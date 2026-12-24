@@ -151,6 +151,23 @@ class Settings extends HTMLElement {
                     input-data-location="user.groupBelonging"
                     input-enforce-lowercase="true"
                 ></app-overlay-list-input>
+                <app-overlay-list-input
+                    label="Languages"
+                    input-placeholder="Default if empty: English (native)"
+                    title="Your character speaks every language you add as a native speaker. If you leave the list empty, English is the default native language."
+                    input-data-location="user.initialLanguages"
+                    input-enforce-lowercase="true"
+                ></app-overlay-list-input>
+                <app-overlay-input
+                    label="Language Acquisition Rate"
+                    title="How quickly your character learns languages. The default is 0.01%. At 100%, learning is almost instant."
+                    input-data-location="user.languageAdquisitionRate"
+                    input-placeholder="0.01"
+                    input-type="number"
+                    input-default-value="0.0001"
+                    input-number-step="0.01"
+                    input-is-percentage="true"
+                ></app-overlay-input>
                 <app-overlay-select
                     label="Sex"
                     input-options='["male", "female", "intersex", "none"]'
