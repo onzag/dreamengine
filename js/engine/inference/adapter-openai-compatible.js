@@ -148,9 +148,11 @@ function hallucinationSpeaker(voiceName) {
  * @param {SpokenLanguage} language
  * @param {SpokenLanguage[]} languages
  */
-function dialogueLanguageGuidance({ name, native, fluency }, languages) {
-    const instructions = [`The character is speaking ${name}.`];
-    if (name.trim().toLowerCase() !== "english") {
+function dialogueLanguageGuidance({ name, native, fluency, sign }, languages) {
+    const instructions = [sign
+        ? `This dialogue takes place in sign language (${name}). Render the signed meaning as direct dialogue in English. In action beats use "signs" instead of "says". Sounds can accompany signing and use the usual bracket tags.`
+        : `The character is speaking ${name}.`];
+    if (!sign && name.trim().toLowerCase() !== "english") {
         instructions.push("This is the language within the story. Render every spoken word in English.");
     }
     instructions.push(fluency >= 0.9 ? "Fluency is excellent. Use natural, idiomatic English."
@@ -159,8 +161,8 @@ function dialogueLanguageGuidance({ name, native, fluency }, languages) {
         : fluency >= 0.3 ? "Fluency is poor. Use short phrases, limited vocabulary and frequent grammatical mistakes."
         : fluency >= 0.1 ? "Fluency is very limited. Use isolated words and hesitant, incomplete phrases."
         : "Fluency is minimal. Rely on a few familiar words or memorized expressions.");
-    if (!native) {
-        const motherTongue = languages.find(other => other.native);
+    if (!native && !sign) {
+        const motherTongue = languages.find(other => other.native && !other.sign);
         instructions.push(motherTongue
             ? `Let the speaker's native ${motherTongue.name} subtly influence the rhythm and phrasing of their accent.`
             : "Convey a non-native accent subtly through rhythm and phrasing.");
@@ -171,7 +173,7 @@ function dialogueLanguageGuidance({ name, native, fluency }, languages) {
 /**
  * @param {DEObject} DE
  * @param {DECompleteCharacterReference} character
- * @param {import('./base.js').StoryFragmentStep & {primaryEmotion: string, emotionalRange: string[], languageNotCommon: string | null, languageGuidance: string}} options
+ * @param {import('./base.js').StoryFragmentStep & {primaryEmotion: string, emotionalRange: string[], dialoguePrefix: string, signLanguage: boolean, languageGuidance: string}} options
  * @param {boolean} includeThirdPersonBeat
  * @param {boolean} soundOnly - Whether the dialogue should be sound-only
  * @returns {Promise<string>}
@@ -180,17 +182,20 @@ async function buildNextMessageInstructions(DE, character, options, includeThird
     const instructions = [];
 
     const formattedCharacterName = DE.utils.templates.formatCharacterName(character);
+    const { dialoguePrefix: prefix, signLanguage } = options;
+    const signed = signLanguage && !soundOnly;
 
     if (options.type === "auditory-hallucination") {
-        const speaker = hallucinationSpeaker(options.voiceName);
-        instructions.push(`Write exactly one line beginning with "${speaker}: ". Only ${formattedCharacterName} hears ${options.voiceName}. Write from the voice's perspective and leave the listener's response for the next fragment.`);
+        instructions.push(`Write exactly one line beginning with "${prefix}: ". Only ${formattedCharacterName} ${signed ? "sees" : "hears"} ${options.voiceName}. Write from the voice's perspective and leave the character's response for the next fragment.`);
         instructions.push(`Let this description guide the voice's personality, behavior, and delivery: ${options.voiceDescription}`);
         instructions.push("The voice has no physical presence. It can comment on the scene or draw attention to a person or object, but it cannot touch anything, change the surroundings, or decide how anyone reacts.");
         instructions.push(soundOnly
             ? "Use square-bracketed voice tags for a nonverbal reaction. Omit spoken words and spelled-out sounds."
+            : signed ? "Write what the character sees the hallucinated figure sign."
             : "Write what the listener hears the voice say.");
+        if (!soundOnly && options.languageGuidance) instructions.push(options.languageGuidance);
         instructions.push(includeThirdPersonBeat
-            ? "You may insert one brief third-person beat between phrases or tags on the same line, wrapped in asterisks. Describe only a perceived cue, such as a whisper seeming to come from beside someone."
+            ? "You may insert one brief third-person beat between phrases or tags on the same line, wrapped in asterisks. Describe only a perceived cue, such as " + (signed ? "a hesitation in the figure's hand movements." : "a whisper seeming to come from beside someone.")
             : "Omit action beats and asterisks.");
         instructions.push(buildVoiceTagInstructions({ ...options, primaryEmotion: null }, soundOnly));
         return `# Write the next message like this\n\n${instructions.join(" ")}`;
@@ -207,13 +212,12 @@ async function buildNextMessageInstructions(DE, character, options, includeThird
                 instructions.push(`Keep the line short and stop after the tags. Use only space-separated voice tags after the speaker prefix, with no narration or asterisks. Example format: ${formattedCharacterName}: [stressed] [scream]`);
             }
         } else {
-            const prefix = options.languageNotCommon ? `${formattedCharacterName} (in the language: ${options.languageNotCommon})` : formattedCharacterName;
-            instructions.push(`Write EXACTLY ONE line spoken aloud by ${formattedCharacterName}, beginning with "${prefix}:". Write that single line only and then stop: never write "${prefix}:" a second time, never start another dialogue line, and never continue onto a new line.`);
+            instructions.push(`Write EXACTLY ONE line ${signed ? "signed" : "spoken aloud"} by ${formattedCharacterName}, beginning with "${prefix}:". Write that single line only and then stop: never write "${prefix}:" a second time, never start another dialogue line, and never continue onto a new line.`);
             if (options.languageGuidance) instructions.push(options.languageGuidance);
             if (includeThirdPersonBeat) {
-                instructions.push(`You may interrupt the spoken dialogue with one brief third-person action beat wrapped in asterisks, as in: ${prefix}: spoken words *${formattedCharacterName} acts* more spoken words. Asterisks are used EXCLUSIVELY to wrap a complete third-person action sentence, never for emphasis, bold text, pauses, or sound effects. Short cues such as pauses or sounds are written as bracket tags (e.g. [pause]), never with asterisks. Do not narrate on a separate line or describe another character's actions, thoughts, or feelings.`);
+                instructions.push(`You may interrupt the dialogue with one brief third-person action beat wrapped in asterisks, as in: ${prefix}: words *${formattedCharacterName} acts* more words. Asterisks are used EXCLUSIVELY to wrap a complete third-person action sentence, never for emphasis, bold text, pauses, or sound effects. Short cues such as pauses or sounds are written as bracket tags (e.g. [pause]), never with asterisks. Do not narrate on a separate line or describe another character's actions, thoughts, or feelings.`);
             } else {
-                instructions.push("Use spoken dialogue only, without action beats or asterisks. Pauses and sounds are still written as bracket tags such as [pause], never with asterisks.");
+                instructions.push("Use dialogue only, without action beats or asterisks. Pauses and sounds are still written as bracket tags such as [pause], never with asterisks.");
             }
         }
         instructions.push(buildVoiceTagInstructions(options, soundOnly));
@@ -265,7 +269,7 @@ export function buildVoiceTagInstructions(options, soundOnly = false) {
     const instructions = [];
 
     if (options.forcedMode) {
-        instructions.push(`Start the ${soundOnly ? "sound-only reaction" : "spoken dialogue"} with the voice mode tag [${options.forcedMode}].\n`);
+        instructions.push(`Start the ${soundOnly ? "sound-only reaction" : "dialogue"} with the voice mode tag [${options.forcedMode}].\n`);
     } else {
         if (options.availableModes.length > 0) {
             instructions.push(`Optionally use one relevant voice mode tag from ${formatVoiceTags(options.availableModes)}.`);
@@ -304,7 +308,7 @@ export function buildVoiceTagInstructions(options, soundOnly = false) {
         instructions.push("Do not use [sound tags] as they are not applicable in the next dialogue.");
     }
 
-    instructions.push("To indicate a pause in speech, write the bracket tag [pause] (or [short pause], [medium pause], [long pause] for length). Always write pauses as bracket tags â€” never as *pause* with asterisks, since asterisks are reserved for third-person action sentences.");
+    instructions.push("Use [pause], [short pause], [medium pause] or [long pause] for pauses. Reserve asterisks for third-person action sentences.");
 
     return instructions.join("\n");
 }
@@ -871,7 +875,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 type: "string",
                 enum: languages.map(language => language.name),
                 description: "Choose the reply language for this turn based on the conversation, listener and character's abilities.\n" +
-                    languages.map(language => `${language.name}: ${Math.round(language.fluency * 100)}% fluent${language.native ? " (native)" : ""}`).join("\n"),
+                    languages.map(language => `${language.name}${language.sign ? " (sign language)" : ""}: ${Math.round(language.fluency * 100)}% fluent${language.native ? " (native)" : ""}`).join("\n"),
             };
         }
         const trigger = delusionTrigger?.trim();
@@ -1586,7 +1590,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         // will be the instruction built from the first step the caller sends.
         const primed = await requestInstruction(true);
         const language = primed.language;
-        const languageNotCommon = language && language.name.trim().toLowerCase() !== DE.utils.world.getCommonLanguage()
+        const languageNotCommon = language && (language.sign || language.name.trim().toLowerCase() !== DE.utils.world.getCommonLanguage())
             ? language.name : null;
         const languageGuidance = language && (languageNotCommon || language.fluency < 0.9)
             ? dialogueLanguageGuidance(language, languages) : "";
@@ -1602,6 +1606,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             emotionalRange: primed.emotionalRange,
             baseVoiceLabel: primed.baseVoiceLabel ?? availableVoices[0].label,
             language: language?.name ?? null,
+            signLanguage: language?.sign ?? false,
             delusionTriggered: primed.delusionTriggered,
         };
         /** @type {string | undefined} */
@@ -1612,21 +1617,28 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         const name = DE.utils.templates.formatCharacterName(character);
         while (step !== null) {
             if (!step) throw new Error("Send a fragment step or null after priming.");
-            const includeBeat = (step.type === "dialogue" || step.type === "auditory-hallucination") && Math.random() < step.thirdPersonBeatChance;
-            const forceSounds = step.type === "dialogue" && !language;
+            const dialogueStep = step.type === "dialogue" || step.type === "auditory-hallucination" ? step : null;
+            const includeBeat = dialogueStep !== null && Math.random() < dialogueStep.thirdPersonBeatChance;
+            const forceSounds = dialogueStep !== null && !language;
             if (forceSounds && !warnedAboutMissingLanguage) {
                 console.warn(`Character ${character.id} has no available languages. Forcing sound-only dialogue this turn.`);
                 warnedAboutMissingLanguage = true;
             }
-            const soundOnly = forceSounds || ((step.type === "dialogue" || step.type === "auditory-hallucination") && Math.random() < step.soundsOnlyChance);
+            const soundOnly = forceSounds || (dialogueStep !== null && Math.random() < dialogueStep.soundsOnlyChance);
+            const speaker = step.type === "auditory-hallucination" ? hallucinationSpeaker(step.voiceName) : name;
+            const voice = generateGrammarForVoice(speaker,
+                dialogueStep && !soundOnly ? languageNotCommon : null,
+                dialogueStep?.forcedMode ?? null,
+                selection.signLanguage
+            );
             let instruction = await buildNextMessageInstructions(DE, character, {
                 ...step,
                 ...selection,
-                languageNotCommon,
+                dialoguePrefix: voice.dialoguePrefix,
                 languageGuidance,
             }, includeBeat, soundOnly);
             if (firstFragment) {
-                const speech = !language ? "has no spoken language" : {
+                const speech = !language ? "has no language" : selection.signLanguage ? "communicates by signing" : {
                     "physically-always": "is physically unable to speak",
                     "physically-now": "is currently physically unable to speak",
                     "physically-usually-not-now": "is usually physically unable to speak but can speak now",
@@ -1638,7 +1650,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 const reason = step.muteReasoning ? ` (${step.muteReasoning})` : "";
                 const dialogue = !language && !step.willNotGenerateDialogue ? "The character can only make nonverbal sounds"
                     : step.type === "auditory-hallucination"
-                    ? `${name} will ${step.willNotGenerateDialogue ? "have no" : "have"} spoken dialogue`
+                    ? `${name} will ${step.willNotGenerateDialogue ? "have no" : "have"} dialogue`
                     : step.willNotGenerateDialogue ? "There will be no dialogue" : "There will be dialogue";
                 instruction = `With the selected voice "${selection.baseVoiceLabel}", ${name} ${speech}${reason}. ${dialogue} this turn.\n\n${instruction}`;
                 firstFragment = false;
@@ -1654,11 +1666,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 chatMessages.push({ role: "user", content: instruction });
             }
 
-            const speaker = step.type === "auditory-hallucination" ? hallucinationSpeaker(step.voiceName) : name;
-            const voice = generateGrammarForVoice(speaker,
-                step.type === "dialogue" && !soundOnly ? languageNotCommon : null,
-                step.type === "dialogue" || step.type === "auditory-hallucination" ? step.forcedMode : null
-            );
             const grammar = step.type === "narration" ? voice.narrative : voice[step.type === "auditory-hallucination" ? "dialogue" : step.type];
             const padding = { narration: voice.extraCharsNarrative, dialogue: voice.extraCharsDialogue, thought: voice.extraCharsThought };
             const reply = await firstInferenceResult(this.runInference(model, chatMessages, fragmentOptions, [{
@@ -1678,11 +1685,15 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             chatMessages.push(forceSounds ? { ...reply, content: reply.content.slice(0, prefixLength) + content } : reply);
             const previousAction = step.followingAction ?? null;
             if (step.type === "dialogue" || step.type === "auditory-hallucination") {
-                const parsed = await parseDialogue(DE, content, character, step.voice);
+                const dialogue = {
+                    language: selection.language,
+                    signLanguage: selection.signLanguage,
+                    objectiveFragments: await parseDialogue(DE, content, character, step.voice),
+                };
                 if (step.type === "auditory-hallucination") {
-                    step = yield { type: "auditory-hallucination", voiceName: step.voiceName, language: "*", objectiveFragments: parsed };
+                    step = yield { type: "auditory-hallucination", voiceName: step.voiceName, ...dialogue };
                 } else {
-                    step = yield { type: "dialogue", language: selection.language, objectiveFragments: parsed };
+                    step = yield { type: "dialogue", ...dialogue };
                 }
             } else {
                 const parsed = await parseNarration(DE, content, character);
@@ -1891,7 +1902,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                             continue;
                         }
                         const instruction = part.type === "dialogue"
-                            ? "Return the words the viewpoint character hears in this objective speech. Keep them as direct speech."
+                            ? fragment.signLanguage
+                                ? "Return the meaning of the signs the viewpoint character sees as direct dialogue in English."
+                                : "Return the words the viewpoint character hears in this objective speech. Keep them as direct speech."
                             : "Describe this objective dialogue beat as perceived. Keep it brief.";
                         const perceived = yield* perceive(part.fragments, instruction, effects.length > 0 && (part.type === "narration" || affectDialogue));
                         perceivedFragments.push(perceived === part.fragments ? part : { ...part, fragments: perceived });

@@ -66,6 +66,8 @@ engine.exports = {
                     fluency: 1,
                     name: "english",
                     native: true,
+                    sign: false,
+                    recognized: true,
                 },
             ],
             // dema language adquisition rate is absurd, him being a robot

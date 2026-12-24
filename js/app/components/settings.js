@@ -1,4 +1,5 @@
 import './overlay.js';
+import './profile-languages.js';
 import "./profile-image.js";
 import "./diffusion/image-edit.js";
 import { playCancelSound, playConfirmSound, playHoverSound, playPauseSound } from '../sound.js';
@@ -6,6 +7,8 @@ import { supportedLanguages, supportedLanguageNames } from '../localization/inde
 import { INFERENCE_ADAPTERS } from '../../engine/inference/all.js';
 import { VOICE_ADAPTERS } from '../../engine/voice/all.js';
 import './voice/test.js';
+
+const settingsFields = 'app-overlay-input, app-overlay-select, app-profile-image, app-overlay-list-input, app-overlay-input-boolean, app-profile-languages';
 
 class Settings extends HTMLElement {
     constructor() {
@@ -42,7 +45,7 @@ class Settings extends HTMLElement {
         // @ts-expect-error
         this.root.querySelector('app-overlay').addEventListener('confirm', () => {
             // check everything is valid
-            const someInvalid = Array.from(this.root.querySelectorAll('app-overlay-input, app-overlay-select')).some(inputComponent => {
+            const someInvalid = Array.from(this.root.querySelectorAll('app-overlay-input, app-overlay-select, app-profile-languages')).some(inputComponent => {
                 // @ts-expect-error
                 return inputComponent.hasErrorsPresent();
             });
@@ -151,13 +154,7 @@ class Settings extends HTMLElement {
                     input-data-location="user.groupBelonging"
                     input-enforce-lowercase="true"
                 ></app-overlay-list-input>
-                <app-overlay-list-input
-                    label="Languages"
-                    input-placeholder="Default if empty: English (native)"
-                    title="Your character speaks every language you add as a native speaker. If you leave the list empty, English is the default native language."
-                    input-data-location="user.initialLanguages"
-                    input-enforce-lowercase="true"
-                ></app-overlay-list-input>
+                <app-profile-languages></app-profile-languages>
                 <app-overlay-input
                     label="Language Acquisition Rate"
                     title="How quickly your character learns languages. The default is 0.01%. At 100%, learning is almost instant."
@@ -317,6 +314,13 @@ class Settings extends HTMLElement {
                     label="Blindness"
                     title="A value representing how blind your character is. Higher means more blind. This will affect deeply the perceptive capabilities of your character"
                     input-data-location="user.blindness"
+                    input-options='["no", "partial-good", "partial-bad", "full"]'
+                    input-default-value="no"
+                ></app-overlay-select>
+                <app-overlay-select
+                    label="Deafness"
+                    title="How much hearing loss your character has."
+                    input-data-location="user.deafness"
                     input-options='["no", "partial-good", "partial-bad", "full"]'
                     input-default-value="no"
                 ></app-overlay-select>
@@ -770,7 +774,7 @@ class Settings extends HTMLElement {
      */
     onCheckForUnsavedChanges(onceDoneFn, onceDoneFnNoResistance, resistanceAppliedFn, onAllowFn, onceCancelFn) {
         let hasUnsavedChanges = false;
-        this.root.querySelectorAll('app-overlay-input, app-overlay-select, app-profile-image, app-overlay-list-input, app-overlay-input-boolean').forEach(inputComponent => {
+        this.root.querySelectorAll(settingsFields).forEach(inputComponent => {
             // @ts-ignore
             if (inputComponent.hasBeenModified()) {
                 hasUnsavedChanges = true;
@@ -811,7 +815,7 @@ class Settings extends HTMLElement {
 
         await this.pendingAdapterSettings;
 
-        await Promise.all(Array.from(this.root.querySelectorAll('app-overlay-input, app-overlay-select, app-profile-image, app-overlay-list-input, app-overlay-input-boolean')).map(inputComponent =>
+        await Promise.all(Array.from(this.root.querySelectorAll(settingsFields)).map(inputComponent =>
             // @ts-ignore
             inputComponent.saveValueToUserData()
         ));

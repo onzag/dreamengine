@@ -94,7 +94,7 @@ import { DEngine } from "../index.js";
  */
 
 /**
- * @typedef {{primaryEmotion: DEEmotionNames, emotionalRange: DEEmotionNames[], baseVoiceLabel: string, language: string | null, delusionTriggered: boolean}} StoryFragmentEmotions
+ * @typedef {{primaryEmotion: DEEmotionNames, emotionalRange: DEEmotionNames[], baseVoiceLabel: string, language: string | null, signLanguage: boolean, delusionTriggered: boolean}} StoryFragmentEmotions
  */
 
 /**

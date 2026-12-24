@@ -119,6 +119,7 @@ export function repairPotentialUserWithDefaults(character) {
         tierValue: typeof character.tierValue === "number" ? character.tierValue : 100,
         weightKg: typeof character.weightKg === "number" ? character.weightKg : 70,
         blindness: character.blindness === "full" || character.blindness === "partial-good" || character.blindness === "partial-bad" || character.blindness === "no" ? character.blindness : "no",
+        deafness: character.deafness === "full" || character.deafness === "partial-good" || character.deafness === "partial-bad" || character.deafness === "no" ? character.deafness : "no",
     });
 }
 
@@ -244,6 +245,7 @@ export function createCharacterFromUser(user) {
             base: { mute: false, description: "", modes: [], sounds: [] },
         },
         blindness: user.blindness || "no",
+        deafness: user.deafness || "no",
     }
 }
 
@@ -2480,7 +2482,7 @@ function initialCharacterState(char) {
         heardIdentifiers: [],
         believedOwnName: char.startsWithoutName ? null : char.name,
         languages: (char.initialLanguages ?? []).map(language => ({
-            ...(typeof language === "string" ? { name: language, native: true, fluency: 1 } : language),
+            ...(typeof language === "string" ? { name: language, native: true, fluency: 1, sign: false } : language),
             recognized: true,
             forcefullyRecognizedPhrases: [],
             heardWords: {},

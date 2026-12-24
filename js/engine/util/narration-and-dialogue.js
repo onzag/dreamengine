@@ -763,6 +763,7 @@ function appendMaskedSpeech(parts, label, output) {
  * 
  * @param {DEObject} DE 
  * @param {string | null} language
+ * @param {boolean} isSignLanguage
  * @param {Array<DEConversationMessageDialogueFragment>} message 
  * @param {DECompleteCharacterReference | null} resolvedEmitter 
  * @param {DECompleteCharacterReference | null} resolvedPerspectiveCharacter 
@@ -772,7 +773,7 @@ function appendMaskedSpeech(parts, label, output) {
  *    heardIdentifiers: Array<DEConversationMessageFragmentIdentifier>
  * }>}
  */
-export async function putDialogueInPerspective(DE, language, message, resolvedEmitter, resolvedPerspectiveCharacter, previouslyHeardIdentifiers) {
+export async function putDialogueInPerspective(DE, language, isSignLanguage, message, resolvedEmitter, resolvedPerspectiveCharacter, previouslyHeardIdentifiers) {
     /** @type {Array<DEConversationMessageDialogueFragment>} */
     const fragments = [];
 
@@ -780,10 +781,9 @@ export async function putDialogueInPerspective(DE, language, message, resolvedEm
 
     const actualHeardIdentifiers = [...(previouslyHeardIdentifiers || [])];
 
-    
-    if (language !== null && resolvedPerspectiveCharacter && resolvedEmitter) {
+    if (language !== null && resolvedPerspectiveCharacter && resolvedEmitter && resolvedPerspectiveCharacter.id !== resolvedEmitter.id) {
         // TODO this might also be able to tackle deafness
-        const languageMatch = DE.stateFor[resolvedPerspectiveCharacter.id]?.languages?.find(l => l.name === language) || {
+        const languageMatch = DE.stateFor[resolvedPerspectiveCharacter.id]?.languages?.find(l => l.name === language && l.sign === isSignLanguage) || {
             fluency: 0,
             name: language,
             native: false,
@@ -795,7 +795,9 @@ export async function putDialogueInPerspective(DE, language, message, resolvedEm
         const isRecognizedLanguage = languageMatch.recognized;
         // will mark it as "human speech" or "dragon speech" instead of "foreign speech" for non recognized languages
         // if it is recognized it will use the name of the language instead, "elven speech" or "dwarven speech" or "english speech" or "spanish speech" etc...
+        // for sign language it will use "foreign sign language" or "elven sign language" or "dwarven sign language" or "english sign language" or "spanish sign language" etc...
         const markItAsOtherSpeciesSpeechGenerally = !isRecognizedLanguage && resolvedEmitter.species !== resolvedPerspectiveCharacter.species;
+
         // the amount of words that will be recognized
         let percentFluency = languageMatch.fluency;
         if (percentFluency >= 0.9) {
@@ -803,8 +805,9 @@ export async function putDialogueInPerspective(DE, language, message, resolvedEm
             percentFluency = 1;
         }
 
-        const labelForUnrecognizedLanguage = markItAsOtherSpeciesSpeechGenerally ? `${resolvedEmitter.species} speech` : "foreign speech";
-        const labelForRecognizedLanguage = `${language} speech`;
+        const labelForUnrecognizedLanguage = isSignLanguage ? "foreign sign language" : (markItAsOtherSpeciesSpeechGenerally ? `${resolvedEmitter.species} speech` : "foreign speech");
+        // it is expected that the language for sign languages already say that it is sign language, so we don't need to add that to the label
+        const labelForRecognizedLanguage = isSignLanguage ? language : `${language} speech`;
         const labelToUse = isRecognizedLanguage ? labelForRecognizedLanguage : labelForUnrecognizedLanguage;
 
         const speech = percentFluency === 1 ? null : recognizeSpeech(message,
@@ -836,6 +839,25 @@ export async function putDialogueInPerspective(DE, language, message, resolvedEm
                 reprocessedMessage.push(fragment);
             }
         }
+    }
+
+    if (resolvedEmitter && resolvedPerspectiveCharacter && resolvedEmitter.id === resolvedPerspectiveCharacter.id) {
+        // this fluidity will be a second trigger application that will cause
+        // random letters to be dropped and replaced with a ~ right in the text, many syllabes or pieces, specially consonants will be dropped, and the more fluidity the less will be dropped, and the less fluidity the more will be dropped
+        // deafness also has no exceptions other than pause sounds, and it can drop whole sounds as [inaudible]
+        // doesn't matter what it is, if it is a sound it can drop it
+        // deafness will also mask things as [inaudible] if it drops too much text then it will just mark the whole thing as inaudible
+        let deafnessFluidity = 1;
+        if (resolvedPerspectiveCharacter.deafness !== "no") {
+            deafnessFluidity = resolvedPerspectiveCharacter.deafness === "partial-good" ? 0.9 : (resolvedPerspectiveCharacter.deafness === "partial-bad" ? 0.5 : 0);
+        }
+
+        // it is important to prevent [inaudible] [inaudible] from coming together, just merge those two into one unique sound
+        // [inaudible] [inaudible] [inaudible] should become [inaudible]
+        // [inaudible] hel~ ho~ are y~ (is acceptable)
+        const deafnessMaskLabelToUse = "inaudible";
+
+        // Note that if isSignLanguage is true, then we will not apply deafness masking of the ~ kind to the text itself and only apply it to the sounds.
     }
 
     // first let's process the dialogue fragments first, to accumulate the heard identifiers

@@ -481,17 +481,19 @@ export function convertContentToSimpleList(
             let languageInfo = "";
             const isSoundsOnly = fragmentsToDisplay.every(fragment => fragment.type !== "dialogue");
             const language = contentPart.language;
-            if (language && language !== "*" && !isSoundsOnly) {
-                const isCommonLanguage = language.toLowerCase().trim() === commonLanguage;
+            if (characterId && language && language !== "*" && !isSoundsOnly) {
+                const isCommonLanguage = language.toLowerCase().trim() === commonLanguage && !contentPart.signLanguage;
+                const isSignLanguage = contentPart.signLanguage;
+                const languageType = isSignLanguage ? "sign language" : "language";
                 if (inPerspectiveOfCharacterId) {
                     const perspectiveCharacterState = deObject.stateFor[inPerspectiveOfCharacterId];
                     const doesNotUnderstandAnyLanguage = perspectiveCharacterState && perspectiveCharacterState.languages.length === 0;
                     if (doesNotUnderstandAnyLanguage) {
                         const isAnimal = deObject.characters[inPerspectiveOfCharacterId].speciesType === "animal";
                         if (isAnimal) {
-                            languageInfo = " (+ " + inPerspectiveOfCharacterId + " is an animal and incapable of understanding language) ";
+                            languageInfo = " (+ " + inPerspectiveOfCharacterId + " is an animal and incapable of understanding " + languageType + ") ";
                         } else {
-                            languageInfo = " (+ " + inPerspectiveOfCharacterId + " is incapable of understanding language) ";
+                            languageInfo = " (+ " + inPerspectiveOfCharacterId + " is incapable of understanding " + languageType + ") ";
                         }
                     } else {
                         const languageMatch = perspectiveCharacterState && perspectiveCharacterState.languages.find(lang => lang.name.toLowerCase() === language.toLowerCase());
@@ -500,35 +502,35 @@ export function convertContentToSimpleList(
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the language: " + contentPart.language + " which is the native tongue of " + inPerspectiveOfCharacterId + ") ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which is the native tongue of " + inPerspectiveOfCharacterId + ") ";
                                 }
                             } else if (languageMatch.fluency >= 0.9) {
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands completely) ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands completely) ";
                                 }
                             } else if (languageMatch.fluency >= 0.7) {
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands well) ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands well) ";
                                 }
                             } else if (languageMatch.fluency >= 0.5) {
-                                languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands with some difficulty) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands with some difficulty) ";
                             } else if (languageMatch.fluency >= 0.3) {
-                                languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands with great difficulty) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands with great difficulty) ";
                             } else if (languageMatch.fluency >= 0.1) {
-                                languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " barely understands) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " barely understands) ";
                             } else {
-                                languageInfo = " (in the language: " + contentPart.language + " which " + inPerspectiveOfCharacterId + " does not understand) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " does not understand) ";
                             }
                         } else {
-                            languageInfo = " (in a language not understood nor recognized by " + inPerspectiveOfCharacterId + ") ";
+                            languageInfo = " (in a " + languageType + " not understood nor recognized by " + inPerspectiveOfCharacterId + ") ";
                         }
                     }
                 } else {
-                    languageInfo = " (in the language: " + contentPart.language + ") ";
+                    languageInfo = " (in the " + languageType + ": " + contentPart.language + ") ";
                 }
             }
 

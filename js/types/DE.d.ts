@@ -228,9 +228,19 @@ declare interface DEMinimalCharacterReference {
      */
     blindness: "partial-good" | "partial-bad" | "full" | "no";
     /**
+     * Whether the character has any form of deafness, this is useful for characters that are hearing impaired or have a disability that affects their hearing
+     */
+    deafness: "partial-good" | "partial-bad" | "full" | "no";
+    /**
      * The languages that the character can speak, by default
      */
-    initialLanguages: string[] | Array<{ name: string; fluency: number; native: boolean }>;
+    initialLanguages: string[] | Array<{
+        name: string;
+        fluency: number;
+        native: boolean;
+        recognized: true;
+        sign: boolean;
+    }>;
     /**
      * The rate at which the character can acquire new languages, this is used to determine how quickly they can learn new languages and how well they can communicate with other characters that speak different languages
      * use small values for more realism, even for babies or kids that learn language fast
@@ -2774,10 +2784,30 @@ declare interface DEStateForCharacter {
     believedOwnName: string | null;
     languages: Array<{
         name: string;
+        /**
+         * Whether it is a sign language or not
+         */
+        sign: boolean;
+        /**
+         * How fluent the character is in this language, from 0 to 1, higher means more fluent, for example, a character with a fluency of 1 is a native speaker, while a character with a fluency of 0.5 is a beginner speaker
+         */
         fluency: number;
+        /**
+         * Whether the character is a native speaker of this language or not, this is useful for determining how well the character can understand and speak the language, for example, a native speaker will have a better understanding of idioms and slang, while a non-native speaker may struggle with them
+         */
         native: boolean;
+        /**
+         * Whether they can recognize the language when they hear or see it
+         * it is always true because that is the point of this list
+         */
         recognized: true;
+        /**
+         * Whether the character can read and write in this language, this is useful for determining how well the character can communicate in writing, for example, a character that can read and write in a language will be able to understand written instructions and signs, while a character that cannot read or write in a language may struggle with them
+         */
         forcefullyRecognizedPhrases: Array<string>;
+        /**
+         * All the words that the character has heard in this language and how many times they have heard them, this is useful for determining how well the character can understand and speak the language, for example, a character that has heard a word many times will be more likely to understand it when they hear it again
+         */
         heardWords: Record<string, number>;
     }>;
 }
@@ -3339,9 +3369,13 @@ declare interface DEConversationMessageHallucination {
      */
     voiceName: string;
     /**
-     * The language of the hallucination, this is used to determine if the character can understand it or not
+     * The language of the hallucination, or null for a nonverbal reaction without a language.
      */
-    language: string;
+    language: string | null;
+    /**
+     * Whether the hallucination is in sign language, which may affect how it is perceived by characters who can or cannot understand sign language
+     */
+    signLanguage: boolean;
     /**
      * The objective fragments of the dialogue, these are the fragments as they actually happened in the world
      */
@@ -3366,6 +3400,10 @@ declare interface DEConversationMessageDialogue {
      * The language of the dialogue, or null for a nonverbal reaction without a language.
      */
     language: string | null;
+    /**
+     * Whether the dialogue is in sign language, which may affect how it is perceived by characters who can or cannot understand sign language
+     */
+    signLanguage: boolean;
     /**
      * The objective fragments of the dialogue, these are the fragments as they actually happened in the world
      */
@@ -5841,6 +5879,7 @@ declare interface DEUtils {
          */
         putDialogueInPerspective(
             language: string | null,
+            isSignLanguage: boolean,
             message: Array<DEConversationMessageDialogueFragment>,
             emitterCharacter: DECompleteCharacterReference | string | null,
             perspectiveCharacter: DECompleteCharacterReference | string | null,

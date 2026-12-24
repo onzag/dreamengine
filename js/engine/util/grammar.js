@@ -182,7 +182,9 @@ export function generateNarrativeGrammar(paragraphs) {
  * @param {string} charNameFormatted
  * @param {string | null} languageNotCommon - if the character speaks a language that is not the common language of the world, this should be the name of that language; otherwise, it should be null
  * @param {string | null} forcedMode
+ * @param {boolean} [signLanguage]
  * @returns {{
+ *   dialoguePrefix: string;
  *   narrative: string;
  *   dialogue: string,
  *   thought: string,
@@ -191,7 +193,7 @@ export function generateNarrativeGrammar(paragraphs) {
  *   extraCharsThought: number;
  * }}
  */
-export function generateGrammarForVoice(charNameFormatted, languageNotCommon, forcedMode) {
+export function generateGrammarForVoice(charNameFormatted, languageNotCommon, forcedMode, signLanguage = false) {
     // Portable "any character" tail. We avoid the GBNF `.` wildcard / `.+`
     // because vLLM's structured-outputs backend (xgrammar) does not support it
     // and crashes compiling the grammar (surfaced as a streamed HTTP 500). Both
@@ -209,19 +211,19 @@ export function generateGrammarForVoice(charNameFormatted, languageNotCommon, fo
         }
     }
 
-    let inTheLanguageClause = "";
-    if (languageNotCommon) {
-        inTheLanguageClause = ` (in the language: ${languageNotCommon})`;
-    }
+    const dialoguePrefix = languageNotCommon
+        ? `${charNameFormatted} (in the ${signLanguage ? "sign language" : "language"}: ${languageNotCommon})`
+        : charNameFormatted;
     
     return {
         narrative: `root ::= "*" [^\\n] [^\\n] [^\\n] [^\\n] [^\\n] [^\\n] [^\\n] [^\\n] [^\\n] [^\\n] ANY+\n${anyRule}`,
+        dialoguePrefix,
         dialogue: forcedModeValid
-            ? `root ::= ${JSON.stringify(charNameFormatted + inTheLanguageClause + ": [" + forcedMode + "] ")} ANY+\n${anyRule}`
-            : `root ::= ${JSON.stringify(charNameFormatted + inTheLanguageClause + ": ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
+            ? `root ::= ${JSON.stringify(dialoguePrefix + ": [" + forcedMode + "] ")} ANY+\n${anyRule}`
+            : `root ::= ${JSON.stringify(dialoguePrefix + ": ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
         thought: `root ::= ${JSON.stringify(charNameFormatted + " (thought): ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
         extraCharsNarrative: 0,
-        extraCharsDialogue: charNameFormatted.length + inTheLanguageClause.length + 2,
+        extraCharsDialogue: dialoguePrefix.length + 2,
         extraCharsThought: charNameFormatted.length + " (thought): ".length,
     };
 }
