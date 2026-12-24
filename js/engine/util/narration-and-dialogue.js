@@ -760,6 +760,35 @@ function appendMaskedSpeech(parts, label, output) {
 }
 
 /**
+ * @param {DEConversationMessageDialogueFragmentText} fragment
+ * @param {number} hearing
+ * @returns {DEConversationMessageDialogueFragmentText | null}
+ */
+function maskPartiallyHeardSpeech(fragment, hearing) {
+    let total = 0;
+    let lost = 0;
+    const fragments = fragment.fragments.map(part => {
+        const text = typeof part === "string" ? part : part.text;
+        // Lose neighboring letters in short runs, with consonants more vulnerable than vowels.
+        let lastLossEnd = -1;
+        const masked = text.replace(/[\p{L}\p{N}]\p{M}*/gu, (letter, index) => {
+            total++;
+            const vowel = /^[aeiou]/i.test(letter.normalize("NFD"));
+            const loss = (1 - hearing) * (vowel ? 0.6 : 1.2);
+            const continuing = index === lastLossEnd;
+            if (Math.random() >= (continuing ? 0.3 + 0.7 * loss : loss)) return letter;
+            lost++;
+            lastLossEnd = index + letter.length;
+            return continuing ? "" : "~";
+        });
+        // An obscured name must not reveal the identity through a link or heardIdentifiers.
+        return masked === text ? part : masked;
+    });
+    if (total && lost / total >= 0.75) return null;
+    return { ...fragment, fragments };
+}
+
+/**
  * 
  * @param {DEObject} DE 
  * @param {string | null} language
@@ -781,8 +810,9 @@ export async function putDialogueInPerspective(DE, language, isSignLanguage, mes
 
     const actualHeardIdentifiers = [...(previouslyHeardIdentifiers || [])];
 
-    if (language !== null && resolvedPerspectiveCharacter && resolvedEmitter && resolvedPerspectiveCharacter.id !== resolvedEmitter.id) {
-        // TODO this might also be able to tackle deafness
+    // Fully inaudible speech cannot convey even the punctuation cues produced by language masking.
+    if (language !== null && resolvedPerspectiveCharacter && resolvedEmitter && resolvedPerspectiveCharacter.id !== resolvedEmitter.id
+        && (isSignLanguage || resolvedPerspectiveCharacter.deafness !== "full")) {
         const languageMatch = DE.stateFor[resolvedPerspectiveCharacter.id]?.languages?.find(l => l.name === language && l.sign === isSignLanguage) || {
             fluency: 0,
             name: language,
@@ -841,16 +871,13 @@ export async function putDialogueInPerspective(DE, language, isSignLanguage, mes
         }
     }
 
-    if (resolvedEmitter && resolvedPerspectiveCharacter && resolvedEmitter.id === resolvedPerspectiveCharacter.id) {
+    if (resolvedEmitter && resolvedPerspectiveCharacter && resolvedEmitter.id !== resolvedPerspectiveCharacter.id) {
         // this fluidity will be a second trigger application that will cause
         // random letters to be dropped and replaced with a ~ right in the text, many syllabes or pieces, specially consonants will be dropped, and the more fluidity the less will be dropped, and the less fluidity the more will be dropped
         // deafness also has no exceptions other than pause sounds, and it can drop whole sounds as [inaudible]
         // doesn't matter what it is, if it is a sound it can drop it
         // deafness will also mask things as [inaudible] if it drops too much text then it will just mark the whole thing as inaudible
-        let deafnessFluidity = 1;
-        if (resolvedPerspectiveCharacter.deafness !== "no") {
-            deafnessFluidity = resolvedPerspectiveCharacter.deafness === "partial-good" ? 0.9 : (resolvedPerspectiveCharacter.deafness === "partial-bad" ? 0.5 : 0);
-        }
+        const deafnessFluidity = { no: 1, "partial-good": 0.9, "partial-bad": 0.5, full: 0 }[resolvedPerspectiveCharacter.deafness] ?? 1;
 
         // it is important to prevent [inaudible] [inaudible] from coming together, just merge those two into one unique sound
         // [inaudible] [inaudible] [inaudible] should become [inaudible]
@@ -858,6 +885,38 @@ export async function putDialogueInPerspective(DE, language, isSignLanguage, mes
         const deafnessMaskLabelToUse = "inaudible";
 
         // Note that if isSignLanguage is true, then we will not apply deafness masking of the ~ kind to the text itself and only apply it to the sounds.
+        if (deafnessFluidity < 1) {
+            // Language masking also uses sound fragments for unrecognized signs and visual cues.
+            const originalSounds = isSignLanguage ? new Set(message.filter(part => part.type === "sound")) : null;
+            /** @type {DEConversationMessageDialogueFragment[]} */
+            const audible = [];
+            for (const fragment of reprocessedMessage) {
+                if (fragment.type === "narration" || (isSignLanguage && fragment.type === "dialogue")) {
+                    audible.push(fragment);
+                    continue;
+                }
+                if (fragment.type === "sound") {
+                    if ((originalSounds && !originalSounds.has(fragment)) ||
+                        /^(?:(?:short|medium|long) )?pause$/i.test(fragment.text.trim()) ||
+                        (fragment.text !== deafnessMaskLabelToUse && Math.random() >= 1 - deafnessFluidity)) {
+                        audible.push(fragment);
+                        continue;
+                    }
+                } else {
+                    if (fragment.fragments.every(part => typeof part === "string" && !part.trim())) continue;
+                    const speech = deafnessFluidity > 0 && maskPartiallyHeardSpeech(fragment, deafnessFluidity);
+                    if (speech) {
+                        audible.push(speech);
+                        continue;
+                    }
+                }
+                const previous = audible[audible.length - 1];
+                if (previous?.type !== "sound" || previous.text !== deafnessMaskLabelToUse) {
+                    audible.push({ type: "sound", text: deafnessMaskLabelToUse, soundInfo: {} });
+                }
+            }
+            reprocessedMessage = audible;
+        }
     }
 
     // first let's process the dialogue fragments first, to accumulate the heard identifiers
