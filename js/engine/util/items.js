@@ -63,7 +63,7 @@ export function itemsEqualIgnoringId(a, b, children) {
  * @param {any} b
  * @returns {boolean}
  */
-function deepEqualIgnoringId(a, b) {
+export function deepEqualIgnoringId(a, b) {
     if (a === b) {
         return true;
     }

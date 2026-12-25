@@ -4,7 +4,7 @@ import { getCharacterVolume, getCharacterWeight } from "./util/weight-and-volume
 import { emotions } from "./util/emotions.js";
 import { DEngine } from "./index.js";
 import { convertContentToSimpleList, convertMessagesToSimpleList, getNameIdentificationForOneCharacterTowardsAnotherOnlyName, getStoryFragment } from "./util/messages.js";
-import { itemsEqualIgnoringId, loadItemChildren, formatItemCount } from "./util/items.js";
+import { itemsEqualIgnoringId, loadItemChildren, formatItemCount, deepEqualIgnoringId } from "./util/items.js";
 import { getSizeVisibility, getPerceivedItemLabel } from "./util/visibility.js";
 import { findBestIdentifier } from "./util/identifiers.js";
 import { convertFragmentToAnalyzableClaims, isEquivalentNarration, parseNarration, parseDialogue, putNarrationInPerspective, putDialogueInPerspective, establishAndSimplifyStatment } from "./util/narration-and-dialogue.js";
@@ -410,10 +410,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 useExponentialShrinkingSelectiveContextWindowStrategy: true,
             }) : null;
 
-            const externalDescriptionText = externalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " external description:\n\n" + externalDescription.description : "";
-            const internalDescriptionText = options.includeInternalDescription && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " internal description:\n\n" + internalDescription.general : "";
-            const likesText = options.includeLikesAndDislikes && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " likes:\n\n" + internalDescription.likes.join(", ") : "";
-            const dislikesText = options.includeLikesAndDislikes && internalDescription ?  "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " dislikes:\n\n" + internalDescription.dislikes.join(", ") : "";
+            const externalDescriptionText = externalDescription ? "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " external description:\n\n" + externalDescription.description : "";
+            const internalDescriptionText = options.includeInternalDescription && internalDescription ? "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " internal description:\n\n" + internalDescription.general : "";
+            const likesText = options.includeLikesAndDislikes && internalDescription ? "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " likes:\n\n" + internalDescription.likes.join(", ") : "";
+            const dislikesText = options.includeLikesAndDislikes && internalDescription ? "#" + DE.utils.templates.formatCharacterName(character, typeof character === "string" ? character : character.id, { capitalize: true, type: "definite" }) + " dislikes:\n\n" + internalDescription.dislikes.join(", ") : "";
 
             let contextInfoBefore = externalDescriptionText;
             if (options.includeInternalDescription && internalDescription) {
@@ -953,9 +953,11 @@ export const deEngineUtilsFn = (DE, engine) => ({
         },
         createVoice(description) {
             if (description.sounds) {
-                description = { ...description, sounds: description.sounds.map(sound => ({
-                    ...sound, label: sound.label.trim().toLowerCase(),
-                })) };
+                description = {
+                    ...description, sounds: description.sounds.map(sound => ({
+                        ...sound, label: sound.label.trim().toLowerCase(),
+                    }))
+                };
             }
             const reservedNames = [...emotions, "normal", "none"];
             /** @type {Array<string>} */
@@ -1408,6 +1410,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     console.warn(`Message already has perceivedFragments, delusion cannot be applied to this message.`);
                 }
 
+                // should we disable it for our own sent messages?
+                const blindnessNeedsPerspectiveRewrite = participantChar.blindness === "partial-bad" || participantChar.blindness === "full";
+
                 const lyricalEffectsToUse = options.lyricalEffects ?? DE.narrationStyle.lyricalEffects ?? [];
 
                 /**
@@ -1418,17 +1423,30 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 for (const dialogueOrNarration of message.content) {
                     if (dialogueOrNarration.type === "dialogue" || (dialogueOrNarration.type === "auditory-hallucination" && (isOminicientUser || canReadThoughts || (emitterChar && emitterChar.id === participantChar.id)))) {
                         const resultOfDialogueInPerspectiveDisplayFragments = dialogueOrNarration.displayFragments ?
-                            await putDialogueInPerspective(DE, dialogueOrNarration.language, dialogueOrNarration.signLanguage, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
-                        const resultOfDialogueInPerspectivePerceivedFragments = dialogueOrNarration.perceivedFragments ?
-                            await putDialogueInPerspective(DE, dialogueOrNarration.language, dialogueOrNarration.signLanguage, dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                            await putDialogueInPerspective(DE, false, dialogueOrNarration.language, dialogueOrNarration.signLanguage, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                        let resultOfDialogueInPerspectivePerceivedFragments = dialogueOrNarration.perceivedFragments ?
+                            await putDialogueInPerspective(DE, false, dialogueOrNarration.language, dialogueOrNarration.signLanguage, dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
                         const resultOfDialogueInPerspectiveFragments =
-                            await putDialogueInPerspective(DE, dialogueOrNarration.language, dialogueOrNarration.signLanguage, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
+                            await putDialogueInPerspective(DE, false, dialogueOrNarration.language, dialogueOrNarration.signLanguage, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
+
+                        if (!resultOfDialogueInPerspectivePerceivedFragments) {
+                            // no perceived fragments, we need to check if it might be different, eg. maybe due to deafness or other things
+                            // we will use the objective fragments for that
+                            const potentiallyDifferentPerceivedFragments = await putDialogueInPerspective(DE, true, dialogueOrNarration.language, dialogueOrNarration.signLanguage, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
+                            // well this function will do because there is no ids in this anyway
+                            const isDifferent = !deepEqualIgnoringId(resultOfDialogueInPerspectiveFragments.fragments, potentiallyDifferentPerceivedFragments.fragments) === false;
+                            if (isDifferent) {
+                                resultOfDialogueInPerspectivePerceivedFragments = potentiallyDifferentPerceivedFragments;
+                            }
+                        }
+
                         for (const newIdentifier of (resultOfDialogueInPerspectiveDisplayFragments || resultOfDialogueInPerspectivePerceivedFragments || resultOfDialogueInPerspectiveFragments).heardIdentifiers) {
                             if (!heardIdentifiers.some(id => id.type === newIdentifier.type && id.text === newIdentifier.text && id.identifiers.every(id => newIdentifier.identifiers.includes(id)))) {
                                 // this should also modify the DE.stateFor[participantId].heardIdentifiers array, since heardIdentifiers is a reference to that array
                                 heardIdentifiers.push(newIdentifier);
                             }
                         }
+
                         perspectiveMessage.push({
                             ...dialogueOrNarration,
                             objectiveFragments: resultOfDialogueInPerspectiveFragments.fragments,
@@ -1451,15 +1469,25 @@ export const deEngineUtilsFn = (DE, engine) => ({
                     }
                 }
 
-                // TODO the referAs pass, is it necessary even?...
-                // putNarrationInPerspective is already putting good labels onto the stuff
-                // that is already context aware
-
                 // Now we must apply perception-altering conditions if they do matter
-                if (isDelusionalAndWillRequireAPerspectiveRewrite) {
-                    let perspectiveRewriteEffects = participantChar.schizophrenia?.perceptionRewrite && (typeof participantChar.schizophrenia?.perceptionRewrite === "string" ? participantChar.schizophrenia.perceptionRewrite : await participantChar.schizophrenia?.perceptionRewrite({
+                if (isDelusionalAndWillRequireAPerspectiveRewrite || blindnessNeedsPerspectiveRewrite) {
+                    const perspectiveRewriteEffects = participantChar.schizophrenia?.perceptionRewrite && (typeof participantChar.schizophrenia?.perceptionRewrite === "string" ? participantChar.schizophrenia.perceptionRewrite : await participantChar.schizophrenia?.perceptionRewrite({
                         char: participantChar,
                     })).trim() || "";
+
+                    /**
+                     * @type {string | null}
+                     */
+                    let narrationRewriteInstruction = null;
+
+                    if (blindnessNeedsPerspectiveRewrite) {
+                        const natureIntactMessage = isDelusionalAndWillRequireAPerspectiveRewrite ? "while keeping in mind their delusions." : "while keeping the nature of the information intact.";
+                        if (participantChar.blindness === "partial-bad") {
+                            narrationRewriteInstruction = "The character is partially blind, the narration should describe how the character adquires any information through other means other than vision, or by making it clear it comes in a form of a blur or hazy vision " + natureIntactMessage;
+                        } else if (participantChar.blindness === "full") {
+                            narrationRewriteInstruction = "The character is fully blind, the narration should describe how the character adquires any information through other means other than vision " + natureIntactMessage;
+                        }
+                    }
 
                     if (!perspectiveRewriteEffects) {
                         console.warn(`Character ${participantChar.id} has a perception rewrite effect that returned an empty string, cannot apply perception rewrite to the message, skipping.`);
@@ -1467,12 +1495,13 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         // Apply the perspective rewrite effects to the perspectiveMessage
                         // This is a placeholder for the actual implementation
                         const effectsMultiple = perspectiveRewriteEffects.split("\n").map(effect => effect.trim()).filter(effect => effect.length > 0);
-                        if (!effectsMultiple.length) {
+                        if (!effectsMultiple.length && !narrationRewriteInstruction) {
                             console.warn(`Character ${participantChar.id} has a perception rewrite effect that returned an empty string, cannot apply perception rewrite to the message, skipping.`);
                         } else {
                             perspectiveMessage = await engine.inferenceAdapter.applyPerceptionFilter(DE, participantChar, relevantParticipants, perspectiveMessage, {
                                 affectDialogue: participantChar.schizophrenia?.perceptionRewriteAffectsDialogue || false,
                                 perceptionEffects: effectsMultiple,
+                                narrationRewriteInstruction: narrationRewriteInstruction,
                             });
                         }
                     }
@@ -1482,6 +1511,9 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 if ((DE.lyricismAppliesTo === "party" && DE.party.includes(participantId) || DE.lyricismAppliesTo === "user" && participantId === DE.user) && actualLyricism2 !== "none") {
                     // TODO avoid words and use words, we need to get them from old messages in the conversation
                     // from this character's own history
+                    // TODO the referAs pass, is it necessary even?...
+                    // putNarrationInPerspective is already putting good labels onto the stuff
+                    // that is already context aware
                     perspectiveMessage = await engine.inferenceAdapter.applyLyricism(DE, participantChar, relevantParticipants, perspectiveMessage, {
                         lyricism: actualLyricism2,
                         avoidWords: [],
@@ -3003,16 +3035,6 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 null,
             );
             return result[0].replace("Story Master: ", "");
-        },
-        putNarrationInPerspective: async (message, emitterCharacter, perspectiveCharacter, previouslyHeardIdentifiers) => {
-            const resolvedEmitter = resolveCharacter(DE, emitterCharacter ?? null) || null;
-            const resolvedPerspective = resolveCharacter(DE, perspectiveCharacter ?? null) || null;
-            return (await putNarrationInPerspective(DE, message, resolvedEmitter, resolvedPerspective, previouslyHeardIdentifiers ?? null)).fragments;
-        },
-        putDialogueInPerspective: async (language, signLanguage, message, emitterCharacter, perspectiveCharacter, previouslyHeardIdentifiers) => {
-            const resolvedEmitter = resolveCharacter(DE, emitterCharacter ?? null) || null;
-            const resolvedPerspective = resolveCharacter(DE, perspectiveCharacter ?? null) || null;
-            return (await putDialogueInPerspective(DE, language, signLanguage, message, resolvedEmitter, resolvedPerspective, previouslyHeardIdentifiers ?? null)).fragments;
         },
     },
 

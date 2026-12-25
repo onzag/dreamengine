@@ -53,7 +53,8 @@ import { DEngine } from "../index.js";
 /**
  * @typedef {object} PerceptionFilterSettings
  * @property {Record<string, string>} [referAs] - Explicit character labels by ID, optionally including narrative-person instructions
- * @property {string[]} perceptionEffects - Narrative perception effects
+ * @property {string[]} perceptionEffects - General perception effects
+ * @property {string | null} narrationRewriteInstruction - Narrative perception effects that only apply to narration
  * @property {boolean} affectDialogue - Whether to affect dialogue or not
  */
 

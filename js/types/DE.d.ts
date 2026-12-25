@@ -5851,40 +5851,6 @@ declare interface DEUtils {
         renderDialogue(
             messages: Array<DEConversationMessageDialogueFragment>,
         ): string;
-
-        /**
-         * Reprocesses already-parsed narration fragments so that character names are
-         * expressed in the perspective of the perspective character, replacing names the
-         * perspective character would not know with generic descriptors.
-         * @param message The previously parsed narration fragments to reprocess.
-         * @param emitterCharacter The character (or id) that emitted the narration, or null.
-         * @param perspectiveCharacter The character (or id) whose perspective to render, or null.
-         * @param previouslyHeardIdentifiers Identifiers the perspective character has already heard, so their names are preserved, or null.
-         */
-        putNarrationInPerspective(
-            message: Array<DEConversationMessageNarrationFragment>,
-            emitterCharacter: DECompleteCharacterReference | string | null,
-            perspectiveCharacter: DECompleteCharacterReference | string | null,
-            previouslyHeardIdentifiers?: Array<DEConversationMessageFragmentIdentifier> | null,
-        ): Promise<Array<DEConversationMessageNarrationFragment>>;
-
-        /**
-         * Reprocesses already-parsed dialogue fragments so that character names are
-         * expressed in the perspective of the perspective character. Embedded narration
-         * beats are reprocessed as narration; spoken identifiers are treated as heard.
-         * @param message The previously parsed dialogue fragments to reprocess.
-         * @param emitterCharacter The character (or id) that emitted the dialogue, or null.
-         * @param perspectiveCharacter The character (or id) whose perspective to render, or null.
-         * @param previouslyHeardIdentifiers Identifiers the perspective character has already heard, so their names are preserved, or null.
-         */
-        putDialogueInPerspective(
-            language: string | null,
-            isSignLanguage: boolean,
-            message: Array<DEConversationMessageDialogueFragment>,
-            emitterCharacter: DECompleteCharacterReference | string | null,
-            perspectiveCharacter: DECompleteCharacterReference | string | null,
-            previouslyHeardIdentifiers?: Array<DEConversationMessageFragmentIdentifier> | null,
-        ): Promise<Array<DEConversationMessageDialogueFragment>>;
     };
 
     ramdom: {

@@ -791,6 +791,7 @@ function maskPartiallyHeardSpeech(fragment, hearing) {
 /**
  * 
  * @param {DEObject} DE 
+ * @param {boolean} applyFilters
  * @param {string | null} language
  * @param {boolean} isSignLanguage
  * @param {Array<DEConversationMessageDialogueFragment>} message 
@@ -799,10 +800,10 @@ function maskPartiallyHeardSpeech(fragment, hearing) {
  * @param {Array<DEConversationMessageFragmentIdentifier> | null} previouslyHeardIdentifiers
  * @returns {Promise<{
  *    fragments: Array<DEConversationMessageDialogueFragment>,
- *    heardIdentifiers: Array<DEConversationMessageFragmentIdentifier>
+ *    heardIdentifiers: Array<DEConversationMessageFragmentIdentifier>,
  * }>}
  */
-export async function putDialogueInPerspective(DE, language, isSignLanguage, message, resolvedEmitter, resolvedPerspectiveCharacter, previouslyHeardIdentifiers) {
+export async function putDialogueInPerspective(DE, applyFilters, language, isSignLanguage, message, resolvedEmitter, resolvedPerspectiveCharacter, previouslyHeardIdentifiers) {
     /** @type {Array<DEConversationMessageDialogueFragment>} */
     const fragments = [];
 
@@ -810,112 +811,114 @@ export async function putDialogueInPerspective(DE, language, isSignLanguage, mes
 
     const actualHeardIdentifiers = [...(previouslyHeardIdentifiers || [])];
 
-    // Fully inaudible speech cannot convey even the punctuation cues produced by language masking.
-    if (language !== null && resolvedPerspectiveCharacter && resolvedEmitter && resolvedPerspectiveCharacter.id !== resolvedEmitter.id
-        && (isSignLanguage || resolvedPerspectiveCharacter.deafness !== "full")) {
-        const languageMatch = DE.stateFor[resolvedPerspectiveCharacter.id]?.languages?.find(l => l.name === language && l.sign === isSignLanguage) || {
-            fluency: 0,
-            name: language,
-            native: false,
-            recognized: false,
-            forcefullyRecognizedPhrases: [],
-            heardWords: {},
-        };
+    if (applyFilters) {
+        // Fully inaudible speech cannot convey even the punctuation cues produced by language masking.
+        if (language !== null && resolvedPerspectiveCharacter && resolvedEmitter && resolvedPerspectiveCharacter.id !== resolvedEmitter.id
+            && (isSignLanguage || resolvedPerspectiveCharacter.deafness !== "full")) {
+            const languageMatch = DE.stateFor[resolvedPerspectiveCharacter.id]?.languages?.find(l => l.name === language && l.sign === isSignLanguage) || {
+                fluency: 0,
+                name: language,
+                native: false,
+                recognized: false,
+                forcefullyRecognizedPhrases: [],
+                heardWords: {},
+            };
 
-        const isRecognizedLanguage = languageMatch.recognized;
-        // will mark it as "human speech" or "dragon speech" instead of "foreign speech" for non recognized languages
-        // if it is recognized it will use the name of the language instead, "elven speech" or "dwarven speech" or "english speech" or "spanish speech" etc...
-        // for sign language it will use "foreign sign language" or "elven sign language" or "dwarven sign language" or "english sign language" or "spanish sign language" etc...
-        const markItAsOtherSpeciesSpeechGenerally = !isRecognizedLanguage && resolvedEmitter.species !== resolvedPerspectiveCharacter.species;
+            const isRecognizedLanguage = languageMatch.recognized;
+            // will mark it as "human speech" or "dragon speech" instead of "foreign speech" for non recognized languages
+            // if it is recognized it will use the name of the language instead, "elven speech" or "dwarven speech" or "english speech" or "spanish speech" etc...
+            // for sign language it will use "foreign sign language" or "elven sign language" or "dwarven sign language" or "english sign language" or "spanish sign language" etc...
+            const markItAsOtherSpeciesSpeechGenerally = !isRecognizedLanguage && resolvedEmitter.species !== resolvedPerspectiveCharacter.species;
 
-        // the amount of words that will be recognized
-        let percentFluency = languageMatch.fluency;
-        if (percentFluency >= 0.9) {
-            // treat high fluency as fully fluent
-            percentFluency = 1;
-        }
+            // the amount of words that will be recognized
+            let percentFluency = languageMatch.fluency;
+            if (percentFluency >= 0.9) {
+                // treat high fluency as fully fluent
+                percentFluency = 1;
+            }
 
-        const labelForUnrecognizedLanguage = isSignLanguage ? "foreign sign language" : (markItAsOtherSpeciesSpeechGenerally ? `${resolvedEmitter.species} speech` : "foreign speech");
-        // it is expected that the language for sign languages already say that it is sign language, so we don't need to add that to the label
-        const labelForRecognizedLanguage = isSignLanguage ? language : `${language} speech`;
-        const labelToUse = isRecognizedLanguage ? labelForRecognizedLanguage : labelForUnrecognizedLanguage;
+            const labelForUnrecognizedLanguage = isSignLanguage ? "foreign sign language" : (markItAsOtherSpeciesSpeechGenerally ? `${resolvedEmitter.species} speech` : "foreign speech");
+            // it is expected that the language for sign languages already say that it is sign language, so we don't need to add that to the label
+            const labelForRecognizedLanguage = isSignLanguage ? language : `${language} speech`;
+            const labelToUse = isRecognizedLanguage ? labelForRecognizedLanguage : labelForUnrecognizedLanguage;
 
-        const speech = percentFluency === 1 ? null : recognizeSpeech(message,
-            languageMatch.forcefullyRecognizedPhrases, languageMatch.heardWords, percentFluency);
-        reprocessedMessage = [];
-        for (const fragment of message) {
-            if (fragment.type === "dialogue") {
-                // find potential phrases that are to be recognized from forcefullyRecognizedPhrases and split the text
-                // then we take the split text, and wherever it is a recognized phrase we leave it as it is
-                // also we will also convert ! and ? to sounds labeled "exclamation" and "question", commas become short pause, and periods and ; become "pause"
-                // every other text will become sound [labelToUse]
-                // so for example if the text is "Hello, how are <you:character-10>? <You:character-10> need some treats!" and the recognized phrases are ["treat"].
-                // and say they are a dog so they don't recognize that at all [human speech] [short pause] [human speech] <character-10:you> [question] <character-10:you> [human speech] treat [human speech] [exclamation]
-                // note the syntax in the example is [sounds] and <id:identifiers> and the plain text is just text
-                // yes the s added another piece of human speech, but that is fine, it is just a small detail
-                // it's funny to see that it picked up the phrase from a partial text, so say the word is cat, and the text is cattle it will still pick it up, that is on purpose
-                // it can cause confusion but that is exactly how you hear things when you don't know the language, you might pick up a word from a partial text and think it is something else, so it is realistic
-                // we need to however take priority on full matches, so if we have both "cat" and "cattle" as recognized phrases, and the text is "cattle", it will pick up "cattle" instead of "cat"
-                // then we need to apply the fluency and mask words, you can use heardWords to see what words have been heard and how many times.
-                // and then apply the fluency based on that, where the more times a word has been heard, the more likely it is to be recognized, and the less likely it is to be masked.
-                // but we need to aim for having our percentFluency met, they could have heard a lot of words, and still be zero fluency, so everything gets
-                // masked with the exception of the recognized phrases and the given punctuation
-                if (speech) {
-                    appendMaskedSpeech(speech.get(fragment) || [], labelToUse, reprocessedMessage);
+            const speech = percentFluency === 1 ? null : recognizeSpeech(message,
+                languageMatch.forcefullyRecognizedPhrases, languageMatch.heardWords, percentFluency);
+            reprocessedMessage = [];
+            for (const fragment of message) {
+                if (fragment.type === "dialogue") {
+                    // find potential phrases that are to be recognized from forcefullyRecognizedPhrases and split the text
+                    // then we take the split text, and wherever it is a recognized phrase we leave it as it is
+                    // also we will also convert ! and ? to sounds labeled "exclamation" and "question", commas become short pause, and periods and ; become "pause"
+                    // every other text will become sound [labelToUse]
+                    // so for example if the text is "Hello, how are <you:character-10>? <You:character-10> need some treats!" and the recognized phrases are ["treat"].
+                    // and say they are a dog so they don't recognize that at all [human speech] [short pause] [human speech] <character-10:you> [question] <character-10:you> [human speech] treat [human speech] [exclamation]
+                    // note the syntax in the example is [sounds] and <id:identifiers> and the plain text is just text
+                    // yes the s added another piece of human speech, but that is fine, it is just a small detail
+                    // it's funny to see that it picked up the phrase from a partial text, so say the word is cat, and the text is cattle it will still pick it up, that is on purpose
+                    // it can cause confusion but that is exactly how you hear things when you don't know the language, you might pick up a word from a partial text and think it is something else, so it is realistic
+                    // we need to however take priority on full matches, so if we have both "cat" and "cattle" as recognized phrases, and the text is "cattle", it will pick up "cattle" instead of "cat"
+                    // then we need to apply the fluency and mask words, you can use heardWords to see what words have been heard and how many times.
+                    // and then apply the fluency based on that, where the more times a word has been heard, the more likely it is to be recognized, and the less likely it is to be masked.
+                    // but we need to aim for having our percentFluency met, they could have heard a lot of words, and still be zero fluency, so everything gets
+                    // masked with the exception of the recognized phrases and the given punctuation
+                    if (speech) {
+                        appendMaskedSpeech(speech.get(fragment) || [], labelToUse, reprocessedMessage);
+                    } else {
+                        reprocessedMessage.push(fragment);
+                    }
                 } else {
                     reprocessedMessage.push(fragment);
                 }
-            } else {
-                reprocessedMessage.push(fragment);
             }
         }
-    }
 
-    if (resolvedEmitter && resolvedPerspectiveCharacter && resolvedEmitter.id !== resolvedPerspectiveCharacter.id) {
-        // this fluidity will be a second trigger application that will cause
-        // random letters to be dropped and replaced with a ~ right in the text, many syllabes or pieces, specially consonants will be dropped, and the more fluidity the less will be dropped, and the less fluidity the more will be dropped
-        // deafness also has no exceptions other than pause sounds, and it can drop whole sounds as [inaudible]
-        // doesn't matter what it is, if it is a sound it can drop it
-        // deafness will also mask things as [inaudible] if it drops too much text then it will just mark the whole thing as inaudible
-        const deafnessFluidity = { no: 1, "partial-good": 0.9, "partial-bad": 0.5, full: 0 }[resolvedPerspectiveCharacter.deafness] ?? 1;
+        if (resolvedEmitter && resolvedPerspectiveCharacter && resolvedEmitter.id !== resolvedPerspectiveCharacter.id) {
+            // this fluidity will be a second trigger application that will cause
+            // random letters to be dropped and replaced with a ~ right in the text, many syllabes or pieces, specially consonants will be dropped, and the more fluidity the less will be dropped, and the less fluidity the more will be dropped
+            // deafness also has no exceptions other than pause sounds, and it can drop whole sounds as [inaudible]
+            // doesn't matter what it is, if it is a sound it can drop it
+            // deafness will also mask things as [inaudible] if it drops too much text then it will just mark the whole thing as inaudible
+            const deafnessFluidity = { no: 1, "partial-good": 0.9, "partial-bad": 0.5, full: 0 }[resolvedPerspectiveCharacter.deafness] ?? 1;
 
-        // it is important to prevent [inaudible] [inaudible] from coming together, just merge those two into one unique sound
-        // [inaudible] [inaudible] [inaudible] should become [inaudible]
-        // [inaudible] hel~ ho~ are y~ (is acceptable)
-        const deafnessMaskLabelToUse = "inaudible";
+            // it is important to prevent [inaudible] [inaudible] from coming together, just merge those two into one unique sound
+            // [inaudible] [inaudible] [inaudible] should become [inaudible]
+            // [inaudible] hel~ ho~ are y~ (is acceptable)
+            const deafnessMaskLabelToUse = "inaudible";
 
-        // Note that if isSignLanguage is true, then we will not apply deafness masking of the ~ kind to the text itself and only apply it to the sounds.
-        if (deafnessFluidity < 1) {
-            // Language masking also uses sound fragments for unrecognized signs and visual cues.
-            const originalSounds = isSignLanguage ? new Set(message.filter(part => part.type === "sound")) : null;
-            /** @type {DEConversationMessageDialogueFragment[]} */
-            const audible = [];
-            for (const fragment of reprocessedMessage) {
-                if (fragment.type === "narration" || (isSignLanguage && fragment.type === "dialogue")) {
-                    audible.push(fragment);
-                    continue;
-                }
-                if (fragment.type === "sound") {
-                    if ((originalSounds && !originalSounds.has(fragment)) ||
-                        /^(?:(?:short|medium|long) )?pause$/i.test(fragment.text.trim()) ||
-                        (fragment.text !== deafnessMaskLabelToUse && Math.random() >= 1 - deafnessFluidity)) {
+            // Note that if isSignLanguage is true, then we will not apply deafness masking of the ~ kind to the text itself and only apply it to the sounds.
+            if (deafnessFluidity < 1) {
+                // Language masking also uses sound fragments for unrecognized signs and visual cues.
+                const originalSounds = isSignLanguage ? new Set(message.filter(part => part.type === "sound")) : null;
+                /** @type {DEConversationMessageDialogueFragment[]} */
+                const audible = [];
+                for (const fragment of reprocessedMessage) {
+                    if (fragment.type === "narration" || (isSignLanguage && fragment.type === "dialogue")) {
                         audible.push(fragment);
                         continue;
                     }
-                } else {
-                    if (fragment.fragments.every(part => typeof part === "string" && !part.trim())) continue;
-                    const speech = deafnessFluidity > 0 && maskPartiallyHeardSpeech(fragment, deafnessFluidity);
-                    if (speech) {
-                        audible.push(speech);
-                        continue;
+                    if (fragment.type === "sound") {
+                        if ((originalSounds && !originalSounds.has(fragment)) ||
+                            /^(?:(?:short|medium|long) )?pause$/i.test(fragment.text.trim()) ||
+                            (fragment.text !== deafnessMaskLabelToUse && Math.random() >= 1 - deafnessFluidity)) {
+                            audible.push(fragment);
+                            continue;
+                        }
+                    } else {
+                        if (fragment.fragments.every(part => typeof part === "string" && !part.trim())) continue;
+                        const speech = deafnessFluidity > 0 && maskPartiallyHeardSpeech(fragment, deafnessFluidity);
+                        if (speech) {
+                            audible.push(speech);
+                            continue;
+                        }
+                    }
+                    const previous = audible[audible.length - 1];
+                    if (previous?.type !== "sound" || previous.text !== deafnessMaskLabelToUse) {
+                        audible.push({ type: "sound", text: deafnessMaskLabelToUse, soundInfo: {} });
                     }
                 }
-                const previous = audible[audible.length - 1];
-                if (previous?.type !== "sound" || previous.text !== deafnessMaskLabelToUse) {
-                    audible.push({ type: "sound", text: deafnessMaskLabelToUse, soundInfo: {} });
-                }
+                reprocessedMessage = audible;
             }
-            reprocessedMessage = audible;
         }
     }
 

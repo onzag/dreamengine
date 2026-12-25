@@ -1848,9 +1848,9 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
      * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} fragments
      * @param {import('./base.js').PerceptionFilterSettings} options
      */
-    async applyPerceptionFilter(DE, viewpoint, characters, fragments, { perceptionEffects = [], affectDialogue = false, referAs = {} }) {
+    async applyPerceptionFilter(DE, viewpoint, characters, fragments, { perceptionEffects = [], narrationRewriteInstruction, affectDialogue = false, referAs = {} }) {
         const effects = perceptionEffects.filter(effect => effect.trim());
-        if ((!effects.length && !Object.keys(referAs).length) || !fragments.length) return fragments;
+        if ((!effects.length && !Object.keys(referAs).length && !narrationRewriteInstruction) || !fragments.length) return fragments;
 
         const observer = DE.utils.templates.formatCharacterName(viewpoint, viewpoint, { type: "definite" });
         const system = [
@@ -1883,7 +1883,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         function* rewrite() {
             for (const fragment of fragments) {
                 if (fragment.type !== "dialogue" && fragment.type !== "auditory-hallucination") {
-                    const perceivedFragments = yield* perceive(fragment.objectiveFragments, "Describe this objective narration as perceived.",
+                    const perceivedFragments = yield* perceive(fragment.objectiveFragments, "Describe this objective narration as perceived." + (narrationRewriteInstruction ? ` ${narrationRewriteInstruction}` : ""),
                         effects.length > 0 && fragment.type === "narration");
                     result.push(perceivedFragments === fragment.objectiveFragments ? fragment : { ...fragment, perceivedFragments });
                 } else {
@@ -1902,10 +1902,8 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                             continue;
                         }
                         const instruction = part.type === "dialogue"
-                            ? fragment.signLanguage
-                                ? "Return the meaning of the signs the viewpoint character sees as direct dialogue in English."
-                                : "Return the words the viewpoint character hears in this objective speech. Keep them as direct speech."
-                            : "Describe this objective dialogue beat as perceived. Keep it brief.";
+                            ? "Return the words the viewpoint character understands in this objective speech (as they perceive it)."
+                            : "Describe this objective dialogue beat as perceived." + (narrationRewriteInstruction ? ` ${narrationRewriteInstruction}` : "");
                         const perceived = yield* perceive(part.fragments, instruction, effects.length > 0 && (part.type === "narration" || affectDialogue));
                         perceivedFragments.push(perceived === part.fragments ? part : { ...part, fragments: perceived });
                         if (perceived !== part.fragments) changed = true;
