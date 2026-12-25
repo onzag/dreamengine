@@ -1,0 +1,164 @@
+# Layers of Reality
+
+In every conversation fragment an agent generates, there are 4 realities that are present.
+
+To make an example, let's imagine the following situation, let's make several examples (there are realistic scenarios for the engine to generate):
+
+1. Alice and Bob, where both are native speakers of the same language and have just met each other (Bob knows Alice's name but Alice's doesn't know Bob's name).
+2. Peter and Hank, where Hank is partially deaf.
+3. Kim and Olivia, where Kim is not a native speaker of Olivia's language and partially understands.
+4. John and Sarah, where Sarah is schizophrenic and having a psychotic episode.
+5. Mark and Lisa, where Lisa is a dog that is completely blind.
+
+DreamEngine layers the reality of a character in something called the "perspective".
+
+## Story Master Perspective - Superobjective Reality
+
+In the code, you will rarely get to fetch the superobjective reality of a character's story, however it exists as the combination of all objective realities of all the characters in the storyline of a given character. It is the "story master" perspective, the real user, also called "God's perspective" because it holds all the information, you will rarely use it. We will now define the superobjective reality of the characters in the examples above, which will help to understand the concept of superobjective reality in the engine.
+
+
+1. Alice and Bob:
+   - superobjective reality of Alice and Bob:
+   <character-0:Bob> (thinking): I should probably tell Alice about the surprise party that we have prepared for the boss.
+   <character-0:Bob>: Hey Alice, I have something to tell you about a surprise party...
+   <character-1:Alice> (thinking): Why is this guy telling me about a surprise party? I don't even know him that well. Maybe he is trying to impress me or something.
+   <character-1:Alice>: Oh, really? *<character-1:Alice> tells <character-0:Bob> while fidgeting nervously* whose surprise party is it?
+
+2. Peter and Hank:
+   - superobjective reality of Peter and Hank:
+   <character-0:Peter>: Hey Hank, how's it going?
+   <character-1:Hank> (thinking): I think he said something about going to the movies, but I'm not sure. Maybe I should ask him to repeat it.
+   <character-1:Hank>: Sorry Peter, could you repeat that? I didn't catch what you said.
+
+3. Kim and Olivia:
+   - Superobjective reality of Kim:
+   <character-0:Olivia> (in language: german, which Kim partially understands): Hi Kim, how are you doing today?
+   <character-1:Kim> (thinking): Ugh? is she asking how am I doing today?...
+   <character-1:Kim>: Sorry Olivia, my German isn't very good, could you repeat that in English?
+
+   - Superobjective reality of Olivia:
+   <character-0:Olivia> (in language: german): Hi Kim, how are you doing today?
+   <character-1:Kim> (thinking): Ugh? is she asking how am I doing today?...
+   <character-1:Kim>: Sorry Olivia, my German isn't very good, could you repeat that in English?
+
+4. John and Sarah:
+   - Superobjective reality of John and Sarah:
+   <character-0:John>: Hey Sarah, how's it going?
+   <null:Jose> (auditory hallucination of Sarah): Don't listen to him, he's trying to trick you! You need to stay away from him!
+   <character-1:Sarah> (thinking): Wait, what is he saying? I don't trust him, maybe he's trying to hurt me. I need to be careful.
+   <character-1:Sarah>: I'm sorry John, I don't feel comfortable talking to you right now. Maybe we can talk later.
+
+5. Mark and Lisa:
+   - superobjective reality of Mark and Lisa:
+   <character-0:Mark>: Hey Lisa, who is a good girl? Do you want to go for a walk? *<character-0:Mark> waves a leash in front of <character-0:Lisa>*
+   <character-1:Lisa>: [Woof!] *<character-1:Lisa> wags her tail*
+
+## Objective Reality - Character's Reality
+
+This is the reality of a character once the information has been filtered through the character's unique perspective. But not analyzed by the way the senses operate with them. Note the small changes between objective and superobjective.
+
+1. Alice and Bob:
+   - Objective reality of Alice:
+   <character-0:Stranger>: Hey Alice, I have something to tell you about a surprise party...
+   <character-1:Alice> (thinking): Why is this guy telling me about a surprise party? I don't even know him that well. Maybe he is trying to impress me or something.
+   <character-1:Alice>: Oh, really? *<character-1:Alice> tells <character-0:the stranger> while fidgeting nervously* whose surprise party is it?
+   - Objective reality of Bob:
+   <character-0:Bob> (thinking): I should probably tell Alice about the surprise party that we have prepared for the boss.
+   <character-0:Bob>: Hey Alice, I have something to tell you about a surprise party...
+   <character-1:Alice>: Oh, really? *<character-1:Alice> tells <character-0:Bob> while fidgeting nervously* whose surprise party is it?
+
+2. Peter and Hank:
+   - Objective reality of Peter:
+   <character-0:Peter>: Hey Hank, how's it going?
+   <character-1:Hank>: Sorry Peter, could you repeat that? I didn't catch what you said.
+    - Objective reality of Hank:
+   <character-0:Peter>: Hey Hank, how's it going?
+   <character-1:Hank> (thinking): I think he said something about going to the movies, but I'm not sure. Maybe I should ask him to repeat it.
+   <character-1:Hank>: Sorry Peter, could you repeat that? I didn't catch what you said.
+
+3. Kim and Olivia:
+   - Objective reality of Kim:
+    <character-0:Olivia> (in language: german, which Kim partially understands): Hi Kim, how are you doing today?
+    <character-1:Kim> (thinking): Ugh? is she asking how am I doing today?...
+    <character-1:Kim>: Sorry Olivia, my German isn't very good, could you repeat that in English?
+    - Objective reality of Olivia:
+    <character-0:Olivia> (in language: german): Hi Kim, how are you doing today?
+    <character-1:Kim>: Sorry Olivia, my German isn't very good, could you repeat that in English?
+
+4. John and Sarah:
+   - Objective reality of John:
+    <character-0:John>: Hey Sarah, how's it going?
+    <character-1:Sarah>: I'm sorry John, I don't feel comfortable talking to you right now. Maybe we can talk later.
+    - Objective reality of Sarah:
+    <character-0:John>: Hey Sarah, how's it going?
+    <null:Jose> (auditory hallucination of Sarah): Don't listen to him, he's trying to trick you! You need to stay away from him!
+    <character-1:Sarah> (thinking): Wait, what is he saying? I don't trust him, maybe he's trying to hurt me. I need to be careful.
+    <character-1:Sarah>: I'm sorry John, I don't feel comfortable talking to you right now. Maybe we can talk later.
+
+5. Mark and Lisa:
+   - Objective reality of Mark and Lisa (equal to superobjective):
+    <character-0:Mark>: Hey Lisa, who is a good girl? Do you want to go for a walk? *<character-0:Mark> waves a leash in front of <character-0:Lisa>*
+    <character-1:Lisa>: [Woof!] *<character-1:Lisa> wags her tail*
+
+## Perceived Reality - Character's Perception
+
+This is the reality of a character once the information has been filtered through the character's unique perspective and analyzed by the way the senses operate with them. Note the small changes between perceived and objective.
+
+1. Alice and Bob:
+   - Perceived reality of Alice (equal to objective):
+   <character-0:Stranger>: Hey Alice, I have something to tell you about a surprise party...
+   <character-1:Alice> (thinking): Why is this guy telling me about a surprise party? I don't even know him that well. Maybe he is trying to impress me or something.
+   <character-1:Alice>: Oh, really? *<character-1:Alice> tells <character-0:the stranger> while fidgeting nervously* whose surprise party is it?
+   - Perceived reality of Bob (equal to objective):
+   <character-0:Bob> (thinking): I should probably tell Alice about the surprise party that we have prepared for the boss.
+   <character-0:Bob>: Hey Alice, I have something to tell you about a surprise party...
+   <character-1:Alice>: Oh, really? *<character-1:Alice> tells <character-0:Bob> while fidgeting nervously* whose surprise party is it?
+
+2. Peter and Hank:
+   - Perceived reality of Peter (equal to objective):
+   <character-0:Peter>: Hey Hank, how's it going?
+   <character-1:Hank>: Sorry Peter, could you repeat that? I didn't catch what you said.
+    - Perceived reality of Hank (equal to objective):
+   <character-0:Peter>: Hey Hank, how's it going?
+   <character-1:Hank> (thinking): I think he said something about going to the movies, but I'm not sure. Maybe I should ask him to repeat it.
+   <character-1:Hank>: Sorry Peter, could you repeat that? I didn't catch what you said.
+
+3. Kim and Olivia:
+   - Perceived reality of Kim:
+    <character-0:Olivia> (in language: german, which Kim partially understands): [german speech] Kim, how [german speech] doing [german speech] [question]
+    <character-1:Kim> (thinking): Ugh? is she asking how am I doing today?...
+    <character-1:Kim>: Sorry Olivia, my German isn't very good, could you repeat that in English?
+    - Perceived reality of Olivia:
+    <character-0:Olivia> (in language: german): Hi Kim, how are you doing today?
+    <character-1:Kim>: Sorry Olivia, my German isn't very good, could you repeat that in English?
+
+4. John and Sarah:
+   - Perceived reality of John:
+    <character-0:John>: Hey Sarah, how's it going?
+    <character-1:Sarah>: I'm sorry John, I don't feel comfortable talking to you right now. Maybe we can talk later.
+    - Perceived reality of Sarah:
+    <character-0:John>: Hey Sarah, how's it going?
+    <null:Jose>: Don't listen to him, he's trying to trick you! You need to stay away from him!
+    <character-1:Sarah> (thinking): Wait, what is he saying? I don't trust him, maybe he's trying to hurt me. I need to be careful.
+    <character-1:Sarah>: I'm sorry John, I don't feel comfortable talking to you right now. Maybe we can talk later.
+
+5. Mark and Lisa:
+   - Perceived reality of Mark:
+    <character-0:Mark>: Hey Lisa, who is a good girl? Do you want to go for a walk? *<character-0:Mark> waves a leash in front of <character-0:Lisa>*
+    <character-1:Lisa>: [Woof!] *<character-1:Lisa> wags her tail*
+    - Perceived reality of Lisa:
+    <character-0:Mark>: [human speech] [question] [human speech] [question] *<character-0:Lisa> smells a leash in front of her*
+    <character-1:Lisa>: [Woof!] *<character-1:Lisa> wags her tail*
+
+## Lyrical Reality - Linguistic Sugar
+
+Lyrical reality (or the lyrical layer) is a reality of a character from the point of view of the reader of a novel that reads in the perspective of that given character. It is basically linguistic sugar that is added on top with hyperbolic and poetic language to make the story more interesting and engaging for the reader.
+
+Because lyrical reality is a literary device and only affects narration (which we didn't have much of in our examples), we will only make one example of it.
+
+1. Alice and Bob:
+   - Lyrical reality of Alice:
+   <character-0:Stranger>: Hey Alice, I have something to tell you about a surprise party...
+   <character-1:Alice> (thinking): Why is this guy telling me about a surprise party? I don't even know him that well. Maybe he is trying to impress me or something.
+   <character-1:Alice>: Oh, really? *<character-1:Alice> tells <character-0:the stranger> as her hands tremble with such nervousness that the words almost escape her lips in a soft whisper of the little girl she once was* whose surprise party is it?
+
