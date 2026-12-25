@@ -22,7 +22,7 @@ In the code, you will rarely get to fetch the superobjective reality of a charac
      > `<character-0:Bob>` (thinking): I should probably tell `<character-1:Alice>` about the surprise party that we have prepared for the boss.\
      > `<character-0:Bob>`: Hey `<character-1:Alice>`, I have something to tell you about a surprise party...\
      > `<character-1:Alice>` (thinking): Why is `<character-0:this guy>` telling me about a surprise party? I don't even know `<character-0:him>` that well. Maybe `<character-0:he>` is trying to impress me or something.\
-     > `<character-1:Alice>`: Oh, really? *`<character-1:Alice>` tells `<character-0:Bob>` while fidgeting nervously* whose surprise party is it?
+     > `<character-1:Alice>`: Oh, really? \*`<character-1:Alice>` tells `<character-0:Bob>` while fidgeting nervously\* whose surprise party is it?
 
 2. Peter and Hank:
    - superobjective reality of Peter and Hank:
@@ -55,8 +55,8 @@ In the code, you will rarely get to fetch the superobjective reality of a charac
 5. Mark and Lisa:
    - superobjective reality of Mark and Lisa:
 
-     > `<character-0:Mark>`: Hey `<character-1:Lisa>`, who is a good girl? Do you want to go for a walk? *`<character-0:Mark>` waves a leash in front of `<character-1:Lisa>`*\
-     > `<character-1:Lisa>`: [Woof!] *`<character-1:Lisa>` wags `<character-1:her>` tail*
+     > `<character-0:Mark>`: Hey `<character-1:Lisa>`, who is a good girl? Do you want to go for a walk? \*`<character-0:Mark>` waves a leash in front of `<character-1:Lisa>`\*\
+     > `<character-1:Lisa>`: [Woof!] \*`<character-1:Lisa>` wags `<character-1:her>` tail\*
 
 ## Objective Reality - Character's Reality
 
@@ -67,13 +67,13 @@ This is the reality of a character once the information has been filtered throug
 
      > `<character-0:Stranger>`: Hey `<character-1:Alice>`, I have something to tell you about a surprise party...\
      > `<character-1:Alice>` (thinking): Why is `<character-0:this guy>` telling me about a surprise party? I don't even know `<character-0:him>` that well. Maybe `<character-0:he>` is trying to impress me or something.\
-     > `<character-1:Alice>`: Oh, really? *`<character-1:Alice>` tells `<character-0:Stranger>` while fidgeting nervously* whose surprise party is it?
+     > `<character-1:Alice>`: Oh, really? \*`<character-1:Alice>` tells `<character-0:Stranger>` while fidgeting nervously\* whose surprise party is it?
 
    - Objective reality of Bob:
 
      > `<character-0:Bob>` (thinking): I should probably tell `<character-1:Alice>` about the surprise party that we have prepared for the boss.\
      > `<character-0:Bob>`: Hey `<character-1:Alice>`, I have something to tell you about a surprise party...\
-     > `<character-1:Alice>`: Oh, really? *`<character-1:Alice>` tells `<character-0:Bob>` while fidgeting nervously* whose surprise party is it?
+     > `<character-1:Alice>`: Oh, really? \*`<character-1:Alice>` tells `<character-0:Bob>` while fidgeting nervously\* whose surprise party is it?
 
 2. Peter and Hank:
    - Objective reality of Peter:
@@ -115,8 +115,8 @@ This is the reality of a character once the information has been filtered throug
 5. Mark and Lisa:
    - Objective reality of Mark and Lisa (equal to superobjective):
 
-     > `<character-0:Mark>`: Hey `<character-1:Lisa>`, who is a good girl? Do you want to go for a walk? *`<character-0:Mark>` waves a leash in front of `<character-1:Lisa>`*\
-     > `<character-1:Lisa>`: [Woof!] *`<character-1:Lisa>` wags `<character-1:her>` tail*
+     > `<character-0:Mark>`: Hey `<character-1:Lisa>`, who is a good girl? Do you want to go for a walk? \*`<character-0:Mark>` waves a leash in front of `<character-1:Lisa>`\*\
+     > `<character-1:Lisa>`: [Woof!] \*`<character-1:Lisa>` wags `<character-1:her>` tail\*
 
 ## Perceived Reality - Character's Perception
 
@@ -127,13 +127,13 @@ This is the reality of a character once the information has been filtered throug
 
      > `<character-0:Stranger>`: Hey `<character-1:Alice>`, I have something to tell you about a surprise party...\
      > `<character-1:Alice>` (thinking): Why is `<character-0:this guy>` telling me about a surprise party? I don't even know `<character-0:him>` that well. Maybe `<character-0:he>` is trying to impress me or something.\
-     > `<character-1:Alice>`: Oh, really? *`<character-1:Alice>` tells `<character-0:the stranger>` while fidgeting nervously* whose surprise party is it?
+     > `<character-1:Alice>`: Oh, really? \*`<character-1:Alice>` tells `<character-0:the stranger>` while fidgeting nervously\* whose surprise party is it?
 
    - Perceived reality of Bob (equal to objective):
 
      > `<character-0:Bob>` (thinking): I should probably tell `<character-1:Alice>` about the surprise party that we have prepared for the boss.\
      > `<character-0:Bob>`: Hey `<character-1:Alice>`, I have something to tell you about a surprise party...\
-     > `<character-1:Alice>`: Oh, really? *`<character-1:Alice>` tells `<character-0:Bob>` while fidgeting nervously* whose surprise party is it?
+     > `<character-1:Alice>`: Oh, really? \*`<character-1:Alice>` tells `<character-0:Bob>` while fidgeting nervously\* whose surprise party is it?
 
 2. Peter and Hank:
    - Perceived reality of Peter (equal to objective):
@@ -175,13 +175,13 @@ This is the reality of a character once the information has been filtered throug
 5. Mark and Lisa:
    - Perceived reality of Mark:
 
-     > `<character-0:Mark>`: Hey `<character-1:Lisa>`, who is a good girl? Do you want to go for a walk? *`<character-0:Mark>` waves a leash in front of `<character-1:Lisa>`*\
-     > `<character-1:Lisa>`: [Woof!] *`<character-1:Lisa>` wags `<character-1:her>` tail*
+     > `<character-0:Mark>`: Hey `<character-1:Lisa>`, who is a good girl? Do you want to go for a walk? \*`<character-0:Mark>` waves a leash in front of `<character-1:Lisa>`\*\
+     > `<character-1:Lisa>`: [Woof!] \*`<character-1:Lisa>` wags `<character-1:her>` tail\*
 
    - Perceived reality of Lisa:
 
-     > `<character-0:Mark>`: [human speech] [question] [human speech] [question] *`<character-1:Lisa>` smells a leash in front of `<character-1:her>`*\
-     > `<character-1:Lisa>`: [Woof!] *`<character-1:Lisa>` wags `<character-1:her>` tail*
+     > `<character-0:Mark>`: [human speech] [question] [human speech] [question] \*`<character-1:Lisa>` smells a leash in front of `<character-1:her>`\*\
+     > `<character-1:Lisa>`: [Woof!] \*`<character-1:Lisa>` wags `<character-1:her>` tail\*
 
 ## Lyrical Reality - Linguistic Sugar
 
@@ -194,4 +194,4 @@ Because lyrical reality is a literary device and only affects narration (which w
 
      > `<character-0:Stranger>`: Hey `<character-1:Alice>`, I have something to tell you about a surprise party...\
      > `<character-1:Alice>` (thinking): Why is `<character-0:this guy>` telling me about a surprise party? I don't even know `<character-0:him>` that well. Maybe `<character-0:he>` is trying to impress me or something.\
-     > `<character-1:Alice>`: Oh, really? *`<character-1:Alice>` tells `<character-0:the stranger>` as `<character-1:her>` hands tremble with such nervousness that the words almost escape `<character-1:her>` lips in a soft whisper of the little girl `<character-1:she>` once was* whose surprise party is it?
+     > `<character-1:Alice>`: Oh, really? \*`<character-1:Alice>` tells `<character-0:the stranger>` as `<character-1:her>` hands tremble with such nervousness that the words almost escape `<character-1:her>` lips in a soft whisper of the little girl `<character-1:she>` once was\* whose surprise party is it?
