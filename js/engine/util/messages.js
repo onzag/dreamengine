@@ -455,7 +455,7 @@ export async function* getHistory(engine, character, options) {
  * @param {DEConversationMessageNarrationFragment[]} pieces 
  * @returns {string}
  */
-function convertStoryFragmentNarrationPieceToText(pieces) {
+export function convertStoryFragmentNarrationPieceToText(pieces) {
     let message = "";
     for (const piece of pieces) {
         if (typeof piece === "string") {
@@ -471,7 +471,7 @@ function convertStoryFragmentNarrationPieceToText(pieces) {
  * @param {DEConversationMessageDialogueFragment[]} pieces 
  * @returns {string}
  */
-function convertStoryFragmentDialoguePieceToText(pieces) {
+export function convertStoryFragmentDialoguePieceToText(pieces) {
     const fragmentsToDisplay = pieces;
     const resultPieces = [];
     for (const fragment of fragmentsToDisplay) {
@@ -512,7 +512,7 @@ function convertStoryFragmentDialoguePieceToText(pieces) {
  * @param {boolean} inPerspectiveOfCharacter
  * @returns {Array<string>}
  */
-function convertStoryFragmentMessageToText(
+export function convertStoryFragmentMessageToText(
     deObject,
     displayMode,
     fragmentMessage,
@@ -552,7 +552,7 @@ function convertStoryFragmentMessageToText(
                                 } else {
                                     perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> as: " + renderedNarrationPerceived + ")";
                                 }
-                            } else if (perspectiveFragment.type === "narration") {
+                            } else if (perspectiveFragment.type === "thought") {
                                 perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation)";
                             }
                         } else {
@@ -685,7 +685,7 @@ function convertStoryFragmentMessageToText(
 
 /**
  * @param {DEObject} deObject
- * @param {"objective" | "perception" | "display"} displayMode
+ * @param {"objective" | "objective-no-perception-info" | "perception" | "display"} displayMode
  * @param {DEStoryFragment} fragment
  * @returns {Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>}
  */
@@ -722,7 +722,8 @@ export function convertStoryFragmentToText(deObject, displayMode, fragment) {
  * @typedef {Object} GetStoryFragmentOptions
  * @property {string[] | null} [excludeFrom] - an array of character ids to exclude from the history, if any, otherwise null
  * @property {boolean | null} [includeRejectedMessages] - whether to include rejected messages in the history, if any, otherwise null
- * @property {"ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE" | "ALL_UNTIMED_MESSAGES_UNTIL_FIRST_TIMED_MESSAGE" | "ALL"} msgLimit - the limit of messages to include in the history
+ * @property {"ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE" | "ALL_UNTIMED_MESSAGES_UNTIL_FIRST_TIMED_MESSAGE" | "ALL" | "CUSTOM"} msgLimit - the limit of messages to include in the history
+ * @property {(generatorValue: DEObjectMessageGeneratorResult, cycleCount: number) => {shouldAddMessage: boolean, shouldStopAddingMessages: boolean}} [customMsgLimitFunction] - a custom function to determine message inclusion and stopping criteria when msgLimit is set to CUSTOM
  * @property {boolean} [useExponentialShrinkingSelectiveContextWindowStrategy] - whether to use the exponential shrinking selective context window strategy, if any, otherwise false
  * @property {boolean} [enrichedMode] - whether to use enriched mode, if any, otherwise false
  * @property {"character" | "story-master" | "average-observer"} asObservedBy - the observer to use for the history
@@ -801,6 +802,8 @@ export async function getStoryFragment(engine, character, options) {
             } else if (options.msgLimit === "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE") {
                 shouldAddMessage = !generator.value.processed;
                 shouldStopAddingMessages = generator.value.processed;
+            } else if (options.msgLimit === "CUSTOM") {
+                ({shouldAddMessage, shouldStopAddingMessages} = options.customMsgLimitFunction ? options.customMsgLimitFunction(generator.value, cycleCount) : {shouldAddMessage: true, shouldStopAddingMessages: false});
             }
 
             if (generator.value.characterId === character.id) {

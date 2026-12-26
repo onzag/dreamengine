@@ -1770,7 +1770,7 @@ export class DEngine {
 
         const lastMessages = await getStoryFragment(this, this.deObject.characters[this.deObject.user], {
             msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
-            perspective: "story-master",
+            asObservedBy: "story-master",
         });
 
         const { destroyedItems } = await calculatePhysicalChanges(this);
@@ -1794,7 +1794,7 @@ export class DEngine {
 
             const lastMessagesFromThisCharactersPerspective = await getStoryFragment(this, character, {
                 msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
-                perspective: "character",
+                asObservedBy: "character",
             });
 
             const mentionedCharactersInNarration = new Set();

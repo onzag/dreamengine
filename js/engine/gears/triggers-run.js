@@ -1,6 +1,6 @@
 /** @typedef {import('../index.js').DEngine} DEngine */
 import { debug } from '../debug.js';
-import { convertMessagesToSimpleList, getStoryFragment } from '../util/messages.js';
+import { convertStoryFragmentToText, getStoryFragment } from '../util/messages.js';
 import { runQuestion } from './triggers-run-1.js';
 import { runStateTriggers } from './triggers-run-2.js';
 
@@ -30,7 +30,7 @@ export default async function runAllTriggersFor(engine, character) {
     const lastCycleMessagesInfo = await getStoryFragment(engine, character, {
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
         includeRejectedMessages: false,
-        perspective: "character",
+        asObservedBy: "character",
     });
 
     const systemPrompt = `You are an assistant and social dynamics analyst that helps analyze interactions involving ${characterName}.`;
@@ -41,7 +41,7 @@ export default async function runAllTriggersFor(engine, character) {
                 "The character might have been referred as its id " + JSON.stringify(character.id) + " in the story to analyze, as the id part of an <id:name> identifier, if the id is the same, the character is the same, make sure to check for that as well.",
             ], null),
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList(engine.getDEObject(), "objective", lastCycleMessagesInfo.messages, null),
+            messages: convertStoryFragmentToText(engine.getDEObject(), "objective", lastCycleMessagesInfo),
             contextInfoAfter: null,
         },
     );
@@ -52,7 +52,7 @@ export default async function runAllTriggersFor(engine, character) {
                 "The character might have been referred as its id " + JSON.stringify(character.id) + " in the story to analyze, as the id part of an <id:name> identifier, if the id is the same, the character is the same, make sure to check for that as well.",
             ], null),
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList(engine.getDEObject(), "perception", lastCycleMessagesInfo.messages, character.id),
+            messages: convertStoryFragmentToText(engine.getDEObject(), "perception", lastCycleMessagesInfo),
             contextInfoAfter: null,
         },
     );

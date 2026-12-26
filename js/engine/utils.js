@@ -3,7 +3,7 @@ import { generateIntSeedFromString, weightedRandomByLikelihood } from "../util/r
 import { getCharacterVolume, getCharacterWeight } from "./util/weight-and-volume.js";
 import { emotions } from "./util/emotions.js";
 import { DEngine } from "./index.js";
-import { convertContentToSimpleList, convertMessagesToSimpleList, getNameIdentificationForOneCharacterTowardsAnotherOnlyName, getStoryFragment } from "./util/messages.js";
+import { convertStoryFragmentDialoguePieceToText, convertStoryFragmentNarrationPieceToText, convertStoryFragmentToText, getNameIdentificationForOneCharacterTowardsAnotherOnlyName, getStoryFragment } from "./util/messages.js";
 import { itemsEqualIgnoringId, loadItemChildren, formatItemCount, deepEqualIgnoringId } from "./util/items.js";
 import { getSizeVisibility, getPerceivedItemLabel } from "./util/visibility.js";
 import { findBestIdentifier } from "./util/identifiers.js";
@@ -407,7 +407,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
             const messagesToAnalyze = options.addStory !== "none" ? await getStoryFragment(engine, resolvedCharacter, {
                 msgLimit: "ALL",
                 includeRejectedMessages: false,
-                perspective: "character",
+                asObservedBy: "character",
                 useExponentialShrinkingSelectiveContextWindowStrategy: true,
             }) : null;
 
@@ -433,13 +433,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 contextInfoBefore,
                 contextInfoAfter: null,
                 remarkUnprocessedMessagesForAnalysis: false,
-                messages: options.addStory !== "none" ? convertMessagesToSimpleList(
+                messages: messagesToAnalyze && options.addStory !== "none" ? convertStoryFragmentToText(
                     DE,
                     options.addStory,
-                    messagesToAnalyze ? messagesToAnalyze.messages : [],
-                    // if objective the perspective is null so it shows hallucinations as they are
-                    // if not then we use the character's perspective so hallucinations appear as normal dialogue
-                    options.addStory === "objective" ? null : resolvedCharacter.id,
+                    messagesToAnalyze,
                 ) : [],
             });
 
@@ -2996,48 +2993,16 @@ export const deEngineUtilsFn = (DE, engine) => ({
             return parseNarration(DE, message, resolved);
         },
         renderNarration: (messages) => {
-            const result = convertContentToSimpleList(
-                DE,
-                "objective",
-                [
-                    {
-                        id: randomUUID(),
-                        objectiveFragments: messages,
-                        type: "narration",
-                    }
-                ],
-                "unknown",
-                null,
-                true,
-                null,
-                null,
-            );
-            return result[0];
+            const result = convertStoryFragmentNarrationPieceToText(messages);
+            return result;
         },
         parseDialogue: async (message, emitterAndPerspectiveCharacter) => {
             const resolved = resolveCharacter(DE, emitterAndPerspectiveCharacter ?? null) || null;
             return parseDialogue(DE, message, resolved);
         },
         renderDialogue: (messages) => {
-            const result = convertContentToSimpleList(
-                DE,
-                "objective",
-                [
-                    {
-                        id: randomUUID(),
-                        objectiveFragments: messages,
-                        type: "dialogue",
-                        language: "*",
-                        signLanguage: false,
-                    }
-                ],
-                "unknown",
-                null,
-                true,
-                null,
-                null,
-            );
-            return result[0].replace("Story Master: ", "");
+            const result = convertStoryFragmentDialoguePieceToText(messages);
+            return result;
         },
     },
 

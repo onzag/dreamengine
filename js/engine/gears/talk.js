@@ -1,7 +1,7 @@
 import { debug } from "../debug.js";
 import { DEngine } from "../index.js";
 import { getInternalDescriptionOfCharacter } from "../util/character-info.js";
-import { convertMessagesToSimpleList, getStoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
+import { convertStoryFragmentToText, getStoryFragment, getNameIdentificationForOneCharacterTowardsAnother } from "../util/messages.js";
 import { getPerspective } from "../util/perspective.js";
 import { mergeVoicesFrom, resolveBaseVoices, reweightVoiceForEmotion, selectForcedVoiceEffects } from "../util/voice.js";
 import { markCharacterAsDeadEnded } from "../utils.js";
@@ -240,7 +240,7 @@ export async function talk(engine, character, options) {
         includeRejectedMessages: false,
         msgLimit: "ALL",
         useExponentialShrinkingSelectiveContextWindowStrategy: true,
-        perspective: "character",
+        asObservedBy: "character",
     });
 
     /**
@@ -261,8 +261,8 @@ export async function talk(engine, character, options) {
     }) : character.schizophrenia?.objectiveEffectTrigger) || null);
 
     const session = engine.inferenceAdapter.inferNextStoryFragmentFor(engine.deObject, character, {
-        objectiveMessages: convertMessagesToSimpleList(engine.getDEObject(), "objective", history.messages, character.id),
-        perceptionMessages: convertMessagesToSimpleList(engine.getDEObject(), "perception", history.messages, character.id),
+        objectiveMessages: convertStoryFragmentToText(engine.getDEObject(), "objective", history),
+        perceptionMessages: convertStoryFragmentToText(engine.getDEObject(), "perception", history),
         perspective: characterPerspective,
         narrativeEffects,
         mute: character.voices.considerMute,

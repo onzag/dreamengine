@@ -1,6 +1,6 @@
 import { weightedRandomByLikelihood } from "../../util/random.js";
 import { deepCopyNoHistory, DEngine } from "../index.js";
-import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
+import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.js";
 import { millisecondsToDuration, millisecondsToTime } from "../util/time.js";
 import { debug } from "../debug.js";
 import { randomUUID } from "crypto";
@@ -179,11 +179,11 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
 
     // now this function is meant to be called every time a character sends a message and ends their talk turn
     // or when the story starts (and since the character shouldn't have spoken yet it will get everything since the beginning of time)
-    const untimedFragements = (await getStoryFragment(engine, userCharacter, {
+    const untimedFragmentsStoryMaster = (await getStoryFragment(engine, userCharacter, {
         includeRejectedMessages: false,
         msgLimit: "ALL_UNTIMED_MESSAGES_UNTIL_FIRST_TIMED_MESSAGE",
-        perspective: "story-master",
-    })).messages;
+        asObservedBy: "story-master",
+    }));
 
     const systemMessage = `You are an assistant and story analyst that estimates the elapsed time covered by the provided untimed story fragments.`;
     const systemPrompt = engine.inferenceAdapter.buildSystemPromptForQuestioningAgent(systemMessage, [
@@ -199,7 +199,7 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
         {
             system: systemPrompt,
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList(engine.getDEObject(), "objective", untimedFragements, null),
+            messages: convertStoryFragmentToText(engine.getDEObject(), "objective-no-perception-info", untimedFragmentsStoryMaster),
             contextInfoAfter: null,
         }
     );

@@ -1,4 +1,4 @@
-import { convertMessagesToSimpleList, getHistory } from "../util/messages.js";
+import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.js";
 
 const jsonStringGrammar = String.raw`string ::= "\"" ([^"\\\x00-\x1f] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F]))* "\""`;
 
@@ -24,39 +24,31 @@ export default async function learnNames(engine) {
         throw new Error("Name learning requires an initialized engine and inference adapter.");
     }
 
-    const history = getHistory(engine, deObject.characters[deObject.user], {
-        perspective: "average-observer",
-    });
-    /** @type {Map<string, import("../util/messages.js").DEObjectMessageGeneratorResult[]>} */
-    const fragmentsByConversation = new Map();
-    /** @type {import("../util/messages.js").DEObjectMessageGeneratorResult[]} */
-    const previousMessages = [];
-    try {
-        let entry = await history.next();
-        for (; !entry.done && !entry.value.processed; entry = await history.next(true)) {
-            const fragment = entry.value;
-            if (fragment.conversationId && fragment.id) {
-                const fragments = fragmentsByConversation.get(fragment.conversationId) || [];
-                fragments.push(fragment);
-                fragmentsByConversation.set(fragment.conversationId, fragments);
-            }
-        }
-        // A proposal and its acceptance can fall on opposite sides of a turn boundary.
-        const conversationId = entry.done ? null : entry.value.conversationId;
-        const current = conversationId && fragmentsByConversation.get(conversationId);
-        if (current && current[0].conversationParticipants.some(id => deObject.stateFor[id]?.believedOwnName === null)) {
-            while (!entry.done && entry.value.processed && entry.value.conversationId === conversationId) {
-                previousMessages.unshift(entry.value);
-                if (previousMessages.length === 4) {
-                    break;
+    // The fragment's conversingCharacters combines conversations. Keep each roster separate.
+    /** @type {Map<string, string[]>} */
+    const participantsByConversation = new Map();
+    let contextCount = 0;
+    const story = await getStoryFragment(engine, deObject.characters[deObject.user], {
+        asObservedBy: "story-master",
+        msgLimit: "CUSTOM",
+        customMsgLimitFunction({ conversationId, conversationParticipants, id, processed }) {
+            if (!processed) {
+                if (conversationId && id) {
+                    participantsByConversation.set(conversationId, conversationParticipants);
                 }
-                entry = await history.next(true);
+                return { shouldAddMessage: Boolean(conversationId && id), shouldStopAddingMessages: false };
             }
-        }
-    } finally {
-        await history.return();
-    }
-    if (fragmentsByConversation.size === 0) {
+
+            // A proposal and its acceptance can fall on opposite sides of a turn boundary.
+            const participants = conversationId && participantsByConversation.get(conversationId);
+            const include = !!participants && participants.some(id => deObject.stateFor[id]?.believedOwnName === null);
+            if (include) {
+                contextCount++;
+            }
+            return { shouldAddMessage: include, shouldStopAddingMessages: !include || contextCount === 4 };
+        },
+    });
+    if (!participantsByConversation.size) {
         return;
     }
 
@@ -66,7 +58,7 @@ export default async function learnNames(engine) {
             "Count self-introductions and identifications by a third party, even when the person being identified is absent. Count someone discovering an identification on their own if the story establishes that they made the connection.",
             "Consider spoken dialogue, sign language, writing, notes, name tags, labeled pictures and other in-world ways a name can be conveyed. For example, pointing out a portrait of oneself labeled Dema can teach its viewer the name Dema.",
             "Speaker labels and names supplied by the narrator are reference metadata or information for the reader. A greeting followed by narration that Dema scratches his head teaches nobody a name. Treat a name in a reference as conveyed only if the surrounding action or words make clear that a character actually heard, read, saw, or otherwise understood it as someone's name.",
-            "Record only participants who could perceive and connect the name to the person. Consider who was addressed, who overheard or saw the disclosure, and any restrictions on who could perceive it. A participant may fail to learn the name even when present. Never record the identified character as learning their own name.",
+            "Record only participants who could perceive and connect the name to the person. Consider who was addressed, who overheard or saw the disclosure, and any restrictions on who could perceive it. Use the name each learner actually perceived. Thoughts and hallucinations are private unless explicitly perceived by others. A participant may fail to learn the name even when present. Never record the identified character as learning their own name.",
             'Copy the name as conveyed, including false names, aliases, nicknames, and titles used as names. If Dema says "Call me Robert", record Robert for Dema. Mark nicknames and titles as nickname: true and given names, including false given names, as nickname: false. Omit generic descriptions and identifications that cannot be tied to a specific character ID.',
             'Set assignedNotTold to true only for the participant who decides what to call someone, through dialogue or narrated choice. If Ana tells a dog "I will call you Bob", record Ana as learnerId, the dog as characterId and Bob as name, even if the dog already has a name, ignores her or objects. The dog need not adopt Bob.',
             'Set assignedNotTold to false for anyone learning an existing name, including by discovery, and for bystanders learning a name someone else assigns. "Call me Bob" teaches listeners a name with assignedNotTold false. A suggestion or question alone is not a decision.',
@@ -79,15 +71,15 @@ export default async function learnNames(engine) {
     const characterIds = new Set(characters.map(character => character.id));
     const characterReferences = characters.map(({ id, name }) => JSON.stringify([id, name])).join("\n");
 
-    for (const fragments of [...fragmentsByConversation.values()].reverse()) {
-        fragments.reverse();
-        const participants = new Set(fragments[0].conversationParticipants.filter(id => characterIds.has(id)));
+    for (const [conversationId, roster] of [...participantsByConversation].reverse()) {
+        const fragments = story.messages.filter(message => message.conversationId === conversationId && message.unprocessed);
+        const participants = new Set(roster.filter(id => characterIds.has(id)));
         if (participants.size === 0) {
             continue;
         }
         const messages = fragments.flatMap((fragment, index) => {
             const label = `[Fragment ${index + 1}]`;
-            return convertMessagesToSimpleList(engine.getDEObject(), "objective", [{ ...fragment, unprocessed: true }], null)
+            return convertStoryFragmentToText(deObject, "objective", { ...story, messages: [fragment] })
                 .map(message => ({ ...message, message: label + "\n" + message.message }));
         });
         if (messages.length === 0) {
@@ -141,6 +133,10 @@ export default async function learnNames(engine) {
             throw new Error("Name-learn agent did not return an array of disclosures.");
         }
 
+        const context = convertStoryFragmentToText(deObject, "objective", {
+            ...story,
+            messages: story.messages.filter(message => message.conversationId === conversationId && !message.unprocessed),
+        });
         for (const id of participants) {
             const state = deObject.stateFor[id];
             if (state?.believedOwnName !== null) {
@@ -149,20 +145,18 @@ export default async function learnNames(engine) {
             const ownSystem = inferenceAdapter.buildSystemPromptForQuestioningAgent(
                 "Determine whether the specified character, who has forgotten their name or never had one, now accepts a name as their own.",
                 [
-                    "Look for the character's own recognition or adoption in dialogue or narration in the last story fragment. They may remember a name, believe one they discover or are given, or invent one on the spot. It need not be historically true.",
+                    "Consider only what the character could perceive. Look for the character's own recognition or adoption in dialogue or narration in the last story fragment. They may remember a name, believe one they discover or are given, or invent one on the spot. It need not be historically true.",
                     'Someone saying "Your name is now X" alone is insufficient. Silence, uncertainty, rejection, a temporary cover story, and speaker or narrator labels do not establish acceptance.',
                     "Accept the first natural sign of identification without requiring speech or repeated confirmation. A baby smiling in response to hearing their mother name them or an animal answering to a new name can be enough.",
                     "Use earlier messages only to resolve context. Return the single primary name they accept as a JSON string, or null if acceptance or the name itself is unclear. Never invent a name for them.",
                 ],
                 null,
             );
-            const context = previousMessages.filter(message => message.conversationId === fragments[0].conversationId)
-                .map(message => ({ ...message, unprocessed: false }));
             const authors = fragments.map((fragment, index) =>
                 `${index + 1} = ${fragment.storyMaster ? "Story Master" : fragment.characterId}`);
             const name = await ask("own-name-learn", ownSystem,
                 `Character ID: ${id} (species: ${deObject.characters[id].species})\nFragment authors by ID: ${authors.join(", ")}`,
-                [...convertMessagesToSimpleList(engine.getDEObject(), "objective", context, null), ...messages],
+                [...context, ...messages],
                 `What name, if any, has character ${id} come to believe is their own in the last story fragment?`,
                 ownNameGrammar,
             );

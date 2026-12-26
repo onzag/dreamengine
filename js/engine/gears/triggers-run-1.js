@@ -64,7 +64,7 @@ export async function runQuestion(engine, character, question, options) {
     const lastCycleMessagesInfo = options.lastCycleMessagesInfo || await getStoryFragment(engine, character, {
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
         includeRejectedMessages: false,
-        perspective: "character",
+        asObservedBy: "character",
     });
 
     const yesNoGrammarObject = yesNoGrammar();

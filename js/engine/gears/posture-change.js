@@ -2,7 +2,8 @@ import { debug } from "../debug.js";
 import { DEngine } from "../index.js";
 import { getBasicPostures, getExtendedPosturesOf, getExternalDescriptionOfCharacterPostureOnlyChanged, whatCanTheyMakeOfAnotherCharacter } from "../util/character-info.js";
 import { createGrammarFromList, yesNoGrammar } from "../util/grammar.js";
-import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
+import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.js";
+import { randomUUID } from "crypto";
 
 /**
  * @param {DEngine} engine
@@ -44,7 +45,7 @@ export default async function calculatePostureChange(engine, character) {
 
     const lastCycle = await getStoryFragment(engine, character, {
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
-        perspective: "character",
+        asObservedBy: "character",
     });
 
     const agent = engine.inferenceAdapter.runQuestioningCustomAgentOn(
@@ -52,7 +53,7 @@ export default async function calculatePostureChange(engine, character) {
         {
             system: systemPrompt,
             contextInfoBefore: null,
-            messages: convertMessagesToSimpleList(engine.getDEObject(), "objective", lastCycle.messages, null),
+            messages: convertStoryFragmentToText(engine.getDEObject(), "objective-no-perception-info", lastCycle),
             contextInfoAfter: null,
         },
     );
@@ -196,6 +197,7 @@ export default async function calculatePostureChange(engine, character) {
                     canOnlyBeSeenByCharacters: everyoneCanSee ? null : onlyTheseCharactersCanSee,
                     content: [
                         {
+                            id: randomUUID(),
                             type: "narration",
                             objectiveFragments: narrationParsed,
                         },

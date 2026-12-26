@@ -1,6 +1,6 @@
 import { DEngine } from "../index.js";
 import { getExternalDescriptionOfCharacter } from "../util/character-info.js";
-import { convertMessagesToSimpleList, getStoryFragment } from "../util/messages.js";
+import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.js";
 import { getCharacterCarryingCapacity, getCharacterVolume, getCharacterWeight, getItemExcessElements, getItemVolume, getItemWeight, getWearableFitment, locationPathToMessage, locationPathToMessageWithoutItemName, resolvePath } from "../util/weight-and-volume.js";
 import { yesNoGrammar, isYes } from "../util/grammar.js";
 import { debug } from "../debug.js";
@@ -41,10 +41,10 @@ export default async function calculatePhysicalChanges(engine) {
     const lastCycleMessagesInfo = await getStoryFragment(engine, userCharacter, {
         msgLimit: "ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE",
         includeRejectedMessages: false,
-        perspective: "story-master",
+        asObservedBy: "story-master",
     });
 
-    const messagesToAnalyze = convertMessagesToSimpleList(engine.getDEObject(), "objective", lastCycleMessagesInfo.messages, null);
+    const messagesToAnalyze = convertStoryFragmentToText(engine.getDEObject(), "objective-no-perception-info", lastCycleMessagesInfo);
 
     const currentLocationInfo = "# Current location:\n\n" + location.name + "\n\n" +
         "## Current location description:\n\n" + location.description + "\n\n" +

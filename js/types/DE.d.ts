@@ -5152,7 +5152,7 @@ declare interface DEUtils {
             system: string,
             character: DECompleteCharacterReference | string,
             options: {
-                addStory: "none" | "objective" | "perception",
+                addStory: "none" | "objective" | "objective-no-perception-info" | "perception",
                 includeExternalDescription?: boolean,
                 includeInternalDescription?: boolean,
                 includeLikesAndDislikes?: boolean,
