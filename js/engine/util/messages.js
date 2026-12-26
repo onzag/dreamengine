@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { emit } from "process";
+import { isDeepStrictEqual } from "util";
 
 /**
  * @param {DEObject} deObject
@@ -505,6 +505,81 @@ export function convertStoryFragmentDialoguePieceToText(pieces) {
     return resultPieces.join(" ");
 }
 
+/** @typedef {{ids: string, objectiveName: string, perceptiveName: string}} IdentifierMismatch */
+
+/**
+ * Return one mismatch per ID, or null if the text outside identifiers or the IDs differ.
+ * @param {DEConversationMessageNarrationFragment[]} objective
+ * @param {DEConversationMessageNarrationFragment[]} perceived
+ * @returns {IdentifierMismatch[] | null}
+ */
+function checkIsOnlyIdentifierMismatchInNarration(objective, perceived) {
+    if (objective.length !== perceived.length) {
+        return null;
+    }
+    const changes = [];
+    for (let i = 0; i < objective.length; i++) {
+        const original = objective[i];
+        const seen = perceived[i];
+        if (original === seen) {
+            continue;
+        }
+        if (typeof original === "string" || typeof seen === "string" ||
+            original.identifiers.length !== seen.identifiers.length ||
+            original.identifiers.some((id, index) => id !== seen.identifiers[index])) {
+            return null;
+        }
+        if (original.text !== seen.text) {
+            if (!original.identifiers.length) {
+                return null;
+            }
+            changes.push({ ids: original.identifiers.join(","), objectiveName: original.text, perceptiveName: seen.text });
+        }
+    }
+    return changes;
+}
+
+/**
+ * @param {DEConversationMessageDialogueFragment[]} objective
+ * @param {DEConversationMessageDialogueFragment[]} perceived
+ * @returns {IdentifierMismatch[] | null}
+ */
+function checkIsOnlyIdentifierMismatchInNarrationBeats(objective, perceived) {
+    if (objective.length !== perceived.length) {
+        return null;
+    }
+    const changes = [];
+    for (let i = 0; i < objective.length; i++) {
+        const original = objective[i];
+        const seen = perceived[i];
+        if (original.type === "sound" || seen.type === "sound") {
+            if (!isDeepStrictEqual(original, seen)) {
+                return null;
+            }
+        } else if (original.type === seen.type) {
+            const beatChanges = checkIsOnlyIdentifierMismatchInNarration(original.fragments, seen.fragments);
+            if (!beatChanges || (original.type === "dialogue" && beatChanges.length)) {
+                return null;
+            }
+            changes.push(...beatChanges);
+        } else {
+            return null;
+        }
+    }
+    return changes;
+}
+
+/**
+ * @param {string} characterId
+ * @param {string | null} name
+ * @param {IdentifierMismatch[]} changes
+ */
+function formatRecognitionNote(characterId, name, changes) {
+    const descriptions = changes.map(({ ids, objectiveName, perceptiveName }) =>
+        `<${ids}:${objectiveName}> as <${ids}:${perceptiveName}>`);
+    return ` (Keep in mind <${characterId}:${name}> recognizes ${[...new Set(descriptions)].join(", ")})`;
+}
+
 /**
  * @param {DEObject} deObject
  * @param {"objective" | "objective-no-perception-info" | "perception" | "display"} displayMode
@@ -550,9 +625,9 @@ export function convertStoryFragmentMessageToText(
                             const perspectivePerceivedFragments = perspectiveFragment.perceivedFragments ?? perspectiveFragment.objectiveFragments;
                             const renderedNarrationPerceived = convertStoryFragmentNarrationPieceToText(perspectivePerceivedFragments);
                             if (renderedNarrationPerceived !== renderedNarration) {
-                                const isOnlyIdentifiersMismatchInNarration = perspectiveFragment.type === "narration" && checkIsOnlyIdentifierMismatchInNarration(contentPart.objectiveFragments, perspectivePerceivedFragments);
-                                if (isOnlyIdentifiersMismatchInNarration) {
-                                    // TOO small to be worth mentioning, so we don't add any perception info
+                                const labelChanges = perspectiveFragment.type === "narration" && checkIsOnlyIdentifierMismatchInNarration(contentPart.objectiveFragments, perspectivePerceivedFragments);
+                                if (labelChanges) {
+                                    perceptionInfo += formatRecognitionNote(characterId, perspectiveCharacterInfo.name, labelChanges);
                                 } else if (perspectiveFragment.type === "thought" && fragmentMessage.characterId !== characterId) {
                                     perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation as: " + renderedNarrationPerceived + ")";
                                 } else {
@@ -570,9 +645,9 @@ export function convertStoryFragmentMessageToText(
                     if (perspectiveFragments) {
                         const renderedNarrationPerceived = convertStoryFragmentNarrationPieceToText(perspectiveFragments);
                         if (renderedNarrationPerceived !== renderedNarration) {
-                            const isOnlyIdentifiersMismatchInNarration = contentPart.type === "narration" && checkIsOnlyIdentifierMismatchInNarration(contentPart.objectiveFragments, perspectiveFragments);
-                            if (isOnlyIdentifiersMismatchInNarration) {
-                                // TOO small to be worth mentioning, so we don't add any perception info
+                            const labelChanges = contentPart.type === "narration" && checkIsOnlyIdentifierMismatchInNarration(contentPart.objectiveFragments, perspectiveFragments);
+                            if (labelChanges) {
+                                perceptionInfo = formatRecognitionNote(inPerspectiveOfCharacterId, inPerspectiveOfCharacterName, labelChanges);
                             } else if (contentPart.type === "thought" && fragmentMessage.characterId !== inPerspectiveOfCharacterId) {
                                 perceptionInfo = " (perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> via psychic observation as: " + renderedNarrationPerceived + ")";
                             } else {
@@ -666,9 +741,9 @@ export function convertStoryFragmentMessageToText(
                             const perspectivePerceivedFragments = perspectiveFragment.perceivedFragments ?? perspectiveFragment.objectiveFragments;
                             const renderedDialoguePerceived = convertStoryFragmentDialoguePieceToText(perspectivePerceivedFragments);
                             if (renderedDialoguePerceived !== renderedDialogue) {
-                                const isOnlyIdentifiersMismatchInNarrationBeats = perspectiveFragment.type === "dialogue" && checkIsOnlyIdentifierMismatchInNarrationBeats(contentPart.objectiveFragments, perspectivePerceivedFragments);
-                                if (isOnlyIdentifiersMismatchInNarrationBeats) {
-                                    // TOO small to be worth mentioning, so we don't add any perception info
+                                const labelChanges = perspectiveFragment.type === "dialogue" && checkIsOnlyIdentifierMismatchInNarrationBeats(contentPart.objectiveFragments, perspectivePerceivedFragments);
+                                if (labelChanges) {
+                                    perceptionInfo += formatRecognitionNote(characterId, perspectiveCharacterInfo.name, labelChanges);
                                 } else if (perspectiveFragment.type === "auditory-hallucination" && characterIdEmitterOfTheMessage !== characterId) {
                                     perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation as: " + renderedDialoguePerceived + ")";
                                 } else {
@@ -686,9 +761,9 @@ export function convertStoryFragmentMessageToText(
                     if (perspectivePerceivedFragments) {
                         const renderedDialoguePerceived = convertStoryFragmentDialoguePieceToText(perspectivePerceivedFragments);
                         if (renderedDialoguePerceived !== renderedDialogue) {
-                            const isOnlyIdentifiersMismatchInNarrationBeats = contentPart.type === "dialogue" && checkIsOnlyIdentifierMismatchInNarrationBeats(contentPart.objectiveFragments, perspectivePerceivedFragments);
-                            if (isOnlyIdentifiersMismatchInNarrationBeats) {
-                                // TOO small to be worth mentioning, so we don't add any perception info
+                            const labelChanges = contentPart.type === "dialogue" && checkIsOnlyIdentifierMismatchInNarrationBeats(contentPart.objectiveFragments, perspectivePerceivedFragments);
+                            if (labelChanges) {
+                                perceptionInfo = formatRecognitionNote(inPerspectiveOfCharacterId, inPerspectiveOfCharacterName, labelChanges);
                             } else if (contentPart.type === "auditory-hallucination" && characterIdEmitterOfTheMessage !== inPerspectiveOfCharacterId) {
                                 perceptionInfo = " (perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> via psychic observation as: " + renderedDialoguePerceived + ")";
                             } else {
