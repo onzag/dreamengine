@@ -3,7 +3,6 @@ import { DEngine } from "../index.js";
 import { getBasicPostures, getExtendedPosturesOf, getExternalDescriptionOfCharacterPostureOnlyChanged, whatCanTheyMakeOfAnotherCharacter } from "../util/character-info.js";
 import { createGrammarFromList, yesNoGrammar } from "../util/grammar.js";
 import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.js";
-import { randomUUID } from "crypto";
 
 /**
  * @param {DEngine} engine
@@ -197,7 +196,7 @@ export default async function calculatePostureChange(engine, character) {
                     canOnlyBeSeenByCharacters: everyoneCanSee ? null : onlyTheseCharactersCanSee,
                     content: [
                         {
-                            id: randomUUID(),
+                            id: crypto.randomUUID(),
                             type: "narration",
                             objectiveFragments: narrationParsed,
                         },

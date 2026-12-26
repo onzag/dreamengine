@@ -182,8 +182,16 @@ const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory 
     location_id TEXT,
     location_slot_id TEXT,
     location_name TEXT,
+    happened_time INTEGER CHECK (happened_time IS NULL OR
+        (typeof(happened_time) = 'integer' AND happened_time BETWEEN -8640000000000000 AND 8640000000000000)),
+    relative_happened_time INTEGER CHECK (relative_happened_time IS NULL OR
+        (typeof(relative_happened_time) = 'integer' AND relative_happened_time BETWEEN -9007199254740991 AND 0)),
     tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tags) = 'array'),
-    source_block_id TEXT
+    source_block_id TEXT,
+    rareness REAL NOT NULL CHECK (rareness >= 0 AND rareness <= 1),
+    intelligence REAL NOT NULL CHECK (intelligence >= 0 AND intelligence <= 1),
+    CHECK (happened_time IS NULL OR relative_happened_time IS NULL),
+    CHECK (memory_type = 'event' OR (happened_time IS NULL AND relative_happened_time IS NULL))
 )`;
 
 const memoryHoldersStatement = `CREATE TABLE IF NOT EXISTS collective_memory_holders (
@@ -985,14 +993,19 @@ export class SQLiteBridge extends BaseDataManager {
             const [row] = await this.databaseController.runQuery(id, `
                 INSERT INTO collective_memory (
                     memory_type, content_raw, concept_tags, involved_characters, tags,
-                    location_id, location_slot_id, location_name, embedding, embedding_model
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    location_id, location_slot_id, location_name, embedding, embedding_model,
+                    rareness, intelligence, happened_time, relative_happened_time
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING CAST(memory_id AS TEXT) AS memoryId
             `, [
                 memory.memoryType, content, JSON.stringify(memory.conceptTags),
                 JSON.stringify(memory.involvedCharacters), JSON.stringify(memory.tags),
                 memory.locationId ?? null, memory.locationSlotId ?? null, memory.locationName ?? null,
                 embedding, embedding_model,
+                memory.rareness,
+                memory.intelligence,
+                memory.happenedTime?.time ?? null,
+                memory.relativeHappenedTime ?? null,
             ]);
             return row.memoryId;
         });
@@ -1005,6 +1018,7 @@ export class SQLiteBridge extends BaseDataManager {
      */
     async updateCollectiveMemory(memoryId, memory, options) {
         await this.withTransactionalWrite(async id => {
+            const { happenedTime, relativeHappenedTime } = memory;
             const fields = {
                 memory_type: memory.memoryType,
                 concept_tags: JSON.stringify(memory.conceptTags),
@@ -1013,6 +1027,13 @@ export class SQLiteBridge extends BaseDataManager {
                 location_id: "locationId" in memory ? memory.locationId ?? null : undefined,
                 location_slot_id: "locationSlotId" in memory ? memory.locationSlotId ?? null : undefined,
                 location_name: "locationName" in memory ? memory.locationName ?? null : undefined,
+                rareness: memory.rareness,
+                intelligence: memory.intelligence,
+                // Switching time modes clears the other column in the same update.
+                happened_time: "happenedTime" in memory || relativeHappenedTime != null
+                    ? happenedTime?.time ?? null : undefined,
+                relative_happened_time: "relativeHappenedTime" in memory || happenedTime != null
+                    ? relativeHappenedTime ?? null : undefined,
             };
             const content = memory.content;
             if (content !== undefined) {
@@ -1083,20 +1104,26 @@ export class SQLiteBridge extends BaseDataManager {
 
     /** @param {DEDatabaseSearchOptions} options */
     async searchCollectiveMemory(options) {
-        return this.#searchMemory(options, undefined, collectiveResult);
+        if (!this.engine) throw new Error("Engine is not available.");
+        return this.#searchMemory(options, undefined, (row) =>
+            // @ts-ignore the engine is already ensured to be available above, so this cast is safe
+            collectiveResult(this.engine.getDEObject(), row));
     }
 
     /** @param {string} charId @param {DEDatabaseIndividualSearchOptions} options */
     async searchIndividualMemory(charId, options) {
+        if (!this.engine) throw new Error("Engine is not available.");
         if (typeof charId !== "string") throw new TypeError("Individual memory search requires a character ID.");
-        return this.#searchMemory(options, charId, individualResult);
+        return this.#searchMemory(options, charId, (row) =>
+            // @ts-ignore the engine is already ensured to be available above, so this cast is safe
+            individualResult(this.engine.getDEObject(), row));
     }
 
     /**
      * @template {DEDatabaseCollectiveMemorySearchResult} T
      * @param {DEDatabaseIndividualSearchOptions} options
      * @param {string | undefined} charId
-     * @param {(row: any) => T} toResult
+     * @param {(row: any) => Promise<T>} toResult
      * @returns {Promise<DEDatabaseSearchResult<T>>}
      */
     async #searchMemory(options, charId, toResult) {
@@ -1126,7 +1153,7 @@ export class SQLiteBridge extends BaseDataManager {
         // The extra row indicates another page and must never reach the classifier.
         const potentiallyMoreResultsAvailable = rows.length > options.limit;
         if (potentiallyMoreResultsAvailable) rows.pop();
-        const page = rows.map(toResult);
+        const page = await Promise.all(rows.map(toResult));
         let results = page;
         if (page.length && (options.mustConflict !== undefined || options.mustComplement !== undefined)) {
             results = await filterByNLI(page, options, adapter);
@@ -1143,7 +1170,10 @@ export class SQLiteBridge extends BaseDataManager {
     async *rebuildMemoryEmbeddings(signal) {
         const databaseId = this.currentDatabaseId;
         if (!databaseId) throw new Error("No database is currently open.");
-        const model = this.engine?.inferenceAdapter?.getEmbeddingModelName();
+        if (!this.engine) {
+            throw new Error("Engine is not available.");
+        }
+        const model = this.engine.inferenceAdapter?.getEmbeddingModelName();
         if (!model) return;
 
         const pending = "(embedding_model IS NOT ? OR embedding IS NULL)";
@@ -1166,7 +1196,18 @@ export class SQLiteBridge extends BaseDataManager {
             if (!rows.length) return;
 
             signal?.throwIfAborted();
-            const vectors = await this.getEmbedding(rows.map(row => row.content_raw), signal);
+            const vectors = await this.getEmbedding(await Promise.all(rows.map(async row => {
+                if (!this.engine) {
+                    throw new Error("Engine is not available.");
+                }
+                const parsedNarration = await this.engine.getDEObject().utils.narrationAndDialogue.parseNarration(row.content_raw, null);
+                let textSimple = "";
+                for (const part of parsedNarration) {
+                    if (typeof part === "string") textSimple += part;
+                    if (typeof part === "object") textSimple += part.text;
+                }
+                return textSimple;
+            })), signal);
             signal?.throwIfAborted();
             if (this.engine?.inferenceAdapter?.getEmbeddingModelName() !== model) {
                 throw new Error("Embedding model changed during memory rebuild.");

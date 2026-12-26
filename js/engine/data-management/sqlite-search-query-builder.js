@@ -137,33 +137,47 @@ export function buildMemorySearch(options, charId, embedding) {
         )
         SELECT CAST(page.memory_id AS TEXT) AS memoryId, page.score,
                m.memory_type AS memoryType, m.content_raw AS content,
-               m.concept_tags, m.involved_characters, m.tags, m.location_id, m.location_slot_id, m.location_name
+               m.concept_tags, m.involved_characters, m.tags, m.location_id, m.location_slot_id, m.location_name,
+               m.rareness, m.intelligence, m.happened_time, m.relative_happened_time
                ${individual ? ", page.character_id, page.confidence, page.acquired_from, page.learned_time, page.learned_at, page.learned_at_location_id, page.level" : ""}
         FROM page JOIN collective_memory m USING (memory_id)
         ORDER BY page.score DESC, page.memory_id`;
     return { sql, params: [...scoreParams, ...params, options.limit + 1, options.offset] };
 }
 
-/** @param {any} row @returns {DEDatabaseCollectiveMemorySearchResult} */
-export function collectiveResult(row) {
+/**
+ * @param {DEObject} deObject
+ * @param {any} row
+ * @returns {Promise<DEDatabaseCollectiveMemorySearchResult>} */
+export async function collectiveResult(deObject, row) {
+    // this will convert script given ids into ids
+    const parsedContent = await deObject.utils.narrationAndDialogue.parseNarration(row.content, null);
+    const renderedContent = deObject.utils.narrationAndDialogue.renderNarration(parsedContent);
     return {
         memoryId: row.memoryId,
         memoryType: row.memoryType,
-        content: row.content,
+        content: renderedContent,
         conceptTags: JSON.parse(row.concept_tags),
         involvedCharacters: JSON.parse(row.involved_characters),
         tags: JSON.parse(row.tags),
+        rareness: row.rareness,
+        intelligence: row.intelligence,
         ...(row.location_id === null ? {} : { locationId: row.location_id }),
         ...(row.location_slot_id === null ? {} : { locationSlotId: row.location_slot_id }),
         ...(row.location_name === null ? {} : { locationName: row.location_name }),
+        ...(row.happened_time === null ? {} : { happenedTime: millisecondsToTime(row.happened_time) }),
+        ...(row.relative_happened_time === null ? {} : { relativeHappenedTime: row.relative_happened_time }),
         score: row.score,
     };
 }
 
-/** @param {any} row @returns {DEDatabaseIndividualMemorySearchResult} */
-export function individualResult(row) {
+/**
+ * @param {DEObject} deObject
+ * @param {any} row
+ * @returns {Promise<DEDatabaseIndividualMemorySearchResult>} */
+export async function individualResult(deObject, row) {
     return {
-        ...collectiveResult(row),
+        ...(await collectiveResult(deObject, row)),
         characterId: row.character_id,
         confidence: row.confidence,
         adquiredFrom: row.acquired_from,

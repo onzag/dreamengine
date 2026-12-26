@@ -230,6 +230,20 @@ export async function findBestIdentifier(DE, ids, name, characterIdThatEmittedTh
     const nameLower = name.toLowerCase().trim();
     const idsLower = ids.toLowerCase().trim();
     const idsLowerSplit = idsLower.split(/\s*[,|]\s*/);
+    const isPotentiallyScriptGivenId = idsLowerSplit.length === 1 && !startsWithBasicPrefix(idsLowerSplit[0]);
+    if (isPotentiallyScriptGivenId) {
+        for (const characterId in DE.characters) {
+            const character = DE.characters[characterId];
+            if (character.scriptGivenId === idsLowerSplit[0]) {
+                return {
+                    identifiers: [characterId],
+                    text: name || DE.utils.templates.formatCharacterName(character, characterIdThatEmittedTheIdentifier, { type: "definite" }),
+                    foundAs: "single-character",
+                    type: "identifier",
+                };
+            }
+        }
+    }
     const needsLabel = !nameLower && idsLowerSplit.every(startsWithBasicPrefix);
     if (needsLabel) {
         const labels = await Promise.all(idsLowerSplit.map(async id => {

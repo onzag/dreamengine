@@ -14,6 +14,7 @@ import {
 import { getPerceivedItemLabel } from './visibility.js';
 import { millisecondsToDuration } from './time.js';
 import { buildPerspectiveRelationship } from './perspective-relationship.js';
+import { deepEqual } from './deep-equal.js';
 
 /**
  * Count explicit identifier mentions in message content, including nested dialogue.
@@ -1049,41 +1050,6 @@ async function buildPerspectiveCharacter(
 }
 
 /**
- * Deep structural equality for arbitrary values (primitives, arrays and plain objects), used to
- * compare the non-recursive properties of two items in perspective.
- * @param {*} a
- * @param {*} b
- * @returns {boolean}
- */
-function deepEqualInPerspective(a, b) {
-    if (a === b) return true;
-    if (typeof a !== typeof b) return false;
-    if (a === null || b === null) return a === b;
-
-    if (Array.isArray(a) || Array.isArray(b)) {
-        if (!Array.isArray(a) || !Array.isArray(b)) return false;
-        if (a.length !== b.length) return false;
-        for (let i = 0; i < a.length; i++) {
-            if (!deepEqualInPerspective(a[i], b[i])) return false;
-        }
-        return true;
-    }
-
-    if (typeof a === 'object') {
-        const keysA = Object.keys(a);
-        const keysB = Object.keys(b);
-        if (keysA.length !== keysB.length) return false;
-        for (const key of keysA) {
-            if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-            if (!deepEqualInPerspective(a[key], b[key])) return false;
-        }
-        return true;
-    }
-
-    return false;
-}
-
-/**
  * Compares two lists of nested items (contents or items on top) in an order-independent way. Each
  * item in one list must have a unique identical counterpart in the other, where "identical" always
  * takes the amount into account because these are already-merged representatives at a deeper level.
@@ -1139,7 +1105,7 @@ function checkItemsAreIdenticalInPerspective(itemA, itemB, ignoreAmount = true) 
             continue;
         }
 
-        if (!deepEqualInPerspective(a[key], b[key])) {
+        if (!deepEqual(a[key], b[key])) {
             return false;
         }
     }

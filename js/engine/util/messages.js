@@ -1,5 +1,4 @@
-import { randomUUID } from "crypto";
-import { isDeepStrictEqual } from "util";
+import { deepEqual } from "./deep-equal.js";
 
 /**
  * @param {DEObject} deObject
@@ -276,7 +275,7 @@ export async function* getHistory(engine, character, options) {
                 name: "Story Master",
                 content: [
                     {
-                        id: randomUUID(),
+                        id: crypto.randomUUID(),
                         type: "narration",
                         objectiveFragments: summaryFragments,
                     },
@@ -421,7 +420,7 @@ export async function* getHistory(engine, character, options) {
                     name: "Story Master",
                     content: [
                         {
-                            id: randomUUID(),
+                            id: crypto.randomUUID(),
                             type: "narration",
                             objectiveFragments: interactionFragments,
                         },
@@ -553,7 +552,7 @@ function checkIsOnlyIdentifierMismatchInNarrationBeats(objective, perceived) {
         const original = objective[i];
         const seen = perceived[i];
         if (original.type === "sound" || seen.type === "sound") {
-            if (!isDeepStrictEqual(original, seen)) {
+            if (!deepEqual(original, seen)) {
                 return null;
             }
         } else if (original.type === seen.type) {

@@ -23,7 +23,6 @@ import calculatePhysicalChanges from "./gears/physical-changes.js";
 import { calculateEmotionForCharacter } from "./gears/emotional-update.js";
 import { getInternalDescriptionOfCharacter } from "./util/character-info.js";
 import { debug } from "./debug.js";
-import { randomUUID } from "crypto";
 
 const INVALID_NAMES = ["system", "assistant", "user", "everyone", "nobody",
     "anyone", "somebody", "narrator", "observer", "admin", "moderator",
@@ -2112,7 +2111,7 @@ export class DEngine {
                 canOnlyBeSeenByCharacters: null,
                 content: [
                     {
-                        id: randomUUID(),
+                        id: crypto.randomUUID(),
                         type: "narration",
                         objectiveFragments: objectiveNarrationParsed,
                         displayFragments: objectiveNarrationParsed !== narrationParsed ? narrationParsed : undefined,

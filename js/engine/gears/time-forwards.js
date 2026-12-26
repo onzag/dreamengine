@@ -3,7 +3,6 @@ import { deepCopyNoHistory, DEngine } from "../index.js";
 import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.js";
 import { millisecondsToDuration, millisecondsToTime } from "../util/time.js";
 import { debug } from "../debug.js";
-import { randomUUID } from "crypto";
 
 /**
  * @param {DEngine} engine
@@ -301,7 +300,7 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
                 characterId: null,
                 content: [
                     {
-                        id: randomUUID(),
+                        id: crypto.randomUUID(),
                         type: "narration",
                         objectiveFragments: fragments,
                     }

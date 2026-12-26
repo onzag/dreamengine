@@ -11,7 +11,6 @@ import { convertFragmentToAnalyzableClaims, isEquivalentNarration, parseNarratio
 import { isPerspectiveMemoryRetained } from "./util/perspective-memory.js";
 import { getPerspective } from "./util/perspective.js";
 import { createGrammarFromList, createGrammarListFromList, parseListFromGrammarResponse, yesNoGrammar, numberGrammar, isYes } from "./util/grammar.js";
-import { randomUUID } from "crypto";
 
 // NOTE: DE.characters, DE.bonds, DE.stateFor are all keyed by character id (character.id), not character name.
 // DEBond.towards is a character id.
@@ -3185,7 +3184,7 @@ async function makeCharacterConversationStoryMasterMessage(deObject, stateName, 
         canOnlyBeSeenByCharacters: canBeSeenByAll ? null : canOnlyBeSeenBy,
         content: [
             {
-                id: randomUUID(),
+                id: crypto.randomUUID(),
                 type: "narration",
                 objectiveFragments: fragments,
             },

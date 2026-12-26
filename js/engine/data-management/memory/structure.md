@@ -11,6 +11,10 @@
  - language (the language of the memory, e.g. "en", "es", "fr", etc.)
  - embedding_vector (NULLABLE, the embedding vector of the memory, used for semantic search and retrieval)
  - embedding_model (NULLABLE, the model used to generate the embedding vector)
+ - rareness (a number between 0 and 1, representing how rare or unique the memory is, with 1 being very rare and 0 being common)
+ - intelligence (a number between 0 and 1, representing how intelligent one needs to adquire this memory, with 1 being very intelligent and 0 being understandable by anyone)
+ - happened_time (optional event timestamp in Unix milliseconds, exposed as `happenedTime` with type `DETimeDescription`)
+ - relative_happened_time (optional event offset in whole seconds, exposed as `relativeHappenedTime`. Zero means simulation start, and negative values mean before the start. For example, -3723 is displayed as 1 hour, 2 minutes, 3 seconds before simulation start. An event can have either time field or neither.)
 
 ### collective_memory_holders table
  - memory_id (foreign key to collective_memory.memory_id)
@@ -18,3 +22,7 @@
  - acquired_from (another character's id or NULL for personal experience or discovery)
  - learned_time (the time when the character learned this memory or belief, a number representing the timestamp)
  - level (a number between 1 and 5, representing how long the memory holds for, we start at high levels because this is long term memory)
+
+### TODO keep in mind
+
+distortion likelihood a property of a character to distort content, also to a character not to be clear enough and give distorted information at the collective memory level, mostly for event transfer but also other things. using BERT masking.

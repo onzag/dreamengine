@@ -2035,31 +2035,6 @@ declare interface DEFamilyTie {
     relation: DEFamilyRelation;
 }
 
-// TODO
-declare interface DECharacterInterestImportantEventGenerator {
-    /**
-     * The probability for this event to trigger, from 0 to 1, provided the characters were engaging on it
-     */
-    probability: number;
-    /**
-     * The magnitude of the important event or rumor, this is an arbitrary number that represents how big or impactful the event is, it can be used to determine how likely it is to spread, how much it affects characters' beliefs, etc...
-     */
-    magnitude: number;
-    /**
-     * The description of the event or rumor
-     */
-    description: DEStringTemplate;
-    /**
-     * A fuzzy description of the important event or rumor that applies
-     * to characters too many layers away to know the full details
-     */
-    fuzzyDescription: DEStringTemplate;
-    /**
-     * The time when the event happened, this is used to determine how recent the event is, how likely it is to be forgotten, etc...
-     */
-    eventTime: DETimeDescription;
-}
-
 declare interface DECharacterInterest {
     /**
      * An unique id for this interest, useful to identify it
@@ -6300,6 +6275,12 @@ declare interface DECollectiveMemory {
      * Optional freeform location name
      */
     locationName?: string;
+    /** Absolute event time. Mutually exclusive with relativeHappenedTime. */
+    happenedTime?: DETimeDescription;
+    /** Event offset in whole seconds, from a negative value before simulation start to zero at the start. */
+    relativeHappenedTime?: number;
+    rareness: number;
+    intelligence: number;
 }
 
 declare interface DEIndividualMemoryBase {
