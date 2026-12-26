@@ -19,9 +19,9 @@ In the code, you will rarely get to fetch the superobjective reality of a charac
 1. Alice and Bob:
    - superobjective reality of Alice and Bob:
 
-     > `<character-0:Bob>` (thinking): I should probably tell `<character-1:Alice>` about the surprise party that we have prepared for the boss.\
+     > `<character-0:Bob>` (thinking): I should probably tell `<character-1:Alice>` about the surprise party that we have prepared for the boss. (not perceived by `<character-1:Alice>`)\
      > `<character-0:Bob>`: Hey `<character-1:Alice>`, I have something to tell you about a surprise party...\
-     > `<character-1:Alice>` (thinking): Why is `<character-0:this guy>` telling me about a surprise party? I don't even know `<character-0:him>` that well. Maybe `<character-0:he>` is trying to impress me or something.\
+     > `<character-1:Alice>` (thinking): Why is `<character-0:this guy>` telling me about a surprise party? I don't even know `<character-0:him>` that well. Maybe `<character-0:he>` is trying to impress me or something. (not perceived by `<character-0:Bob>`)\
      > `<character-1:Alice>`: Oh, really? \*`<character-1:Alice>` tells `<character-0:Bob>` while fidgeting nervously\* whose surprise party is it?
 
 2. Peter and Hank:

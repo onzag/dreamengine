@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { emit } from "process";
 
 /**
  * @param {DEObject} deObject
@@ -509,7 +510,8 @@ export function convertStoryFragmentDialoguePieceToText(pieces) {
  * @param {"objective" | "objective-no-perception-info" | "perception" | "display"} displayMode
  * @param {DEStoryFragment["messages"][number]} fragmentMessage
  * @param {boolean} isSuperObjective
- * @param {boolean} inPerspectiveOfCharacter
+ * @param {string | null} inPerspectiveOfCharacterId
+ * @param {string | null} inPerspectiveOfCharacterName
  * @returns {Array<string>}
  */
 export function convertStoryFragmentMessageToText(
@@ -517,7 +519,8 @@ export function convertStoryFragmentMessageToText(
     displayMode,
     fragmentMessage,
     isSuperObjective,
-    inPerspectiveOfCharacter,
+    inPerspectiveOfCharacterId,
+    inPerspectiveOfCharacterName,
 ) {
     const commonLanguage = deObject.utils.world.getCommonLanguage();
 
@@ -526,9 +529,9 @@ export function convertStoryFragmentMessageToText(
      */
     const finalList = [];
 
-    const storyMaster = fragmentMessage.storyMaster;
-    const characterId = fragmentMessage.characterId;
-    const name = fragmentMessage.name;
+    const storyMasterIsEmitterOfTheMessage = fragmentMessage.storyMaster;
+    const characterIdEmitterOfTheMessage = fragmentMessage.characterId;
+    const characterNameEmitterOfTheMessage = fragmentMessage.name;
 
     for (const contentPart of fragmentMessage.content) {
         if (contentPart.type === "narration" || contentPart.type === "thought") {
@@ -547,25 +550,39 @@ export function convertStoryFragmentMessageToText(
                             const perspectivePerceivedFragments = perspectiveFragment.perceivedFragments ?? perspectiveFragment.objectiveFragments;
                             const renderedNarrationPerceived = convertStoryFragmentNarrationPieceToText(perspectivePerceivedFragments);
                             if (renderedNarrationPerceived !== renderedNarration) {
-                                if (perspectiveFragment.type === "thought") {
+                                const isOnlyIdentifiersMismatchInNarration = perspectiveFragment.type === "narration" && checkIsOnlyIdentifierMismatchInNarration(contentPart.objectiveFragments, perspectivePerceivedFragments);
+                                if (isOnlyIdentifiersMismatchInNarration) {
+                                    // TOO small to be worth mentioning, so we don't add any perception info
+                                } else if (perspectiveFragment.type === "thought" && fragmentMessage.characterId !== characterId) {
                                     perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation as: " + renderedNarrationPerceived + ")";
                                 } else {
                                     perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> as: " + renderedNarrationPerceived + ")";
                                 }
-                            } else if (perspectiveFragment.type === "thought") {
+                            } else if (perspectiveFragment.type === "thought" && fragmentMessage.characterId !== characterId) {
                                 perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation)";
                             }
                         } else {
                             perceptionInfo += " (not perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + ">)";
                         }
                     }
-                } else if (inPerspectiveOfCharacter) {
-                    const perspectiveFragments = contentPart.perceivedFragments;
+                } else if (inPerspectiveOfCharacterId) {
+                    const perspectiveFragments = contentPart.perceivedFragments ?? contentPart.objectiveFragments;
                     if (perspectiveFragments) {
                         const renderedNarrationPerceived = convertStoryFragmentNarrationPieceToText(perspectiveFragments);
                         if (renderedNarrationPerceived !== renderedNarration) {
-                            perceptionInfo = " (perceived by <" + characterId + ":" + name + "> as: " + renderedNarrationPerceived + ")";
+                            const isOnlyIdentifiersMismatchInNarration = contentPart.type === "narration" && checkIsOnlyIdentifierMismatchInNarration(contentPart.objectiveFragments, perspectiveFragments);
+                            if (isOnlyIdentifiersMismatchInNarration) {
+                                // TOO small to be worth mentioning, so we don't add any perception info
+                            } else if (contentPart.type === "thought" && fragmentMessage.characterId !== inPerspectiveOfCharacterId) {
+                                perceptionInfo = " (perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> via psychic observation as: " + renderedNarrationPerceived + ")";
+                            } else {
+                                perceptionInfo = " (perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> as: " + renderedNarrationPerceived + ")";
+                            }
+                        } else if (contentPart.type === "thought" && fragmentMessage.characterId !== inPerspectiveOfCharacterId) {
+                            perceptionInfo = " (perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> via psychic observation)";
                         }
+                    } else {
+                        perceptionInfo = " (not perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + ">)";
                     }
                 }
             }
@@ -574,7 +591,7 @@ export function convertStoryFragmentMessageToText(
             const onlyNoticedBy = fragmentMessage.onlySeenByCharacterIdNames?.length ? " (only noticed by " + fragmentMessage.onlySeenByCharacterIdNames.join(", ") + ")" : "";
 
             if (contentPart.type === "thought") {
-                finalList.push((storyMaster ? ("Story Master: " + message) : ("<" + characterId + ":" + name + "> (thought): " + message)) + onlyNoticedBy + perceptionInfo);
+                finalList.push((storyMasterIsEmitterOfTheMessage ? ("Story Master: " + message) : ("<" + characterIdEmitterOfTheMessage + ":" + characterNameEmitterOfTheMessage + "> (thought): " + message)) + onlyNoticedBy + perceptionInfo);
             } else {
                 finalList.push((message) + onlyNoticedBy + perceptionInfo);
             }
@@ -584,19 +601,19 @@ export function convertStoryFragmentMessageToText(
             let languageInfo = "";
             const isSoundsOnly = fragmentsToDisplay.every(fragment => fragment.type !== "dialogue");
             const language = contentPart.language;
-            if (characterId && language && language !== "*" && !isSoundsOnly) {
+            if (inPerspectiveOfCharacterId && language && language !== "*" && !isSoundsOnly) {
                 const isCommonLanguage = language.toLowerCase().trim() === commonLanguage && !contentPart.signLanguage;
                 const isSignLanguage = contentPart.signLanguage;
                 const languageType = isSignLanguage ? "sign language" : "language";
-                if (inPerspectiveOfCharacter) {
-                    const perspectiveCharacterState = deObject.stateFor[characterId];
+                if (inPerspectiveOfCharacterId) {
+                    const perspectiveCharacterState = deObject.stateFor[inPerspectiveOfCharacterId];
                     const doesNotUnderstandAnyLanguage = perspectiveCharacterState && perspectiveCharacterState.languages.length === 0;
                     if (doesNotUnderstandAnyLanguage) {
-                        const isAnimal = deObject.characters[characterId].speciesType === "animal";
+                        const isAnimal = deObject.characters[inPerspectiveOfCharacterId].speciesType === "animal";
                         if (isAnimal) {
-                            languageInfo = " (+ <" + characterId + ":" + name + "> is an animal and incapable of understanding " + languageType + ") ";
+                            languageInfo = " (+ <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> is an animal and incapable of understanding " + languageType + ") ";
                         } else {
-                            languageInfo = " (+ <" + characterId + ":" + name + "> is incapable of understanding " + languageType + ") ";
+                            languageInfo = " (+ <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> is incapable of understanding " + languageType + ") ";
                         }
                     } else {
                         const languageMatch = perspectiveCharacterState && perspectiveCharacterState.languages.find(lang => lang.name.toLowerCase() === language.toLowerCase());
@@ -605,31 +622,31 @@ export function convertStoryFragmentMessageToText(
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which is the native tongue of <" + characterId + ":" + name + ">) ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which is the native tongue of <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + ">) ";
                                 }
                             } else if (languageMatch.fluency >= 0.9) {
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> understands completely) ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> understands completely) ";
                                 }
                             } else if (languageMatch.fluency >= 0.7) {
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> understands well) ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> understands well) ";
                                 }
                             } else if (languageMatch.fluency >= 0.5) {
-                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> understands with some difficulty) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> understands with some difficulty) ";
                             } else if (languageMatch.fluency >= 0.3) {
-                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> understands with great difficulty) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> understands with great difficulty) ";
                             } else if (languageMatch.fluency >= 0.1) {
-                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> barely understands) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> barely understands) ";
                             } else {
-                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> does not understand) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> does not understand) ";
                             }
                         } else {
-                            languageInfo = " (in a " + languageType + " not understood nor recognized by <" + characterId + ":" + name + ">) ";
+                            languageInfo = " (in a " + languageType + " not understood nor recognized by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + ">) ";
                         }
                     }
                 } else {
@@ -649,19 +666,39 @@ export function convertStoryFragmentMessageToText(
                             const perspectivePerceivedFragments = perspectiveFragment.perceivedFragments ?? perspectiveFragment.objectiveFragments;
                             const renderedDialoguePerceived = convertStoryFragmentDialoguePieceToText(perspectivePerceivedFragments);
                             if (renderedDialoguePerceived !== renderedDialogue) {
-                                perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> as: " + renderedDialoguePerceived + ")";
+                                const isOnlyIdentifiersMismatchInNarrationBeats = perspectiveFragment.type === "dialogue" && checkIsOnlyIdentifierMismatchInNarrationBeats(contentPart.objectiveFragments, perspectivePerceivedFragments);
+                                if (isOnlyIdentifiersMismatchInNarrationBeats) {
+                                    // TOO small to be worth mentioning, so we don't add any perception info
+                                } else if (perspectiveFragment.type === "auditory-hallucination" && characterIdEmitterOfTheMessage !== characterId) {
+                                    perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation as: " + renderedDialoguePerceived + ")";
+                                } else {
+                                    perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> as: " + renderedDialoguePerceived + ")";
+                                }
+                            } else if (perspectiveFragment.type === "auditory-hallucination" && characterIdEmitterOfTheMessage !== characterId) {
+                                perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation)";
                             }
                         } else {
                             perceptionInfo += " (not perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + ">)";
                         }
                     }
-                } else if (inPerspectiveOfCharacter) {
-                    const perspectiveFragments = contentPart.perceivedFragments;
-                    if (perspectiveFragments) {
-                        const renderedDialoguePerceived = convertStoryFragmentDialoguePieceToText(perspectiveFragments);
+                } else if (inPerspectiveOfCharacterId) {
+                    const perspectivePerceivedFragments = contentPart.perceivedFragments ?? contentPart.objectiveFragments;
+                    if (perspectivePerceivedFragments) {
+                        const renderedDialoguePerceived = convertStoryFragmentDialoguePieceToText(perspectivePerceivedFragments);
                         if (renderedDialoguePerceived !== renderedDialogue) {
-                            perceptionInfo = " (perceived by <" + characterId + ":" + name + "> as: " + renderedDialoguePerceived + ")";
+                            const isOnlyIdentifiersMismatchInNarrationBeats = contentPart.type === "dialogue" && checkIsOnlyIdentifierMismatchInNarrationBeats(contentPart.objectiveFragments, perspectivePerceivedFragments);
+                            if (isOnlyIdentifiersMismatchInNarrationBeats) {
+                                // TOO small to be worth mentioning, so we don't add any perception info
+                            } else if (contentPart.type === "auditory-hallucination" && characterIdEmitterOfTheMessage !== inPerspectiveOfCharacterId) {
+                                perceptionInfo = " (perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> via psychic observation as: " + renderedDialoguePerceived + ")";
+                            } else {
+                                perceptionInfo = " (perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> as: " + renderedDialoguePerceived + ")";
+                            }
+                        } else if (contentPart.type === "auditory-hallucination" && characterIdEmitterOfTheMessage !== inPerspectiveOfCharacterId) {
+                            perceptionInfo = " (perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + "> via psychic observation)";
                         }
+                    } else {
+                        perceptionInfo = " (not perceived by <" + inPerspectiveOfCharacterId + ":" + inPerspectiveOfCharacterName + ">)";
                     }
                 }
             }
@@ -670,13 +707,13 @@ export function convertStoryFragmentMessageToText(
             if (contentPart.type === "auditory-hallucination") {
                 if (displayMode === "perception" || displayMode === "display") {
                     // they don't get information it was a hallucination, so we just show it as normal dialogue
-                    finalList.push((storyMaster ? ("Story Master: " + renderedDialogue) : ("<null:" + contentPart.voiceName + ">" + languageInfo + ": " + renderedDialogue)) + onlyHeardBy + perceptionInfo);
+                    finalList.push((storyMasterIsEmitterOfTheMessage ? ("Story Master: " + renderedDialogue) : ("<null:" + contentPart.voiceName + ">" + languageInfo + ": " + renderedDialogue)) + onlyHeardBy + perceptionInfo);
                 } else {
                     // they get information it was a hallucination, so we show it as such, they are most likely a telepathic observer or psychic observer, so they know it was a hallucination
-                    finalList.push((storyMaster ? ("Story Master: " + renderedDialogue) : ("<null:" + contentPart.voiceName + "> (auditory hallucination by " + name + "): " + languageInfo + renderedDialogue)) + onlyHeardBy + perceptionInfo);
+                    finalList.push((storyMasterIsEmitterOfTheMessage ? ("Story Master: " + renderedDialogue) : ("<null:" + contentPart.voiceName + "> (auditory hallucination by " + name + "): " + languageInfo + renderedDialogue)) + onlyHeardBy + perceptionInfo);
                 }
             } else {
-                finalList.push((storyMaster ? ("Story Master: " + renderedDialogue) : ("<" + characterId + ":" + name + ">" + languageInfo + ": " + renderedDialogue)) + onlyHeardBy + perceptionInfo);
+                finalList.push((storyMasterIsEmitterOfTheMessage ? ("Story Master: " + renderedDialogue) : ("<" + characterIdEmitterOfTheMessage + ":" + characterNameEmitterOfTheMessage + ">" + languageInfo + ": " + renderedDialogue)) + onlyHeardBy + perceptionInfo);
             }
         }
     }
@@ -705,8 +742,14 @@ export function convertStoryFragmentToText(deObject, displayMode, fragment) {
 
     const isSuperObjective = displayMode === "objective" && fragment.asObservedBy === "story-master";
 
+    const perspectiveCharacterId = fragment.asObservedBy === "character" ? fragment.characterId : null;
+    const perspectiveCharacterName = fragment.asObservedBy === "character" ? deObject.utils.templates.formatCharacterName(fragment.characterId, fragment.characterId, {
+        justName: true,
+        type: "definite",
+    }) : null;
+
     const accumulatedLists = fragment.messages.map(msg => {
-        return convertStoryFragmentMessageToText(deObject, displayMode, msg, isSuperObjective, fragment.asObservedBy === "character").map(message => {
+        return convertStoryFragmentMessageToText(deObject, displayMode, msg, isSuperObjective, perspectiveCharacterId, perspectiveCharacterName).map(message => {
             return {
                 message,
                 author: msg.name,
