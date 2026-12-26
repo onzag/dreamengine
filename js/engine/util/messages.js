@@ -547,7 +547,13 @@ function convertStoryFragmentMessageToText(
                             const perspectivePerceivedFragments = perspectiveFragment.perceivedFragments ?? perspectiveFragment.objectiveFragments;
                             const renderedNarrationPerceived = convertStoryFragmentNarrationPieceToText(perspectivePerceivedFragments);
                             if (renderedNarrationPerceived !== renderedNarration) {
-                                perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> as: " + renderedNarrationPerceived + ")";
+                                if (perspectiveFragment.type === "thought") {
+                                    perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation as: " + renderedNarrationPerceived + ")";
+                                } else {
+                                    perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> as: " + renderedNarrationPerceived + ")";
+                                }
+                            } else if (perspectiveFragment.type === "narration") {
+                                perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> via psychic observation)";
                             }
                         } else {
                             perceptionInfo += " (not perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + ">)";
