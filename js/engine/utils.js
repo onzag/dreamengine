@@ -11,6 +11,7 @@ import { convertFragmentToAnalyzableClaims, isEquivalentNarration, parseNarratio
 import { isPerspectiveMemoryRetained } from "./util/perspective-memory.js";
 import { getPerspective } from "./util/perspective.js";
 import { createGrammarFromList, createGrammarListFromList, parseListFromGrammarResponse, yesNoGrammar, numberGrammar, isYes } from "./util/grammar.js";
+import { randomUUID } from "crypto";
 
 // NOTE: DE.characters, DE.bonds, DE.stateFor are all keyed by character id (character.id), not character name.
 // DEBond.towards is a character id.
@@ -1433,7 +1434,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                             // no perceived fragments, we need to check if it might be different, eg. maybe due to deafness or other things
                             // we will use the objective fragments for that
                             const potentiallyDifferentPerceivedFragments = await putDialogueInPerspective(DE, true, dialogueOrNarration.language, dialogueOrNarration.signLanguage, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
-                            // well this function will do because there is no ids in this anyway
+                            // well this function will do because there is no ids in this anyway (well there is now lol)
                             const isDifferent = !deepEqualIgnoringId(resultOfDialogueInPerspectiveFragments.fragments, potentiallyDifferentPerceivedFragments.fragments) === false;
                             if (isDifferent) {
                                 resultOfDialogueInPerspectivePerceivedFragments = potentiallyDifferentPerceivedFragments;
@@ -3000,6 +3001,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 "objective",
                 [
                     {
+                        id: randomUUID(),
                         objectiveFragments: messages,
                         type: "narration",
                     }
@@ -3022,6 +3024,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 "objective",
                 [
                     {
+                        id: randomUUID(),
                         objectiveFragments: messages,
                         type: "dialogue",
                         language: "*",
@@ -3217,6 +3220,7 @@ async function makeCharacterConversationStoryMasterMessage(deObject, stateName, 
         canOnlyBeSeenByCharacters: canBeSeenByAll ? null : canOnlyBeSeenBy,
         content: [
             {
+                id: randomUUID(),
                 type: "narration",
                 objectiveFragments: fragments,
             },

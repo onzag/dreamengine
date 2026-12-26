@@ -1,3 +1,5 @@
+import { randomUUID } from "crypto";
+
 /**
  * @param {DEObject} deObject
  * @param {DETimeDescription | null} time
@@ -142,6 +144,7 @@ export function renderNarrationFragmentsToText(fragments) {
  * @property {string} name the name of the character or entity that generated the message as known by the character that was passed in
  * @property {string | null} characterId the id of the character that actually generated the message, if this message belongs to an actual character, otherwise null
  * @property {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} content the message content, can be a narrative or a dialogue
+ * @property {Record<string, {name: string; content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>}>} perspectiveContent the message content as perceived by each character, can be a narrative or a dialogue
  * @property {string | null} conversationId the id of the conversation this message belongs to, if any, otherwise null
  * @property {string[]} conversationParticipants the ids of the characters that participated in this conversation, if any, otherwise an empty array
  * @property {string | null} id the id of the message, if this is a conversation message, otherwise null
@@ -174,7 +177,7 @@ export function renderNarrationFragmentsToText(fragments) {
  *      includeRejectedMessages?: boolean | null,
  *      useExponentialShrinkingSelectiveContextWindowStrategy?: boolean,
  *      enrichedMode?: boolean,
- *      perspective: "character" | "story-master" | "average-observer"
+ *      asObservedBy: "character" | "story-master" | "average-observer",
  * }} options
  * @return {AsyncGenerator<DEObjectMessageGeneratorResult, void, boolean>}
  */
@@ -196,13 +199,13 @@ export async function* getHistory(engine, character, options) {
         throw new Error("useExponentialShrinkingSelectiveContextWindowStrategy cannot be used with enrichedMode set to an explicit false");
     }
 
-    if (options.useExponentialShrinkingSelectiveContextWindowStrategy && options.perspective !== "character") {
-        throw new Error("useExponentialShrinkingSelectiveContextWindowStrategy can only be used with perspective set to character");
+    if (options.useExponentialShrinkingSelectiveContextWindowStrategy && options.asObservedBy !== "character") {
+        throw new Error("useExponentialShrinkingSelectiveContextWindowStrategy can only be used with asObservedBy set to character");
     }
 
     const characterState = engine.deObject.stateFor[character.id];
-    const isCharacterPerspective = options.perspective === "character";
-    const isAverageObserver = options.perspective === "average-observer";
+    const isCharacterPerspective = options.asObservedBy === "character";
+    const isAverageObserver = options.asObservedBy === "average-observer";
     let currentConversationId = characterState.conversationId;
 
     while (currentConversationId) {
@@ -214,7 +217,7 @@ export async function* getHistory(engine, character, options) {
 
         // process the conversation messages
         const conversationMessages = currentConversationObject.messages.filter(msg => (options.includeRejectedMessages || !msg.isRejectedMessage) &&
-            (options.perspective === "story-master" || !msg.canOnlyBeSeenByCharacters ||
+            (options.asObservedBy === "story-master" || !msg.canOnlyBeSeenByCharacters ||
                 (isCharacterPerspective && msg.canOnlyBeSeenByCharacters.includes(character.id))));
 
         const conversationLocation = currentConversationObject.locations[character.id];
@@ -272,10 +275,12 @@ export async function* getHistory(engine, character, options) {
                 name: "Story Master",
                 content: [
                     {
+                        id: randomUUID(),
                         type: "narration",
                         objectiveFragments: summaryFragments,
                     },
                 ],
+                perspectiveContent: {},
                 characterId: null,
                 id: null,
                 conversationId: currentConversationId,
@@ -314,13 +319,32 @@ export async function* getHistory(engine, character, options) {
                 }
 
                 let content = message.content;
+                /**
+                 * @type {Record<string, {name: string; content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>}>}
+                 */
+                let perspectiveContent = {};
+                let needsPerspectiveContent = true;
+
                 if (isAverageObserver) {
                     content = content.filter(part => part.type !== "thought" && part.type !== "auditory-hallucination");
                     if (content.length === 0) {
                         continue;
                     }
+                    needsPerspectiveContent = false;
                 } else if (isCharacterPerspective && message.characterId !== character.id) {
                     content = message.perspectiveMessageByCharacterId[character.id] || content;
+                    needsPerspectiveContent = false;
+                }
+
+                if (needsPerspectiveContent) {
+                    for (const participantId of Object.keys(message.perspectiveMessageByCharacterId)) {
+                        const participantChar = engine.getDEObject().characters[participantId];
+                        const knownNameOfThatChar = getNameIdentificationForOneCharacterTowardsAnotherOnlyName(engine.getDEObject(), isCharacterPerspective ? character : participantChar, participantChar);
+                        perspectiveContent[participantId] = {
+                            name: knownNameOfThatChar,
+                            content: message.perspectiveMessageByCharacterId[participantId],
+                        }
+                    }
                 }
 
                 const otherCharInfo = message.characterId ? engine.getDEObject().characters[message.characterId] : null;
@@ -332,6 +356,7 @@ export async function* getHistory(engine, character, options) {
                 const keepgoing = yield ({
                     name: knownName,
                     content,
+                    perspectiveContent,
                     id: message.id,
                     characterId: message.characterId,
                     conversationId: currentConversationId,
@@ -395,10 +420,12 @@ export async function* getHistory(engine, character, options) {
                     name: "Story Master",
                     content: [
                         {
+                            id: randomUUID(),
                             type: "narration",
                             objectiveFragments: interactionFragments,
                         },
                     ],
+                    perspectiveContent: {},
                     id: null,
                     characterId: null,
                     conversationId: currentConversationId,
@@ -424,25 +451,73 @@ export async function* getHistory(engine, character, options) {
 }
 
 /**
+ * 
+ * @param {DEConversationMessageNarrationFragment[]} pieces 
+ * @returns {string}
+ */
+function convertStoryFragmentNarrationPieceToText(pieces) {
+    let message = "";
+    for (const piece of pieces) {
+        if (typeof piece === "string") {
+            message += piece;
+        } else if (piece.type === "identifier") {
+            message += "<" + piece.identifiers.map(id => id).join(",") + ":" + piece.text + ">";
+        }
+    }
+    return message;
+}
+
+/**
+ * @param {DEConversationMessageDialogueFragment[]} pieces 
+ * @returns {string}
+ */
+function convertStoryFragmentDialoguePieceToText(pieces) {
+    const fragmentsToDisplay = pieces;
+    const resultPieces = [];
+    for (const fragment of fragmentsToDisplay) {
+        if (fragment.type === "sound") {
+            const text = (fragment.text || "").trim();
+            if (!text) {
+                continue;
+            }
+            resultPieces.push("[" + text + "]");
+        } else {
+            let text = "";
+            for (const subFragment of fragment.fragments) {
+                if (typeof subFragment === "string") {
+                    text += subFragment;
+                } else if (subFragment.type === "identifier") {
+                    text += "<" + subFragment.identifiers.map(id => id).join(",") + ":" + subFragment.text + ">";
+                }
+            }
+            text = text.trim();
+            if (!text) {
+                continue;
+            }
+            if (fragment.type === "narration") {
+                resultPieces.push("*" + text + "*");
+            } else {
+                resultPieces.push(text);
+            }
+        }
+    }
+    return resultPieces.join(" ");
+}
+
+/**
  * @param {DEObject} deObject
- * @param {"objective" | "perception" | "display"} displayMode
- * @param {Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>} content
- * @param {string} name
- * @param {string|null} characterId
- * @param {boolean} storyMaster
- * @param {string[]|null} onlySeenByCharacterIdNames
- * @param {string | null} inPerspectiveOfCharacterId
+ * @param {"objective" | "objective-no-perception-info" | "perception" | "display"} displayMode
+ * @param {DEStoryFragment["messages"][number]} fragmentMessage
+ * @param {boolean} isSuperObjective
+ * @param {boolean} inPerspectiveOfCharacter
  * @returns {Array<string>}
  */
-export function convertContentToSimpleList(
+function convertStoryFragmentMessageToText(
     deObject,
     displayMode,
-    content,
-    name,
-    characterId,
-    storyMaster,
-    onlySeenByCharacterIdNames,
-    inPerspectiveOfCharacterId,
+    fragmentMessage,
+    isSuperObjective,
+    inPerspectiveOfCharacter,
 ) {
     const commonLanguage = deObject.utils.world.getCommonLanguage();
 
@@ -451,31 +526,53 @@ export function convertContentToSimpleList(
      */
     const finalList = [];
 
-    for (const contentPart of content) {
+    const storyMaster = fragmentMessage.storyMaster;
+    const characterId = fragmentMessage.characterId;
+    const name = fragmentMessage.name;
+
+    for (const contentPart of fragmentMessage.content) {
         if (contentPart.type === "narration" || contentPart.type === "thought") {
             let message = contentPart.type === "thought" ? "" : "*";
             const fragmentsToDisplay = (displayMode === "display" ? (contentPart.displayFragments ?? contentPart.perceivedFragments ?? contentPart.objectiveFragments) : displayMode === "perception" ? (contentPart.perceivedFragments ?? contentPart.objectiveFragments) : contentPart.objectiveFragments);
-            for (const fragment of fragmentsToDisplay) {
-                if (typeof fragment === "string") {
-                    message += fragment;
-                } else if (fragment.type === "identifier") {
-                    message += "<" + fragment.identifiers.map(id => id).join(",") + ":" + fragment.text + ">";
+            const renderedNarration = convertStoryFragmentNarrationPieceToText(fragmentsToDisplay);
+            message += renderedNarration;
+
+            let perceptionInfo = "";
+            if (displayMode === "objective") {
+                if (isSuperObjective) {
+                    for (const characterId of Object.keys(fragmentMessage.perspectiveContent)) {
+                        const perspectiveCharacterInfo = fragmentMessage.perspectiveContent[characterId];
+                        const perspectiveFragment = perspectiveCharacterInfo.content.find(part => part.type === contentPart.type && part.id === contentPart.id);
+                        if (perspectiveFragment && (perspectiveFragment.type === "narration" || perspectiveFragment.type === "thought")) {
+                            const perspectivePerceivedFragments = perspectiveFragment.perceivedFragments ?? perspectiveFragment.objectiveFragments;
+                            const renderedNarrationPerceived = convertStoryFragmentNarrationPieceToText(perspectivePerceivedFragments);
+                            if (renderedNarrationPerceived !== renderedNarration) {
+                                perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> as: " + renderedNarrationPerceived + ")";
+                            }
+                        } else {
+                            perceptionInfo += " (not perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + ">)";
+                        }
+                    }
+                } else if (inPerspectiveOfCharacter) {
+                    const perspectiveFragments = contentPart.perceivedFragments;
+                    if (perspectiveFragments) {
+                        const renderedNarrationPerceived = convertStoryFragmentNarrationPieceToText(perspectiveFragments);
+                        if (renderedNarrationPerceived !== renderedNarration) {
+                            perceptionInfo = " (perceived by <" + characterId + ":" + name + "> as: " + renderedNarrationPerceived + ")";
+                        }
+                    }
                 }
             }
+
             message += contentPart.type === "thought" ? "" : "*";
-            const onlyNoticedBy = onlySeenByCharacterIdNames?.length ? " (only noticed by " + onlySeenByCharacterIdNames.join(", ") + ")" : "";
+            const onlyNoticedBy = fragmentMessage.onlySeenByCharacterIdNames?.length ? " (only noticed by " + fragmentMessage.onlySeenByCharacterIdNames.join(", ") + ")" : "";
 
             if (contentPart.type === "thought") {
-                finalList.push((storyMaster ? ("Story Master: " + message) : ("<" + characterId + ":" + name + "> (thought): " + message)) + onlyNoticedBy);
+                finalList.push((storyMaster ? ("Story Master: " + message) : ("<" + characterId + ":" + name + "> (thought): " + message)) + onlyNoticedBy + perceptionInfo);
             } else {
-                finalList.push((message) + onlyNoticedBy);
+                finalList.push((message) + onlyNoticedBy + perceptionInfo);
             }
-
         } else if (contentPart.type === "dialogue" || contentPart.type === "auditory-hallucination") {
-            // Reconstruct the authored format: spoken words are plain, action-beat narration
-            // goes back inside asterisks, and voice/sound tags back inside square brackets.
-            // The stored fragments never contain these markers themselves.
-            const pieces = [];
             const fragmentsToDisplay = (displayMode === "display" ? (contentPart.displayFragments ?? contentPart.perceivedFragments ?? contentPart.objectiveFragments) : displayMode === "perception" ? (contentPart.perceivedFragments ?? contentPart.objectiveFragments) : contentPart.objectiveFragments);
 
             let languageInfo = "";
@@ -485,15 +582,15 @@ export function convertContentToSimpleList(
                 const isCommonLanguage = language.toLowerCase().trim() === commonLanguage && !contentPart.signLanguage;
                 const isSignLanguage = contentPart.signLanguage;
                 const languageType = isSignLanguage ? "sign language" : "language";
-                if (inPerspectiveOfCharacterId) {
-                    const perspectiveCharacterState = deObject.stateFor[inPerspectiveOfCharacterId];
+                if (inPerspectiveOfCharacter) {
+                    const perspectiveCharacterState = deObject.stateFor[characterId];
                     const doesNotUnderstandAnyLanguage = perspectiveCharacterState && perspectiveCharacterState.languages.length === 0;
                     if (doesNotUnderstandAnyLanguage) {
-                        const isAnimal = deObject.characters[inPerspectiveOfCharacterId].speciesType === "animal";
+                        const isAnimal = deObject.characters[characterId].speciesType === "animal";
                         if (isAnimal) {
-                            languageInfo = " (+ " + inPerspectiveOfCharacterId + " is an animal and incapable of understanding " + languageType + ") ";
+                            languageInfo = " (+ <" + characterId + ":" + name + "> is an animal and incapable of understanding " + languageType + ") ";
                         } else {
-                            languageInfo = " (+ " + inPerspectiveOfCharacterId + " is incapable of understanding " + languageType + ") ";
+                            languageInfo = " (+ <" + characterId + ":" + name + "> is incapable of understanding " + languageType + ") ";
                         }
                     } else {
                         const languageMatch = perspectiveCharacterState && perspectiveCharacterState.languages.find(lang => lang.name.toLowerCase() === language.toLowerCase());
@@ -502,31 +599,31 @@ export function convertContentToSimpleList(
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which is the native tongue of " + inPerspectiveOfCharacterId + ") ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which is the native tongue of <" + characterId + ":" + name + ">) ";
                                 }
                             } else if (languageMatch.fluency >= 0.9) {
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands completely) ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> understands completely) ";
                                 }
                             } else if (languageMatch.fluency >= 0.7) {
                                 if (isCommonLanguage) {
                                     // No message
                                 } else {
-                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands well) ";
+                                    languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> understands well) ";
                                 }
                             } else if (languageMatch.fluency >= 0.5) {
-                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands with some difficulty) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> understands with some difficulty) ";
                             } else if (languageMatch.fluency >= 0.3) {
-                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " understands with great difficulty) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> understands with great difficulty) ";
                             } else if (languageMatch.fluency >= 0.1) {
-                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " barely understands) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> barely understands) ";
                             } else {
-                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which " + inPerspectiveOfCharacterId + " does not understand) ";
+                                languageInfo = " (in the " + languageType + ": " + contentPart.language + " which <" + characterId + ":" + name + "> does not understand) ";
                             }
                         } else {
-                            languageInfo = " (in a " + languageType + " not understood nor recognized by " + inPerspectiveOfCharacterId + ") ";
+                            languageInfo = " (in a " + languageType + " not understood nor recognized by <" + characterId + ":" + name + ">) ";
                         }
                     }
                 } else {
@@ -534,45 +631,46 @@ export function convertContentToSimpleList(
                 }
             }
 
-            for (const fragment of fragmentsToDisplay) {
-                if (fragment.type === "sound") {
-                    const text = (fragment.text || "").trim();
-                    if (!text) {
-                        continue;
-                    }
-                    pieces.push("[" + text + "]");
-                } else {
-                    let text = "";
-                    for (const subFragment of fragment.fragments) {
-                        if (typeof subFragment === "string") {
-                            text += subFragment;
-                        } else if (subFragment.type === "identifier") {
-                            text += "<" + subFragment.identifiers.map(id => id).join(",") + ":" + subFragment.text + ">";
+            const renderedDialogue = convertStoryFragmentDialoguePieceToText(fragmentsToDisplay);
+
+            let perceptionInfo = "";
+            if (displayMode === "objective") {
+                if (isSuperObjective) {
+                    for (const characterId of Object.keys(fragmentMessage.perspectiveContent)) {
+                        const perspectiveCharacterInfo = fragmentMessage.perspectiveContent[characterId];
+                        const perspectiveFragment = perspectiveCharacterInfo.content.find(part => part.type === contentPart.type && part.id === contentPart.id);
+                        if (perspectiveFragment && (perspectiveFragment.type === "dialogue" || perspectiveFragment.type === "auditory-hallucination")) {
+                            const perspectivePerceivedFragments = perspectiveFragment.perceivedFragments ?? perspectiveFragment.objectiveFragments;
+                            const renderedDialoguePerceived = convertStoryFragmentDialoguePieceToText(perspectivePerceivedFragments);
+                            if (renderedDialoguePerceived !== renderedDialogue) {
+                                perceptionInfo += " (perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + "> as: " + renderedDialoguePerceived + ")";
+                            }
+                        } else {
+                            perceptionInfo += " (not perceived by <" + characterId + ":" + perspectiveCharacterInfo.name + ">)";
                         }
                     }
-                    text = text.trim();
-                    if (!text) {
-                        continue;
-                    }
-                    if (fragment.type === "narration") {
-                        pieces.push("*" + text + "*");
-                    } else {
-                        pieces.push(text);
+                } else if (inPerspectiveOfCharacter) {
+                    const perspectiveFragments = contentPart.perceivedFragments;
+                    if (perspectiveFragments) {
+                        const renderedDialoguePerceived = convertStoryFragmentDialoguePieceToText(perspectiveFragments);
+                        if (renderedDialoguePerceived !== renderedDialogue) {
+                            perceptionInfo = " (perceived by <" + characterId + ":" + name + "> as: " + renderedDialoguePerceived + ")";
+                        }
                     }
                 }
             }
 
-            const onlyHeardBy = onlySeenByCharacterIdNames?.length ? " (only heard by " + onlySeenByCharacterIdNames.join(", ") + ")" : "";
+            const onlyHeardBy = fragmentMessage.onlySeenByCharacterIdNames?.length ? " (only heard by " + fragmentMessage.onlySeenByCharacterIdNames.join(", ") + ")" : "";
             if (contentPart.type === "auditory-hallucination") {
-                if (inPerspectiveOfCharacterId === characterId && (displayMode === "perception" || displayMode === "display")) {
+                if (displayMode === "perception" || displayMode === "display") {
                     // they don't get information it was a hallucination, so we just show it as normal dialogue
-                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + ">" + languageInfo + ": " + pieces.join(" "))) + onlyHeardBy);
+                    finalList.push((storyMaster ? ("Story Master: " + renderedDialogue) : ("<null:" + contentPart.voiceName + ">" + languageInfo + ": " + renderedDialogue)) + onlyHeardBy + perceptionInfo);
                 } else {
                     // they get information it was a hallucination, so we show it as such, they are most likely a telepathic observer or psychic observer, so they know it was a hallucination
-                    finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<null:" + contentPart.voiceName + "> (auditory hallucination by " + name + "): " + languageInfo + pieces.join(" "))) + onlyHeardBy);
+                    finalList.push((storyMaster ? ("Story Master: " + renderedDialogue) : ("<null:" + contentPart.voiceName + "> (auditory hallucination by " + name + "): " + languageInfo + renderedDialogue)) + onlyHeardBy + perceptionInfo);
                 }
             } else {
-                finalList.push((storyMaster ? ("Story Master: " + pieces.join(" ")) : ("<" + characterId + ":" + name + ">" + languageInfo + ": " + pieces.join(" "))) + onlyHeardBy);
+                finalList.push((storyMaster ? ("Story Master: " + renderedDialogue) : ("<" + characterId + ":" + name + ">" + languageInfo + ": " + renderedDialogue)) + onlyHeardBy + perceptionInfo);
             }
         }
     }
@@ -582,20 +680,34 @@ export function convertContentToSimpleList(
 /**
  * @param {DEObject} deObject
  * @param {"objective" | "perception" | "display"} displayMode
- * @param {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>, name: string, storyMaster: boolean, characterId: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>} messages
- * @param {string | null} inPerspectiveOfCharacterId
+ * @param {DEStoryFragment} fragment
  * @returns {Array<{message: string, author: string, storyMaster: boolean, unprocessed: boolean}>}
  */
-export function convertMessagesToSimpleList(deObject, displayMode, messages, inPerspectiveOfCharacterId) {
-    const accumulatedLists = messages.map(msg => {
-        return convertContentToSimpleList(deObject, displayMode, msg.content, msg.name, msg.characterId, msg.storyMaster, msg.onlySeenByCharacterIdNames, inPerspectiveOfCharacterId).map(message => {
+export function convertStoryFragmentToText(deObject, displayMode, fragment) {
+    if (displayMode === "perception" && fragment.asObservedBy !== "character") {
+        throw new Error("Perception display mode can only be used with asObservedBy set to character, story-master and average-observer are objective perspectives");
+    } else if (displayMode === "display" && fragment.asObservedBy !== "character") {
+        throw new Error("Display display mode can only be used with asObservedBy set to character, story-master and average-observer are objective perspectives");
+    }
+
+    // objective + story-master is superobjective reality
+    // objective + character is objective reality
+    // perception + character is perceptive reality
+    // display + character is lyrical reality
+
+    // objective + average-observer is an alternative objective reality
+
+    const isSuperObjective = displayMode === "objective" && fragment.asObservedBy === "story-master";
+
+    const accumulatedLists = fragment.messages.map(msg => {
+        return convertStoryFragmentMessageToText(deObject, displayMode, msg, isSuperObjective, fragment.asObservedBy === "character").map(message => {
             return {
                 message,
                 author: msg.name,
                 storyMaster: msg.storyMaster,
                 unprocessed: msg.unprocessed,
             };
-        })
+        });
     });
     return accumulatedLists.flat();
 }
@@ -607,7 +719,7 @@ export function convertMessagesToSimpleList(deObject, displayMode, messages, inP
  * @property {"ALL_UNPROCESSED_MESSAGES_UNTIL_FIRST_PROCESSED_MESSAGE" | "ALL_UNTIMED_MESSAGES_UNTIL_FIRST_TIMED_MESSAGE" | "ALL"} msgLimit - the limit of messages to include in the history
  * @property {boolean} [useExponentialShrinkingSelectiveContextWindowStrategy] - whether to use the exponential shrinking selective context window strategy, if any, otherwise false
  * @property {boolean} [enrichedMode] - whether to use enriched mode, if any, otherwise false
- * @property {"character" | "story-master" | "average-observer"} perspective - the perspective to use for the history
+ * @property {"character" | "story-master" | "average-observer"} asObservedBy - the observer to use for the history
  * character: they get all the messages that they were among their senses including their own thoughts; this is the main mechanism to get the history, recommended to use to render objective, lyrical and perception from
  * that character's perspective, including their own thoughts and hallucinations, but no private messages from other characters.
  * 
@@ -642,9 +754,7 @@ export async function getStoryFragment(engine, character, options) {
     const allHistory = getHistory(engine, character, options);
     let generator = await allHistory.next();
 
-    /**
-     * @type {Array<{content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>, name: string, characterId: string | null, storyMaster: boolean, id: string | null, conversationId: string | null, onlySeenByCharacterIdNames: string[] | null, unprocessed: boolean}>}
-     */
+    /** @type {DEStoryFragment["messages"]} */
     let messagesToAdd = [];
     /**
      * @type {string[]}
@@ -691,14 +801,13 @@ export async function getStoryFragment(engine, character, options) {
                 cycleCount++;
             }
 
-            generator.value.characterId
-
             if (shouldAddMessage) {
                 if (!lastPerspectiveId && generator.value.perspectiveId) {
                     lastPerspectiveId = generator.value.perspectiveId;
                 }
                 messagesToAdd.push({
                     content: content,
+                    perspectiveContent: generator.value.perspectiveContent,
                     name: generator.value.name,
                     characterId: generator.value.characterId,
                     storyMaster: generator.value.storyMaster,
@@ -803,6 +912,8 @@ export async function getStoryFragment(engine, character, options) {
     messagesToAdd = messagesToAdd.reverse();
 
     return {
+        asObservedBy: options.asObservedBy,
+        characterId: character.id,
         messages: messagesToAdd,
         conversingCharacters,
         mentionedCharacters,

@@ -1762,8 +1762,15 @@ declare type DEStoryFragmentMatchResult<TKey extends "theme" | "statement"> = {
 };
 
 declare interface DEStoryFragment {
+    asObservedBy: "story-master" | "character" | "average-observer";
+    characterId: string;
     messages: Array<{
         content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>;
+        /**
+         * Only available when querying with "story-master" perspective, otherwise it will be an empty object. The keys are character ids
+         * and then the name in perspective of the character and the content of the message in perspective of the character, which may be different from the actual content of the message if the character is hallucinating or delusional
+         */
+        perspectiveContent: Record<string, {name: string; content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>}>;
         name: string;
         characterId: string | null;
         storyMaster: boolean;
@@ -3327,6 +3334,7 @@ declare interface DEStatefulLocation extends DELocation {
 }
 
 declare interface DEConversationMessageNarration {
+    id: string;
     type: "narration";
     /**
      * Objective fragments of the narration, these are the fragments as they actually happened in the world
@@ -3346,6 +3354,7 @@ declare interface DEConversationMessageNarration {
 }
 
 declare interface DEConversationMessageThought {
+    id: string;
     type: "thought";
     /**
      * Objective fragments of the thought, these are the fragments as they actually happened in the world
@@ -3363,6 +3372,7 @@ declare interface DEConversationMessageThought {
 }
 
 declare interface DEConversationMessageHallucination {
+    id: string;
     type: "auditory-hallucination";
     /**
      * Name of the voice that emitted this
@@ -3395,6 +3405,7 @@ declare interface DEConversationMessageHallucination {
 
 
 declare interface DEConversationMessageDialogue {
+    id: string;
     type: "dialogue";
     /**
      * The language of the dialogue, or null for a nonverbal reaction without a language.

@@ -240,7 +240,7 @@ export async function talk(engine, character, options) {
         includeRejectedMessages: false,
         msgLimit: "ALL",
         useExponentialShrinkingSelectiveContextWindowStrategy: true,
-        perspective: "average-observer",
+        perspective: "character",
     });
 
     /**

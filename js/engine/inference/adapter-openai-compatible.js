@@ -16,6 +16,7 @@ import { whatIsWeatherLikeForCharacter } from '../util/character-info.js';
 import { makeTimestamp } from '../util/messages.js';
 import { getWeatherSystemForLocationAndWeather } from '../util/world.js';
 import { getToolsForPerspective, nextStepTool } from './tools.js';
+import { randomUUID } from 'crypto';
 
 const basicLyricismWords = new Set((
     "about after again also because been before being both could does down each from have having here into " +
@@ -1691,13 +1692,13 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                     objectiveFragments: await parseDialogue(DE, content, character, step.voice),
                 };
                 if (step.type === "auditory-hallucination") {
-                    step = yield { type: "auditory-hallucination", voiceName: step.voiceName, ...dialogue };
+                    step = yield { type: "auditory-hallucination", voiceName: step.voiceName, ...dialogue, id: randomUUID() };
                 } else {
-                    step = yield { type: "dialogue", ...dialogue };
+                    step = yield { type: "dialogue", ...dialogue, id: randomUUID() };
                 }
             } else {
                 const parsed = await parseNarration(DE, content, character);
-                step = yield { type: step.type, objectiveFragments: parsed };
+                step = yield { type: step.type, objectiveFragments: parsed, id: randomUUID(), };
             }
 
             pendingId = undefined;
@@ -2018,6 +2019,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         return parsed.map(narration => ({
             type: "narration",
             objectiveFragments: narration,
+            id: randomUUID(),
         }));
     }
 
