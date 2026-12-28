@@ -1,7 +1,40 @@
+import { extractTextFromNarration } from "../util/narration-and-dialogue.js";
 import { BaseDataManager } from "./base.js";
 import { buildMemorySearch, collectiveResult, embeddingRules, filterByNLI, individualResult } from "./sqlite-search-query-builder.js";
 
 const embeddingQueryBatchSize = 128;
+
+// Preserve BigInts nested in saves, messages and perspectives across JSON transports.
+/** @param {unknown} value */
+function stringifyDocument(value) {
+    return JSON.stringify(value, (_, item) => {
+        if (typeof item === "bigint") return { $bigint: item.toString() };
+        // Escape a script's own single-key object if it uses our marker.
+        if (item && typeof item === "object" && "$bigint" in item && Object.keys(item).length === 1) {
+            return { $bigint: [item.$bigint] };
+        }
+        return item;
+    });
+}
+
+/** @param {string} document */
+function parseDocument(document) {
+    return JSON.parse(document, (_, item) => {
+        if (item && typeof item === "object" && "$bigint" in item && Object.keys(item).length === 1) {
+            return Array.isArray(item.$bigint) ? { $bigint: item.$bigint[0] } : BigInt(item.$bigint);
+        }
+        return item;
+    });
+}
+
+// Bind decimal text so SQLite's INTEGER affinity receives all 64 bits over the web API.
+/** @param {bigint} seconds */
+function sqlSeconds(seconds) {
+    if (typeof seconds !== "bigint" || BigInt.asIntN(64, seconds) !== seconds) {
+        throw new RangeError("Expected whole seconds in the signed 64-bit range.");
+    }
+    return seconds.toString();
+}
 
 /** @param {number[]} vector */
 function encodeEmbedding(vector) {
@@ -75,7 +108,7 @@ function fieldValues(fields, value) {
     return Object.entries(fields).map(([name, type]) => {
         const item = value[name];
         if (item == null) return null;
-        if (type === "json") return JSON.stringify(item);
+        if (type === "json") return stringifyDocument(item);
         if (type === "boolean") return item ? 1 : 0;
         return item;
     });
@@ -94,7 +127,7 @@ function readFields(fields, row, prefix) {
         const item = row[name];
         if (name === "hiddenContent" && item === null) continue;
         value[name] = item === null ? null : (
-            type === "json" ? JSON.parse(item) : type === "boolean" ? Boolean(item) : item
+            type === "json" ? parseDocument(item) : type === "boolean" ? Boolean(item) : item
         );
     }
     return value;
@@ -151,7 +184,7 @@ const itemPathQuery = `WITH RECURSIVE path(id, relation, target, slot, depth) AS
 
 /** @param {any} row @returns {DEItem} */
 function readItem(row) {
-    return { ...JSON.parse(row.document), id: row.id };
+    return { ...parseDocument(row.document), id: row.id };
 }
 
 /** @param {any} row @returns {DEItemPlacement} */
@@ -168,7 +201,7 @@ function itemDocument(item) {
         throw new Error("Place items and characters with the database move functions.");
     }
     const { id, ...fields } = item;
-    return JSON.stringify(fields);
+    return stringifyDocument(fields);
 }
 
 // TODO what we are doing now is the background_story memoryblock of sorts, to store the background story of a character
@@ -176,7 +209,7 @@ function itemDocument(item) {
 
 const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory (
     memory_id INTEGER PRIMARY KEY,
-    memory_type TEXT NOT NULL,
+    memory_type TEXT NOT NULL CHECK (memory_type IN ('belief', 'event', 'biography', 'recap')),
     content_raw TEXT NOT NULL,
     embedding BLOB,
     embedding_model TEXT,
@@ -185,16 +218,19 @@ const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory 
     location_id TEXT,
     location_slot_id TEXT,
     location_name TEXT,
-    happened_time INTEGER CHECK (happened_time IS NULL OR
-        (typeof(happened_time) = 'integer' AND happened_time BETWEEN -8640000000000000 AND 8640000000000000)),
+    happened_time INTEGER CHECK (happened_time IS NULL OR typeof(happened_time) = 'integer'),
     relative_happened_time INTEGER CHECK (relative_happened_time IS NULL OR
-        (typeof(relative_happened_time) = 'integer' AND relative_happened_time BETWEEN -9007199254740991 AND 0)),
+        (typeof(relative_happened_time) = 'integer' AND relative_happened_time <= 0)),
     tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tags) = 'array'),
     source_block_id TEXT,
     rareness REAL NOT NULL CHECK (rareness >= 0 AND rareness <= 1),
     intelligence REAL NOT NULL CHECK (intelligence >= 0 AND intelligence <= 1),
     CHECK (happened_time IS NULL OR relative_happened_time IS NULL),
-    CHECK (memory_type = 'event' OR (happened_time IS NULL AND relative_happened_time IS NULL))
+    CHECK (memory_type = 'belief' OR json_array_length(concept_tags) = 0),
+    CHECK (memory_type NOT IN ('biography', 'recap') OR
+        (json_array_length(involved_characters) = 0 AND location_id IS NULL AND location_slot_id IS NULL AND location_name IS NULL)),
+    CHECK (memory_type IN ('event', 'recap') OR (happened_time IS NULL AND relative_happened_time IS NULL)),
+    CHECK (memory_type <> 'recap' OR happened_time IS NOT NULL OR relative_happened_time IS NOT NULL)
 )`;
 
 const memoryHoldersStatement = `CREATE TABLE IF NOT EXISTS collective_memory_holders (
@@ -202,7 +238,7 @@ const memoryHoldersStatement = `CREATE TABLE IF NOT EXISTS collective_memory_hol
     character_id TEXT NOT NULL,
     confidence REAL NOT NULL,
     acquired_from TEXT,
-    learned_time INTEGER NOT NULL,
+    learned_time INTEGER NOT NULL CHECK (typeof(learned_time) = 'integer'),
     learned_at TEXT NOT NULL,
     learned_at_location_id TEXT NOT NULL,
     level INTEGER NOT NULL CHECK (typeof(level) = 'integer' AND level BETWEEN 1 AND 5),
@@ -272,7 +308,7 @@ export class SQLiteBridge extends BaseDataManager {
             if (requireTransaction && !this.#transactionActive) {
                 throw new Error("A transaction must be active before reading the database.");
             }
-            const cacheKey = JSON.stringify([id, ...key]);
+            const cacheKey = stringifyDocument([id, ...key]);
             if (this.#readCache.has(cacheKey)) {
                 const value = this.#readCache.get(cacheKey);
                 // Refresh insertion order to evict the least recently used entry.
@@ -802,12 +838,12 @@ export class SQLiteBridge extends BaseDataManager {
      * @returns {Promise<DEItem | null>}
      */
     async updateItem(itemId, item) {
-        const patch = JSON.parse(itemDocument(item));
+        const patch = parseDocument(itemDocument(item));
         return this.withTransactionalWrite(async id => {
             const [current] = await this.databaseController.runQuery(id,
                 "SELECT document FROM engine_items WHERE id = ?", [itemId]);
             if (!current) return null;
-            const document = JSON.stringify({ ...JSON.parse(current.document), ...patch });
+            const document = stringifyDocument({ ...parseDocument(current.document), ...patch });
             await this.databaseController.runQuery(id, "UPDATE engine_items SET document = ? WHERE id = ?", [document, itemId]);
             return readItem({ document, id: itemId });
         });
@@ -937,13 +973,22 @@ export class SQLiteBridge extends BaseDataManager {
                         ON engine_conversation_participants (participant_id, conversation_id)`,
                     `CREATE TABLE IF NOT EXISTS engine_perspectives (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        document TEXT NOT NULL CHECK (json_valid(document))
+                        document TEXT NOT NULL CHECK (json_valid(document)),
+                        ownId TEXT,
+                        locationId TEXT,
+                        locationSlotId TEXT,
+                        snapshotTime INTEGER,
+                        timeOfPerspective TEXT CHECK (timeOfPerspective IS NULL OR json_valid(timeOfPerspective)),
+                        perspectiveTime INTEGER NOT NULL CHECK (typeof(perspectiveTime) = 'integer')
                     )`,
+                    ...["ownId", "locationId", "locationSlotId", "snapshotTime", "perspectiveTime"].map(column =>
+                        `CREATE INDEX IF NOT EXISTS engine_perspectives_by_${column} ON engine_perspectives (${column}, id)`),
+                    `CREATE INDEX IF NOT EXISTS engine_perspectives_by_observer_time
+                        ON engine_perspectives (ownId, perspectiveTime DESC, id DESC)`,
                 ];
                 for (const sql of statements) {
                     await this.databaseController.runQuery(id, sql);
                 }
-                await this.ensurePerspectiveSchema(id);
             });
         } catch (error) {
             await this.closeCurrentDatabase();
@@ -977,18 +1022,14 @@ export class SQLiteBridge extends BaseDataManager {
      * @param {{ noEmbedding?: boolean }} [options]
      * */
     async #memoryEmbedding(content, options) {
+        if (options?.noEmbedding) return { embedding: null, embedding_model: null };
         if (!this.engine) throw new Error("The engine is not currently running.");
-        const adapter = options?.noEmbedding ? null : this.engine?.inferenceAdapter;
+        const adapter = this.engine.inferenceAdapter;
         const model = adapter?.getEmbeddingModelName();
         if (!adapter || !model) {
             throw new Error("No embedding model is available.");
         }
-        const parsedNarration = await this.engine.getDEObject().utils.narrationAndDialogue.parseNarration(content, null);
-        let textSimple = "";
-        for (const part of parsedNarration) {
-            if (typeof part === "string") textSimple += part;
-            if (typeof part === "object") textSimple += part.text;
-        }
+        const textSimple = extractTextFromNarration(content, null);
         const [vector] = await this.getEmbedding([textSimple]);
         if (adapter !== this.engine?.inferenceAdapter || model !== adapter.getEmbeddingModelName()) {
             throw new Error("Embedding model changed during memory write.");
@@ -1019,8 +1060,8 @@ export class SQLiteBridge extends BaseDataManager {
                 embedding, embedding_model,
                 memory.rareness,
                 memory.intelligence,
-                memory.happenedTime?.time ?? null,
-                memory.relativeHappenedTime ?? null,
+                memory.happenedTime ? sqlSeconds(memory.happenedTime.time) : null,
+                memory.relativeHappenedTime == null ? null : sqlSeconds(memory.relativeHappenedTime),
             ]);
             return row.memoryId;
         });
@@ -1046,9 +1087,9 @@ export class SQLiteBridge extends BaseDataManager {
                 intelligence: memory.intelligence,
                 // Switching time modes clears the other column in the same update.
                 happened_time: "happenedTime" in memory || relativeHappenedTime != null
-                    ? happenedTime?.time ?? null : undefined,
+                    ? (happenedTime ? sqlSeconds(happenedTime.time) : null) : undefined,
                 relative_happened_time: "relativeHappenedTime" in memory || happenedTime != null
-                    ? relativeHappenedTime ?? null : undefined,
+                    ? (relativeHappenedTime == null ? null : sqlSeconds(relativeHappenedTime)) : undefined,
             };
             const content = memory.content;
             if (content !== undefined) {
@@ -1100,7 +1141,7 @@ export class SQLiteBridge extends BaseDataManager {
                 level = excluded.level
         `, [
             memoryId, personalization.characterId, personalization.confidence, personalization.adquiredFrom,
-            personalization.learnedTime.time, personalization.learnedAt, personalization.learnedAtLocationId,
+            sqlSeconds(personalization.learnedTime.time), personalization.learnedAt, personalization.learnedAtLocationId,
             personalization.level,
         ]));
     }
@@ -1110,7 +1151,7 @@ export class SQLiteBridge extends BaseDataManager {
         await this.withTransactionalWrite(id => this.#updateMemoryFields(id, "collective_memory_holders", {
             confidence: personalization.confidence,
             acquired_from: personalization.adquiredFrom,
-            learned_time: personalization.learnedTime?.time,
+            learned_time: personalization.learnedTime && sqlSeconds(personalization.learnedTime.time),
             learned_at: personalization.learnedAt,
             learned_at_location_id: personalization.learnedAtLocationId,
             level: personalization.level,
@@ -1119,12 +1160,7 @@ export class SQLiteBridge extends BaseDataManager {
 
     /** @param {DEDatabaseSearchOptions} options */
     async searchCollectiveMemory(options) {
-        if (!this.engine) throw new Error("Engine is not available.");
-        return this.#searchMemory(options, undefined, (row) => {
-            // typescript shenanigans
-            if (!this.engine) throw new Error("Engine is not available.");
-            return collectiveResult(this.engine.getDEObject(), row, null);
-        });
+        return this.#searchMemory(options, undefined, row => collectiveResult(null, row, null));
     }
 
     /** @param {string} charId @param {DEDatabaseIndividualSearchOptions} options */
@@ -1196,7 +1232,7 @@ export class SQLiteBridge extends BaseDataManager {
         const model = this.engine.inferenceAdapter?.getEmbeddingModelName();
         if (!model) return;
 
-        const pending = "((embedding_model IS NOT ? OR embedding IS NULL) AND memory_type IN ('event','belief'))";
+        const pending = "(embedding_model IS NOT ? OR embedding IS NULL)";
         const [{ total }] = await this.databaseController.runQuery(databaseId,
             `SELECT COUNT(*) AS total FROM collective_memory WHERE ${pending}`, [model]);
         const outOf = Math.ceil(total / embeddingQueryBatchSize);
@@ -1220,12 +1256,7 @@ export class SQLiteBridge extends BaseDataManager {
                 if (!this.engine) {
                     throw new Error("Engine is not available.");
                 }
-                const parsedNarration = await this.engine.getDEObject().utils.narrationAndDialogue.parseNarration(row.content_raw, null);
-                let textSimple = "";
-                for (const part of parsedNarration) {
-                    if (typeof part === "string") textSimple += part;
-                    if (typeof part === "object") textSimple += part.text;
-                }
+                const textSimple = extractTextFromNarration(row.content_raw, null);
                 return textSimple;
             })), signal);
             signal?.throwIfAborted();
@@ -1543,77 +1574,34 @@ export class SQLiteBridge extends BaseDataManager {
      * @returns {Promise<void>}
      */
     async timeUntimedConversationMessages(time) {
-        await this.withTransactionalWrite(id => this.databaseController.runQuery(id, `
-            UPDATE engine_conversation_messages
-            SET duration = json_object(
-                    'inDays', (? - json_extract(startTime, '$.time')) / 86400000.0,
-                    'inHours', (? - json_extract(startTime, '$.time')) / 3600000.0,
-                    'inMinutes', (? - json_extract(startTime, '$.time')) / 60000.0,
-                    'inSeconds', (? - json_extract(startTime, '$.time')) / 1000.0
-                ),
-                endTime = ?, untimed = 0
-            WHERE untimed = 1
-        `, [time.time, time.time, time.time, time.time, JSON.stringify(time)]));
-    }
-
-    /**
-     * Add queryable snapshot fields to old and new databases.
-     * The original wall-clock snapshot time is unknown for legacy rows and stays NULL.
-     * @param {string} databaseId
-     */
-    async ensurePerspectiveSchema(databaseId) {
-        const columns = await this.databaseController.runQuery(databaseId, "PRAGMA table_info(engine_perspectives)");
-        let backfill = false;
-        for (const [name, definition] of [
-            ["ownId", "TEXT"],
-            ["locationId", "TEXT"],
-            ["locationSlotId", "TEXT"],
-            ["snapshotTime", "INTEGER"],
-            ["timeOfPerspective", "TEXT CHECK (timeOfPerspective IS NULL OR json_valid(timeOfPerspective))"],
-            ["perspectiveTime", "REAL"],
-        ]) {
-            if (!columns.some(column => column.name === name)) {
-                await this.databaseController.runQuery(databaseId,
-                    `ALTER TABLE engine_perspectives ADD COLUMN ${name} ${definition}`);
-                backfill = true;
+        await this.withTransactionalWrite(async id => {
+            // Subtract in JS because the difference of two signed 64-bit times can exceed SQLite INTEGER.
+            const starts = await this.databaseController.runQuery(id,
+                "SELECT DISTINCT startTime FROM engine_conversation_messages WHERE untimed = 1");
+            const endTime = stringifyDocument(time);
+            for (const { startTime } of starts) {
+                const duration = { inSeconds: time.time - parseDocument(startTime).time };
+                await this.databaseController.runQuery(id, `
+                    UPDATE engine_conversation_messages
+                    SET duration = ?, endTime = ?, untimed = 0
+                    WHERE untimed = 1 AND startTime = ?
+                `, [stringifyDocument(duration), endTime, startTime]);
             }
-        }
-        for (const column of ["ownId", "locationId", "locationSlotId", "snapshotTime", "perspectiveTime"]) {
-            await this.databaseController.runQuery(databaseId,
-                `CREATE INDEX IF NOT EXISTS engine_perspectives_by_${column} ON engine_perspectives (${column}, id)`);
-        }
-        await this.databaseController.runQuery(databaseId, `
-            CREATE INDEX IF NOT EXISTS engine_perspectives_by_observer_time
-            ON engine_perspectives (ownId, perspectiveTime DESC, id DESC)
-        `);
-        await this.databaseController.runQuery(databaseId, "DROP TABLE IF EXISTS engine_perspective_open_containers");
-        await this.databaseController.runQuery(databaseId, "DROP TABLE IF EXISTS engine_perspective_items");
-        await this.databaseController.runQuery(databaseId, "DROP TABLE IF EXISTS engine_perspective_characters");
-        if (backfill) {
-            const rows = await this.databaseController.runQuery(databaseId, "SELECT id, document FROM engine_perspectives ORDER BY id");
-            for (const row of rows) {
-                const perspective = JSON.parse(row.document);
-                await this.databaseController.runQuery(databaseId, `
-                    UPDATE engine_perspectives SET ownId = ?, locationId = ?, locationSlotId = ?,
-                        timeOfPerspective = ?, perspectiveTime = ? WHERE id = ?
-                `, [perspective.ownId, perspective.ownLocationId, perspective.ownLocationSlotId,
-                JSON.stringify(perspective.timeOfPerspective), perspective.timeOfPerspective.time, row.id]);
-            }
-        }
+        });
     }
 
     /**
      * Store a snapshot with queryable location and times.
-     * snapshotTime is real-world Unix milliseconds at capture; perspectiveTime is story Unix milliseconds.
+     * snapshotTime is real-world Unix milliseconds at capture; perspectiveTime is story Unix seconds.
      * @param {DEPerspective} perspective
      * @param {boolean} deleteAllPrevious Remove earlier snapshots for this observer.
      * @returns {Promise<string>}
      */
     async storePerspective(perspective, deleteAllPrevious) {
         const snapshotTime = Date.now();
-        const document = JSON.stringify(perspective);
+        const document = stringifyDocument(perspective);
         const values = [document, perspective.ownId, perspective.ownLocationId, perspective.ownLocationSlotId,
-            snapshotTime, JSON.stringify(perspective.timeOfPerspective), perspective.timeOfPerspective.time];
+            snapshotTime, stringifyDocument(perspective.timeOfPerspective), sqlSeconds(perspective.timeOfPerspective.time)];
         return this.withTransactionalWrite(async (id) => {
             const rows = await this.databaseController.runQuery(id, `
                 INSERT INTO engine_perspectives
@@ -1641,7 +1629,7 @@ export class SQLiteBridge extends BaseDataManager {
                 SELECT document FROM engine_perspectives
                 WHERE ownId = ? ORDER BY id DESC LIMIT 1
             `, [charId]);
-            return rows.length ? JSON.parse(rows[0].document) : null;
+            return rows.length ? parseDocument(rows[0].document) : null;
         });
     }
 
@@ -1654,7 +1642,7 @@ export class SQLiteBridge extends BaseDataManager {
         return this.withTransactionalRead(["perspective", perspectiveId], async (id) => {
             const rows = await this.databaseController.runQuery(id,
                 "SELECT document FROM engine_perspectives WHERE id = ?", [numericId(perspectiveId, "P")]);
-            return rows.length ? JSON.parse(rows[0].document) : null;
+            return rows.length ? parseDocument(rows[0].document) : null;
         });
     }
 
@@ -1664,7 +1652,7 @@ export class SQLiteBridge extends BaseDataManager {
      * @returns {Promise<void>}
      */
     async setJSONValue(key, value) {
-        const json = JSON.stringify(value);
+        const json = stringifyDocument(value);
         await this.withWrite(id => this.databaseController.runQuery(id, `
             INSERT INTO engine_data (key, value) VALUES (?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value
@@ -1679,7 +1667,7 @@ export class SQLiteBridge extends BaseDataManager {
         return this.withCachedRead(["json", key], async (id) => {
             const rows = await this.databaseController.runQuery(id,
                 "SELECT value FROM engine_data WHERE key = ?", [key]);
-            return rows.length ? JSON.parse(rows[0].value) : null;
+            return rows.length ? parseDocument(rows[0].value) : null;
         });
     }
 

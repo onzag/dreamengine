@@ -12,6 +12,7 @@ main {
 }
 
 app-overlay-tabs { display: block; margin: -3vh -4vh 3vh; }
+#purpose { color: var(--muted); line-height: 1.4; margin-bottom: 2vh; }
 [hidden] { display: none !important; }
 .tools, .search, .summary, nav, #progress {
     display: flex;

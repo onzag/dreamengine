@@ -1,6 +1,9 @@
+import { dateFromSeconds, formatCosmicTime } from './time.js';
 import { deepEqual } from "./deep-equal.js";
 
 /**
+ * TODOTIMEFIX
+ *
  * @param {DEObject} deObject
  * @param {DETimeDescription | null} time
  * @param {boolean} includeNowLabel
@@ -23,11 +26,9 @@ export function makeTimestamp(deObject, time, includeNowLabel = true, options = 
         return "";
     }
     // We want something like; Monday, June 5th, 2023 at 3:45 PM
-    // we expect utc time in milliseconds
-    // even in the formatting
-    const date = new Date(time.time);
+    const date = dateFromSeconds(time.time);
+    if (!Number.isFinite(date.getTime())) return formatCosmicTime(time.time);
     const fullCalendar = !options.calendarType || options.calendarType === "default" || options.calendarType === "full";
-    // so we want to ensure offset 0
     return date.toLocaleString('en-US', {
         weekday: fullCalendar ? 'long' : undefined,
         year: fullCalendar || options.calendarType === "year-only" ? 'numeric' : undefined,

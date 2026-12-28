@@ -2287,20 +2287,13 @@ declare interface DEApplyingState {
 }
 
 declare interface DETimeDescription {
-    time: number;
-    hourOfDay: number;
-    dayOfWeek: number;
-    dayOfMonth: number;
-    monthOfYear: number;
-    minuteOfHour: number;
-    year: number;
+    /** Whole seconds since 1970-01-01T00:00:00Z. */
+    time: bigint;
 }
 
 declare interface DETimeDurationDescription {
-    inMinutes: number;
-    inHours: number;
-    inDays: number;
-    inSeconds: number;
+    /** Elapsed time in whole SI seconds. */
+    inSeconds: bigint;
 }
 
 /**
@@ -4511,10 +4504,8 @@ declare interface DEPerspectiveMemory {
     level: 0 | 1 | 2 | 3 | 4 | 5;
     /** The unrounded memory score. */
     softLevel: number;
-    /**
-     * When the memory was created, this is used to determine how long the character has remembered the item
-     */
-    createdTime: number;
+    /** Unix seconds at creation, used to determine memory retention. */
+    createdTime: bigint;
 }
 
 /**
@@ -6241,7 +6232,7 @@ declare interface DEDatabaseSearchOptions {
      * Zero skips NLI and returns no matches. Omit to evaluate the full selected page.
      */
     limitNLI?: number;
-    type: "belief" | "event";
+    type: DECollectiveMemory["memoryType"];
     /** Character IDs that must be involved in the memory, at least for events. */
     charIdsMustBeInvolved?: string[];
     /** Location ID associated with the memory, at least for events. */
@@ -6264,8 +6255,16 @@ declare interface DEDatabaseIndividualSearchOptions extends DEDatabaseSearchOpti
 
 declare interface DECollectiveMemory {
     memoryId: string;
-    memoryType: "belief" | "event";
+    /**
+     * Events describe a character's experiences in the world at a given time.
+     * A biography describes a character's origins or backstory. Characters can share
+     * a biography, which can branch as their stories progress and it is updated.
+     * A recap records a specific past memory of a character or group of characters.
+     */
+    memoryType: "belief" | "event" | "biography" | "recap";
+    /** Use {{char}} to refer to the character who receives this memory. */
     content: string;
+    /** Only beliefs have concept tags. Use an empty array for other types. */
     conceptTags: string[];
     involvedCharacters: string[];
     tags: string[];
@@ -6275,10 +6274,10 @@ declare interface DECollectiveMemory {
      * Optional freeform location name
      */
     locationName?: string;
-    /** Absolute event time. Mutually exclusive with relativeHappenedTime. */
+    /** Absolute event or recap time. A recap requires exactly one of the two timing fields. */
     happenedTime?: DETimeDescription;
-    /** Event offset in whole seconds, from a negative value before simulation start to zero at the start. */
-    relativeHappenedTime?: number;
+    /** Event or recap offset in whole seconds, from a negative value before simulation start to zero at the start. */
+    relativeHappenedTime?: bigint;
     rareness: number;
     intelligence: number;
 }

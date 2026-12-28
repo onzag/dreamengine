@@ -1,15 +1,15 @@
 import { formatItemCount } from './items.js';
-import { millisecondsToDuration, millisecondsToTime } from './time.js';
+import { nonNegativeSeconds } from './time.js';
 
-/** @param {DEPerspectiveMemory} memory @param {number} currentTime */
+/** @param {DEPerspectiveMemory} memory @param {bigint} currentTime */
 export function isPerspectiveMemoryRetained(memory, currentTime) {
     // Durations match DEItemInPerspective.memory: five minutes, day, week, thirty days, forever.
-    const lifetimes = [0, 5 * 60000, 86400000, 7 * 86400000, 30 * 86400000, Infinity];
+    const lifetimes = [0n, 300n, 86400n, 7n * 86400n, 30n * 86400n];
     if (!memory || memory.level === 0) return false;
     if (memory.level === 5) return true;
     // Undated legacy memories cannot establish that their retention window is still open.
-    return Number.isFinite(memory.createdTime) &&
-        Math.max(0, currentTime - memory.createdTime) < lifetimes[memory.level];
+    return typeof memory.createdTime === "bigint" &&
+        currentTime - memory.createdTime < lifetimes[memory.level];
 }
 
 /**
@@ -91,13 +91,13 @@ export function findCharacterInPerspective(perspective, characterId) {
  * @param {number} attention the attention level of the character, usually 0.5 for normal attention, 1 for perfect attention and 0 for absurd levels of ADHD
  * @param {DEPerspective | null} previousPerspective
  * @param {DEPerspectiveMemory | null} previousMemory
- * @param {number} elapsedMilliseconds
- * @param {number} currentTime
+ * @param {bigint} elapsedSeconds
+ * @param {bigint} currentTime
  * @param {boolean} passive whether the memory is being calculated passively, which means the character did not interact with the object or mentioned it in
  * any way shape or form
  * @returns {DEPerspectiveMemory}
  */
-export function calculatePerspectiveMemory(memorability, attention, previousPerspective, previousMemory, elapsedMilliseconds, currentTime, passive) {
+export function calculatePerspectiveMemory(memorability, attention, previousPerspective, previousMemory, elapsedSeconds, currentTime, passive) {
     // the actual rate of the memory depends on attention, so since memorability should cap at 2, and most normal items might get low values, eg. 0.2 to 0.5
     // a normal rate would be something very low like 0.1; for passive interactions
     const rate = Math.max(0, memorability * attention);
@@ -116,8 +116,9 @@ export function calculatePerspectiveMemory(memorability, attention, previousPers
     // previous memory might have a stored memorability
     const previousMemorySoftLevel = previousMemory ? previousMemory.softLevel : 0;
 
-    const timeOfActionInHours = Math.max(0, elapsedMilliseconds) / 3600000; // convert milliseconds to hours
-    const timeOfActionInMinutes = Math.max(0, elapsedMilliseconds) / 60000; // convert milliseconds to minutes
+    const seconds = Number(nonNegativeSeconds(elapsedSeconds));
+    const timeOfActionInHours = seconds / 3600;
+    const timeOfActionInMinutes = seconds / 60;
 
     // passive memories climb slower, so we will use hours for passive and minutes for active
     const timeToUse = passive ? timeOfActionInHours : timeOfActionInMinutes;
@@ -169,9 +170,9 @@ export function calculateLocationVisitHistory(previousPerspective, locationId, c
     return {
         // always deem locations as active
         memory: calculatePerspectiveMemory(memorability, attention, previousPerspective, known?.memory ?? null,
-            continuous ? currentTime.time - previousTime.time : 0, currentTime.time, true),
+            continuous ? currentTime.time - previousTime.time : 0n, currentTime.time, true),
         hasBeenSince,
-        hasBeenFor: millisecondsToDuration(Math.max(0, currentTime.time - hasBeenSince.time)),
+        hasBeenFor: { inSeconds: nonNegativeSeconds(currentTime.time - hasBeenSince.time) },
         hasBeenTimesExact,
         hasBeenTimesEstimate: estimateLocationVisits(hasBeenTimesExact),
     };
@@ -184,10 +185,10 @@ export function calculateLocationVisitHistory(previousPerspective, locationId, c
  */
 function characterLifetimeHistory(character, fallbackTime) {
     const duration = character?.timeSpentTogetherTotal ?? (character?.type === "character"
-        ? character.hasSeenFor : character?.lastSeenDuration) ?? millisecondsToDuration(0);
+        ? character.hasSeenFor : character?.lastSeenDuration) ?? { inSeconds: 0n };
     const firstSeen = character?.firstSeen ?? (character?.type === "character"
         ? character.hasSeenSince ?? fallbackTime
-        : character ? millisecondsToTime(character.lastSeen.time - (character.lastSeenDuration?.inSeconds ?? 0) * 1000) : fallbackTime);
+        : character ? { time: character.lastSeen.time - (character.lastSeenDuration?.inSeconds ?? 0n) } : fallbackTime);
     return {
         firstSeen: { ...firstSeen },
         timeSpentTogetherTotal: { ...duration },
@@ -216,10 +217,12 @@ export function calculateCharacterSightingHistory(previousPerspective, character
     const lifetime = characterLifetimeHistory(previous ?? remembered ?? null, previousTime ?? currentTime);
     const history = {
         ...lifetime,
-        timeSpentTogetherTotal: millisecondsToDuration(Math.max(0, lifetime.timeSpentTogetherTotal.inSeconds * 1000) +
-            (continuous ? currentTime.time - previousTime.time : 0)),
+        timeSpentTogetherTotal: {
+            inSeconds: nonNegativeSeconds(lifetime.timeSpentTogetherTotal.inSeconds) +
+                (continuous ? currentTime.time - previousTime.time : 0n),
+        },
         hasSeenSince,
-        hasSeenFor: millisecondsToDuration(Math.max(0, currentTime.time - hasSeenSince.time)),
+        hasSeenFor: { inSeconds: nonNegativeSeconds(currentTime.time - hasSeenSince.time) },
         lastSeen: remembered ? { ...remembered.lastSeen } : null,
         lastSeenDuration: remembered ? { ...remembered.lastSeenDuration } : null,
         lastSeenLocationId: remembered?.lastSeenLocationId ?? null,
@@ -243,7 +246,7 @@ export function calculateCharacterSightingHistory(previousPerspective, character
     ];
     if (slot?.slotId === previousPerspective.ownLocationSlotId) companions.push(previousPerspective.ownId);
     history.lastSeen = { ...previousTime };
-    history.lastSeenDuration = { ...(previous.hasSeenFor ?? millisecondsToDuration(0)) };
+    history.lastSeenDuration = { ...(previous.hasSeenFor ?? { inSeconds: 0n }) };
     history.lastSeenLocationId = previousPerspective.ownLocationId;
     history.lastSeenLocationName = previousPerspective.ownLocationName;
     history.lastSeenWithCharacters = [...new Map(companions
@@ -387,7 +390,7 @@ export function convertCharacterToMemory(character, perspective) {
  * @param {DETimeDescription} [lastBeen]
  * @returns {DEPerspectiveLocationMemory}
  */
-export function convertLocationToMemory(location, lastBeen = millisecondsToTime(location.memory.createdTime)) {
+export function convertLocationToMemory(location, lastBeen = { time: location.memory.createdTime }) {
     return {
         memory: { ...location.memory },
         locationId: location.locationId,
@@ -408,7 +411,7 @@ export function convertLocationToMemory(location, lastBeen = millisecondsToTime(
  * @param {DEObject} DE
  * @param {DEPerspective} perspective 
  * @param {DEPerspective | null} previousPerspective 
- * @param {number} currentTime 
+ * @param {bigint} currentTime
  * @param {string[]} destroyedItems
  * @returns {DEPerspective}
  */

@@ -186,7 +186,7 @@
  * @returns {Record<string, FSSShiftDigest>}
  */
 function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts, forgetThresholdOnceDays, forgetThresholdSometimesDays, forgetThresholdOftenDays, forgetThresholdAllTheTimeDays) {
-    /** @type {Map<string, {count: number, lastTime: number}>} */
+    /** @type {Map<string, {count: number, lastTime: bigint}>} */
     const occurrences = new Map();
     for (const shift of accumulatedShifts) {
         const reason = shift.reason.trim().toLowerCase().normalize().replace(/\s+/gu, " ");
@@ -195,11 +195,13 @@ function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts,
         const existing = occurrences.get(reason);
         if (existing) {
             existing.count++;
-            existing.lastTime = Math.max(existing.lastTime, shift.time.time);
+            if (shift.time.time > existing.lastTime) existing.lastTime = shift.time.time;
         } else {
             occurrences.set(reason, { count: 1, lastTime: shift.time.time });
         }
     }
+
+    // TODOTIMEFIX (we assumed gregorian here)
 
     /** @type {ReturnType<typeof processAccumulatedShiftIntoDigestibleInformation>} */
     const digest = Object.create(null);
@@ -220,7 +222,7 @@ function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts,
             thresholdDays = forgetThresholdAllTheTimeDays;
         }
 
-        const ageDays = (DE.currentTime.time - lastTime) / (24 * 60 * 60 * 1000);
+        const ageDays = Number(DE.currentTime.time - lastTime) / 86400;
         if (ageDays > thresholdDays) continue;
         const wholeDays = Math.max(0, Math.floor(ageDays));
         digest[reason] = { recurrence, timing: recentTiming[wholeDays] ?? "in the past" };

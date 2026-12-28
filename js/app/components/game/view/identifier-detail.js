@@ -12,6 +12,7 @@ import { parsePerspectiveNarration } from './perspective-data.js';
 function storymasterStringify(value) {
     const seen = new WeakSet();
     return JSON.stringify(value, (key, val) => {
+        if (typeof val === 'bigint') return val.toString();
         if (typeof val === 'function') return `[Function ${val.name || 'anonymous'}]`;
         if (typeof val === 'object' && val !== null) {
             if (seen.has(val)) return '[Circular]';

@@ -619,13 +619,7 @@ engine.exports = {
             locationSlot: commonAreaSlotId,
             whoStarts: "characters",
             time: {
-                dayOfMonth: 17,
-                dayOfWeek: 1,
-                hourOfDay: 12,
-                minuteOfHour: 0,
-                monthOfYear: 1,
-                year: 2307,
-                time: (new Date(2307, 0, 17, 12, 0)).getTime(),
+                time: BigInt(new Date(2307, 0, 17, 12, 0).getTime() / 1000),
             },
             narration: (info) => {
                 const others = DE.utils.world.allWorldCharactersButUser();

@@ -542,7 +542,7 @@ class OverlayInput extends HTMLElement {
             wrapperClass += " textarea-wrapper";
         }
 
-        let extraAttributes = "";
+        let extraAttributes = type === 'time' ? ' step="1"' : "";
         if (type === 'number') {
             const min = this.getAttribute('input-number-min');
             const max = this.getAttribute('input-number-max');

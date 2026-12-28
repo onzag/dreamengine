@@ -31,7 +31,7 @@ export function isWaitingForAfter(message, userId, index, hasNextMessage = false
 export function getChangeNotifications(changes) {
     if (!changes) return [];
     const entries = [];
-    if (changes.timeForwards?.time?.inSeconds > 0) {
+    if (changes.timeForwards?.time?.inSeconds > 0n) {
         entries.push({ label: 'Time passes', description: changes.timeForwards.description });
     }
     if (changes.atNewLocation?.case) {

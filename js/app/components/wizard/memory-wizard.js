@@ -1,9 +1,34 @@
 import { getRawDatabaseController } from '../../../worker-sandbox/database-controller.js';
 import { SQLiteBridge } from '../../../engine/data-management/sqlite-bridge.js';
-import { millisecondsToTime } from '../../../engine/util/time.js';
+import { dateFromSeconds, formatCosmicTime, millisecondsToTime } from '../../../engine/util/time.js';
 import { playCancelSound, playConfirmSound, playHoverSound, stopAllAmbiencesAndStartNewOne } from '../../sound.js';
 
 const pageSize = 20;
+const memoryTypes = /** @type {const} */ (['belief', 'event', 'biography', 'recap']);
+const memoryLabels = {
+    belief: 'Knowledge and Beliefs',
+    event: 'Events',
+    biography: 'Biographies',
+    recap: 'Recaps',
+};
+const memoryPurposes = {
+    belief: '',
+    event: 'Events describe what a character experienced in the world at a given time.',
+    biography: 'A biography describes a character’s origins or backstory. Characters can share a biography. As the story progresses, updates can branch it into individual histories.',
+    recap: 'A recap describes a specific memory of the past held by a character or group of characters.',
+};
+const populationLabels = {
+    belief: 'People who know this',
+    event: '% of characters experienced this',
+    biography: '% of characters receive this biography',
+    recap: '% of characters receive this recap',
+};
+const timingOptions = [
+    { value: 'calendar', label: 'Calendar date (UTC)' },
+    { value: 'seconds', label: 'Absolute Unix seconds' },
+    { value: 'relative', label: 'Before simulation start' },
+    { value: 'none', label: 'Unspecified' },
+];
 const intelligenceLevels = [
     { value: 0, label: 'No intelligence required' },
     { value: 0.2, label: 'Low intelligence required' },
@@ -14,12 +39,12 @@ const intelligenceLevels = [
 ];
 const populationPercent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
 const eventOffsetUnits = [
-    { unit: 'year', seconds: 365 * 86400 },
-    { unit: 'month', seconds: 30 * 86400, description: '1 month equals 30 days.' },
-    { unit: 'day', seconds: 86400 },
-    { unit: 'hour', seconds: 3600 },
-    { unit: 'minute', seconds: 60 },
-    { unit: 'second', seconds: 1 },
+    { unit: 'year', seconds: 365n * 86400n },
+    { unit: 'month', seconds: 30n * 86400n },
+    { unit: 'day', seconds: 86400n },
+    { unit: 'hour', seconds: 3600n },
+    { unit: 'minute', seconds: 60n },
+    { unit: 'second', seconds: 1n },
 ];
 const eventOffsetOptions = [...eventOffsetUnits].reverse();
 
@@ -31,14 +56,17 @@ function intelligenceLevel(intelligence) {
     return intelligenceLevels[0];
 }
 
-/** @param {number} offset */
+/** @param {bigint} offset */
 function formatEventOffset(offset) {
-    if (offset === 0) return 'At simulation start';
-    let remaining = Math.abs(offset);
+    if (offset === 0n) return 'At simulation start';
+    if (!Number.isFinite(dateFromSeconds(offset).getTime())) {
+        return `${-offset} seconds before simulation start (cosmic timescale)`;
+    }
+    let remaining = -offset;
     const duration = [];
     for (const { unit, seconds } of eventOffsetUnits) {
-        const amount = Math.floor(remaining / seconds);
-        if (amount) duration.push(`${amount} ${unit}${amount === 1 ? '' : 's'}`);
+        const amount = remaining / seconds;
+        if (amount) duration.push(`${amount} ${unit}${amount === 1n ? '' : 's'}`);
         remaining %= seconds;
     }
     return duration.join(', ') + ' before simulation start';
@@ -48,7 +76,8 @@ function formatEventOffset(offset) {
 function eventDateTimestamp(date, clock) {
     const [year, month, day] = date.split('-').map(Number);
     const midnight = new Date(0).setUTCFullYear(year, month - 1, day);
-    return clock ? midnight + Date.parse(`1970-01-01T${clock}Z`) : midnight;
+    const milliseconds = clock ? midnight + Date.parse(`1970-01-01T${clock}Z`) : midnight;
+    return Number.isFinite(new Date(milliseconds).getTime()) ? millisecondsToTime(milliseconds).time : undefined;
 }
 
 /** @param {string} namespace */
@@ -67,7 +96,7 @@ function memoryCard(memory, term) {
     const card = document.createElement('article');
     card.tabIndex = 0;
     card.dataset.deAriaText = 'true';
-    if (memory.conceptTags.length) {
+    if (memory.memoryType === 'belief' && memory.conceptTags.length) {
         const heading = document.createElement('h3');
         heading.textContent = memory.conceptTags.join(', ');
         card.append(heading);
@@ -102,20 +131,25 @@ function memoryCard(memory, term) {
     const place = [memory.locationName, memory.locationId, memory.locationSlotId].filter(Boolean).join(' / ');
     const details = document.createElement('footer');
     const population = document.createElement('div');
-    population.textContent = populationPercent.format(1 - memory.rareness) + (memory.memoryType === 'event'
-        ? ' of characters experienced this'
-        : ' of people know this');
+    const coverage = populationPercent.format(1 - memory.rareness);
+    population.textContent = memory.memoryType === 'belief' ? coverage + ' of people know this'
+        : populationLabels[memory.memoryType].replace('%', coverage);
     details.append(population);
-    if (memory.memoryType === 'belief') {
+    if (memory.memoryType !== 'event') {
         const intelligence = document.createElement('div');
         intelligence.textContent = intelligenceLevel(memory.intelligence).label;
         details.append(intelligence);
-    } else if (memory.happenedTime || memory.relativeHappenedTime !== undefined) {
+    }
+    if (memory.happenedTime || memory.relativeHappenedTime !== undefined) {
         const time = document.createElement('div');
-        time.textContent = memory.happenedTime
-            ? new Date(memory.happenedTime.time).toISOString().replace(/T00:00:00\.000Z$/, '')
-                .replace('T', ' ').replace(/(?:\.000)?Z$/, '')
-            : formatEventOffset(memory.relativeHappenedTime ?? 0);
+        const date = memory.happenedTime && dateFromSeconds(memory.happenedTime.time);
+        if (date && Number.isFinite(date.getTime())) {
+            time.textContent = date.toISOString().replace(/T00:00:00\.000Z$/, '')
+                .replace('T', ' ').replace(/(?:\.000)?Z$/, '');
+        } else {
+            time.textContent = memory.happenedTime ? formatCosmicTime(memory.happenedTime.time)
+                : formatEventOffset(memory.relativeHappenedTime ?? 0n);
+        }
         details.append(time);
     }
     if (memory.memoryType === 'event' && memory.involvedCharacters.length) {
@@ -164,7 +198,8 @@ class MemoryWizard extends HTMLElement {
             <link rel="stylesheet" href="${new URL('./memory-wizard.css', import.meta.url)}">
             <app-overlay overlay-title="${title}${readOnly ? ' (Read-only)' : ''}" theme="memory" cancel-text="Go Back">
                 <main>
-                    <app-overlay-tabs current="0" sections='["Knowledge and Beliefs", "Events"]'></app-overlay-tabs>
+                    <app-overlay-tabs current="0" sections='${JSON.stringify(memoryTypes.map(type => memoryLabels[type]))}'></app-overlay-tabs>
+                    <div id="purpose" hidden></div>
                     <div class="tools">
                         <label class="search">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -207,7 +242,10 @@ class MemoryWizard extends HTMLElement {
         });
         this.root.querySelector('app-overlay-tabs')?.addEventListener('tab-change', event => {
             playConfirmSound();
-            this.type = /** @type {CustomEvent} */ (event).detail.newIndex === 0 ? 'belief' : 'event';
+            this.type = memoryTypes[/** @type {CustomEvent} */ (event).detail.newIndex];
+            const purpose = this.element('purpose');
+            purpose.hidden = this.type === 'belief';
+            purpose.textContent = memoryPurposes[this.type] + ' Events, biographies and recaps are used for dynamic character generation.';
             if (!this.search.disabled) this.showSearchResults(0);
         });
         this.search.oninput = () => {
@@ -282,7 +320,7 @@ class MemoryWizard extends HTMLElement {
             }));
             if (!page.results.length) {
                 results.textContent = term ? 'No matching memories. Try another search.' :
-                    this.type === 'belief' ? 'No beliefs in this block yet.' : 'No events in this block yet.';
+                    `No ${this.type === 'belief' ? 'beliefs' : memoryLabels[this.type].toLowerCase()} in this block yet.`;
             }
             results.scrollTop = 0;
             this.element('page').textContent = 'Page ' + (this.offset / pageSize + 1);
@@ -354,6 +392,10 @@ class MemoryWizard extends HTMLElement {
         if (this.readOnly || this.busy || this.unsaved) return;
         const memoryType = memory?.memoryType ?? this.type;
         const isEvent = memoryType === 'event';
+        const isRecap = memoryType === 'recap';
+        const hasTiming = isEvent || isRecap;
+        const timingLabel = isRecap ? 'Recap' : 'Event';
+        const timeChoices = timingOptions.filter(option => !isRecap || option.value !== 'none');
         const defaultRareness = isEvent ? 1 : 0;
         const dialog = document.createElement('app-dialog');
         dialog.setAttribute('dialog-title', (memory ? 'Edit ' : 'New ') + memoryType);
@@ -362,10 +404,10 @@ class MemoryWizard extends HTMLElement {
         dialog.setAttribute('cancel-text', 'Cancel');
         dialog.innerHTML = `
             <div style="width:min(72vh, 58vw)">
-                <app-overlay-input label="Content" aria-key="m" multiline="true" input-placeholder="Write the memory here"></app-overlay-input>
-                <app-overlay-input label="Concepts" aria-key="o" input-placeholder="Comma-separated titles"></app-overlay-input>
+                <app-overlay-input label="Content" aria-key="m" multiline="true" input-placeholder="Write the memory here. Use {{char}} to refer to the character who receives it."></app-overlay-input>
+                ${memoryType === 'belief' ? '<app-overlay-input id="concepts" label="Concepts" aria-key="o" input-placeholder="Comma-separated titles"></app-overlay-input>' : ''}
                 <app-overlay-input label="Tags" aria-key="t" input-placeholder="Comma-separated tags"></app-overlay-input>
-                <app-overlay-input id="population" label="${isEvent ? '% of characters that experienced this' : 'People who know this'}"
+                <app-overlay-input id="population" label="${populationLabels[memoryType]}"
                     aria-key="r" input-type="number" input-is-percentage="true"
                     input-default-value="${1 - (memory?.rareness ?? defaultRareness)}"
                     input-number-min="0" input-number-max="100" input-number-step="any"></app-overlay-input>
@@ -375,18 +417,33 @@ class MemoryWizard extends HTMLElement {
                     <app-overlay-input label="Location ID" aria-key="l" input-placeholder="Optional"></app-overlay-input>
                     <app-overlay-input label="Location slot ID" aria-key="s" input-placeholder="Optional"></app-overlay-input>
                     <app-overlay-input label="Location name" aria-key="n" input-placeholder="Optional"></app-overlay-input>
-                    <app-overlay-input id="happened-time" label="Event date" aria-key="d"
-                        input-type="date"></app-overlay-input>
-                    <app-overlay-input id="happened-clock" label="Event time" aria-key="u"
-                        input-type="time"></app-overlay-input>
-                    <app-overlay-input id="relative-happened-time" label="Time before simulation start" aria-key="h"
-                        input-placeholder="Whole number, e.g. 2"></app-overlay-input>
-                    <app-overlay-select id="relative-happened-time-unit" label="Offset unit" input-default-value="1"
-                        input-options='${JSON.stringify(eventOffsetOptions.map(unit => String(unit.seconds)))}'
-                        input-options-labels='${JSON.stringify(eventOffsetOptions.map(({ unit }) => unit[0].toUpperCase() + unit.slice(1) + 's'))}'
-                        input-options-descriptions='${JSON.stringify(eventOffsetOptions.map(unit => unit.description ?? ''))}'></app-overlay-select>
-                    <p>Set an event date or a relative offset, or leave both blank.</p>
-                ` : `
+                ` : ''}
+                ${hasTiming ? `
+                    <app-overlay-select id="event-timing" label="${timingLabel} timing"
+                        input-options='${JSON.stringify(timeChoices.map(option => option.value))}'
+                        input-options-labels='${JSON.stringify(timeChoices.map(option => option.label))}'></app-overlay-select>
+                    <div data-timing="calendar">
+                        <app-overlay-input id="happened-time" label="${timingLabel} date" aria-key="d"
+                            input-type="date"></app-overlay-input>
+                        <app-overlay-input id="happened-clock" label="${timingLabel} time" aria-key="u"
+                            input-type="time"></app-overlay-input>
+                    </div>
+                    <div data-timing="seconds" hidden>
+                        <app-overlay-input id="event-seconds" label="Unix seconds" aria-key="u"
+                            input-placeholder="e.g. -435500000000000000"></app-overlay-input>
+                        <p>Zero is January 1, 1970 at midnight UTC. Enter negative seconds for earlier dates.</p>
+                    </div>
+                    <div data-timing="relative" hidden>
+                        <app-overlay-input id="relative-happened-time" label="Time before simulation start" aria-key="h"
+                            input-placeholder="Whole number, e.g. 2"></app-overlay-input>
+                        <app-overlay-select id="relative-happened-time-unit" label="Offset unit" input-default-value="1"
+                            input-options='${JSON.stringify(eventOffsetOptions.map(unit => String(unit.seconds)))}'
+                            input-options-labels='${JSON.stringify(eventOffsetOptions.map(({ unit }) => unit[0].toUpperCase() + unit.slice(1) + 's'))}'></app-overlay-select>
+                        <p>Only seconds are standardized across worlds. Minutes, hours and days use Earth time
+                            (60 seconds per minute, 60 minutes per hour, 24 hours per day). Months use 30 Earth days and years use 365.</p>
+                    </div>
+                ` : ''}
+                ${isEvent ? '' : `
                     <app-overlay-select id="intelligence" label="Intelligence required"
                         input-default-value="${intelligenceLevel(memory?.intelligence ?? 0).value}"
                         input-options='${JSON.stringify(intelligenceLevels.map(level => String(level.value)))}'
@@ -394,7 +451,8 @@ class MemoryWizard extends HTMLElement {
                 `}
             </div>
             <div role="alert" style="color:#ff9797"></div>`;
-        const [content, concepts, tags, characters, location, slot, name] =
+        const concepts = /** @type {(HTMLElement & {getValue(): string}) | null} */ (dialog.querySelector('#concepts'));
+        const [content, tags, characters, location, slot, name] =
             /** @type {NodeListOf<HTMLElement & {getValue(): string}>} */ (dialog.querySelectorAll('app-overlay-input:not([id])'));
         const population = /** @type {HTMLElement & {getValue(): number}} */ (dialog.querySelector('#population'));
         const anonymityNote = /** @type {HTMLElement | null} */ (dialog.querySelector('#anonymity-note'));
@@ -407,15 +465,35 @@ class MemoryWizard extends HTMLElement {
         const clockInput = /** @type {(HTMLElement & {getValue(): string}) | null} */ (dialog.querySelector('#happened-clock'));
         const offsetInput = /** @type {(HTMLElement & {getValue(): string}) | null} */ (dialog.querySelector('#relative-happened-time'));
         const unitInput = /** @type {(HTMLElement & {getValue(): string}) | null} */ (dialog.querySelector('#relative-happened-time-unit'));
+        const timing = /** @type {(HTMLElement & {getValue(): string}) | null} */ (dialog.querySelector('#event-timing'));
+        const secondsInput = /** @type {(HTMLElement & {getValue(): string}) | null} */ (dialog.querySelector('#event-seconds'));
+        const showTiming = () => {
+            for (const group of dialog.querySelectorAll('div[data-timing]')) {
+                group.toggleAttribute('hidden', group.getAttribute('data-timing') !== timing?.getValue());
+            }
+        };
+        timing?.addEventListener('input', showTiming);
+        const eventDate = memory?.happenedTime && dateFromSeconds(memory.happenedTime.time);
         if (memory?.happenedTime) {
-            const [date, clock] = new Date(memory.happenedTime.time).toISOString().slice(0, -1).split('T');
+            secondsInput?.setAttribute('input-default-value', String(memory.happenedTime.time));
+        }
+        // Native date inputs only support positive calendar years.
+        if (eventDate && eventDate.getUTCFullYear() > 0) {
+            const [date, clock] = eventDate.toISOString().slice(0, -5).split('T');
             dateInput?.setAttribute('input-default-value', date.replace(/^\+/, ''));
-            if (clock !== '00:00:00.000') clockInput?.setAttribute('input-default-value', clock);
+            if (clock !== '00:00:00') clockInput?.setAttribute('input-default-value', clock);
+        } else if (eventDate) {
+            timing?.setAttribute('input-default-value', 'seconds');
+        } else if (memory?.relativeHappenedTime !== undefined) {
+            timing?.setAttribute('input-default-value', 'relative');
+        } else if (memory && !isRecap) {
+            timing?.setAttribute('input-default-value', 'none');
         }
         if (memory?.relativeHappenedTime !== undefined) {
             const offset = memory.relativeHappenedTime;
-            const unit = offset === 0 ? 1 : eventOffsetUnits.find(unit => offset % unit.seconds === 0)?.seconds ?? 1;
-            offsetInput?.setAttribute('input-default-value', String(Math.abs(offset) / unit));
+            const unit = offset === 0n || !Number.isFinite(dateFromSeconds(offset).getTime())
+                ? 1n : eventOffsetUnits.find(unit => offset % unit.seconds === 0n)?.seconds ?? 1n;
+            offsetInput?.setAttribute('input-default-value', String(-offset / unit));
             unitInput?.setAttribute('input-default-value', String(unit));
         }
         const inputs = { content, conceptTags: concepts, tags, involvedCharacters: characters,
@@ -444,23 +522,24 @@ class MemoryWizard extends HTMLElement {
                 return;
             }
             const intelligenceValue = intelligence?.getValue();
-            const date = dateInput?.getValue() ?? '';
-            const clock = clockInput?.getValue() ?? '';
-            const offset = offsetInput?.getValue().trim() ?? '';
-            let timestamp = memory?.happenedTime?.time;
-            if (date !== initialDate || clock !== initialClock || (!date && offset)) {
-                timestamp = date ? eventDateTimestamp(date, clock) : undefined;
-            }
-            const elapsedSeconds = offset ? Number(offset) * Number(unitInput?.getValue() ?? 1) : undefined;
-            if (date && offset) {
-                warning.textContent = 'Choose either an event date or a relative offset.';
+            const mode = timing?.getValue();
+            const date = mode === 'calendar' ? dateInput?.getValue() : '';
+            const clock = mode === 'calendar' ? clockInput?.getValue() ?? '' : '';
+            const seconds = mode === 'seconds' ? secondsInput?.getValue().trim() ?? '' : '';
+            const offset = mode === 'relative' ? offsetInput?.getValue().trim() ?? '' : '';
+            let timestamp = date ? eventDateTimestamp(date, clock) : undefined;
+            if (/^[+-]?\d+$/.test(seconds)) timestamp = BigInt(seconds);
+            const elapsedSeconds = /^\d+$/.test(offset) ? BigInt(offset) * BigInt(unitInput?.getValue() ?? 1) : undefined;
+            if (mode === 'seconds' && (timestamp === undefined || BigInt.asIntN(64, timestamp) !== timestamp)) {
+                warning.textContent = 'Enter whole Unix seconds from -9223372036854775808 to 9223372036854775807.';
             } else if (clock && !date) {
-                warning.textContent = 'Choose an event date for the time.';
-            } else if (timestamp !== undefined && !Number.isFinite(new Date(timestamp).getTime())) {
-                warning.textContent = 'Enter a valid event date and time.';
-            } else if (elapsedSeconds !== undefined &&
-                (!/^\d+$/.test(offset) || !Number.isSafeInteger(elapsedSeconds))) {
-                warning.textContent = 'Enter zero or a positive whole number for the offset.';
+                warning.textContent = 'Choose a date for the time.';
+            } else if (date && timestamp === undefined) {
+                warning.textContent = 'Enter a valid date and time.';
+            } else if (mode === 'relative' && (elapsedSeconds === undefined || elapsedSeconds > 2n ** 63n)) {
+                warning.textContent = 'Enter a whole number from 0 to 9223372036854775808 seconds, or its equivalent.';
+            } else if (isRecap && timestamp === undefined && elapsedSeconds === undefined) {
+                warning.textContent = 'Choose a date, Unix seconds or a relative offset for the recap.';
             } else {
                 warning.textContent = '';
             }
@@ -468,7 +547,7 @@ class MemoryWizard extends HTMLElement {
                 warning.scrollIntoView({ block: 'nearest' });
                 return;
             }
-            const happenedTime = timestamp === undefined ? undefined : millisecondsToTime(timestamp);
+            const happenedTime = timestamp === undefined ? undefined : { time: timestamp };
             const relativeHappenedTime = elapsedSeconds ? -elapsedSeconds : elapsedSeconds;
             dialog.inert = true;
             this.setBusy(true);
@@ -477,7 +556,7 @@ class MemoryWizard extends HTMLElement {
                     const fields = {
                         memoryType,
                         content: content.getValue().trim(),
-                        conceptTags: list(concepts.getValue()),
+                        conceptTags: list(concepts?.getValue() ?? ''),
                         tags: list(tags.getValue()),
                         involvedCharacters: list(characters?.getValue() ?? ''),
                         locationId: location?.getValue().trim() || undefined,
@@ -495,7 +574,8 @@ class MemoryWizard extends HTMLElement {
                         const changes = Object.fromEntries(changed.map(key => [key, fields[key]]));
                         if (populationFraction !== initialPopulationFraction) changes.rareness = fields.rareness;
                         if (isEvent || intelligenceValue !== initialIntelligence) changes.intelligence = fields.intelligence;
-                        if (isEvent) {
+                        if (memoryType !== 'belief' && memory.conceptTags.length) changes.conceptTags = [];
+                        if (hasTiming) {
                             if (timestamp !== memory.happenedTime?.time) changes.happenedTime = happenedTime;
                             if (relativeHappenedTime !== memory.relativeHappenedTime) changes.relativeHappenedTime = relativeHappenedTime;
                         }
@@ -517,12 +597,11 @@ class MemoryWizard extends HTMLElement {
             }
         });
         document.body.append(dialog);
+        showTiming();
         updateAnonymityNote();
         const initial = Object.fromEntries(keys.map(key => [key, inputs[key]?.getValue()]));
         const initialPopulationFraction = population.getValue();
         const initialIntelligence = intelligence?.getValue();
-        const initialDate = dateInput?.getValue() ?? '';
-        const initialClock = clockInput?.getValue() ?? '';
     }
 
     async prebuild() {

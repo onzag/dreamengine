@@ -277,7 +277,7 @@ export const commands = {
             const charStateShallowCopy = { ...characterState };
             // @ts-ignore
             delete charStateShallowCopy.history;
-            return JSON.stringify(charStateShallowCopy, null, 2);
+            return JSON.stringify(charStateShallowCopy, (_, value) => typeof value === "bigint" ? value.toString() : value, 2);
         },
         help: "Displays the raw JSON state for a given character (by id).",
         cheat: true,

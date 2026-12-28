@@ -58,12 +58,12 @@ function resolveCharacter(DE, c) {
 /**
  * @param {string | null} reason
  * @param {number | null} rangeInMinutes
- * @param {number} now
+ * @param {bigint} now
  * @returns {(shift: DEBond["accumulatedShifts"][number]) => boolean}
  */
 function matchesBondShift(reason, rangeInMinutes, now) {
     const normalized = reason === null ? null : reason.trim().toLowerCase();
-    const cutoff = rangeInMinutes === null ? null : now - rangeInMinutes * 60_000;
+    const cutoff = rangeInMinutes === null ? null : now - BigInt(Math.ceil(rangeInMinutes * 60));
     return shift =>
         (cutoff === null || (shift.time.time > cutoff && shift.time.time <= now)) &&
         (normalized === null || (typeof shift.reason === "string" && shift.reason.trim().toLowerCase() === normalized));
@@ -1337,10 +1337,7 @@ export const deEngineUtilsFn = (DE, engine) => ({
                 ...message,
                 startTime: { ...DE.currentTime },
                 duration: {
-                    inDays: 0,
-                    inHours: 0,
-                    inMinutes: 0,
-                    inSeconds: 0,
+                    inSeconds: 0n,
                 },
                 endTime: { ...DE.currentTime },
                 untimed: true,

@@ -63,8 +63,8 @@ import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.j
 //         const characterInPerspectiveOrMemory = perspectiveOfCharacter.perspectiveCharacters.find(c => c.characterId === bond.towards) ||
 //             perspectiveOfCharacter.rememberedCharacters.find(c => c.characterId === bond.towards);
 
-//         if (characterInPerspectiveOrMemory && characterInPerspectiveOrMemory.timeSpentTogetherTotal.inMinutes > character.bonds.strangerBreakawayTimeMinutes) {
-//             console.log(`Removing stranger bond from ${character.name} towards ${bond.towards} because the time spent together ${characterInPerspectiveOrMemory.timeSpentTogetherTotal.inMinutes} minutes exceeds the breakaway threshold ${character.bonds.strangerBreakawayTimeMinutes} minutes.`);
+//         if (characterInPerspectiveOrMemory && characterInPerspectiveOrMemory.timeSpentTogetherTotal.inSeconds > character.bonds.strangerBreakawayTimeMinutes * 60) {
+//             console.log(`Removing stranger bond from ${character.name} towards ${bond.towards} because the time spent together ${characterInPerspectiveOrMemory.timeSpentTogetherTotal.inSeconds} seconds exceeds the breakaway threshold ${character.bonds.strangerBreakawayTimeMinutes} minutes.`);
 //             bond.stranger = false;
 //         }
 //     }

@@ -1,5 +1,3 @@
-import { millisecondsToTime } from "../util/time.js";
-
 /** @typedef {import("../inference/base.js").BaseInferenceAdapter} InferenceAdapter */
 
 /**
@@ -138,21 +136,22 @@ export function buildMemorySearch(options, charId, embedding) {
         SELECT CAST(page.memory_id AS TEXT) AS memoryId, page.score,
                m.memory_type AS memoryType, m.content_raw AS content,
                m.concept_tags, m.involved_characters, m.tags, m.location_id, m.location_slot_id, m.location_name,
-               m.rareness, m.intelligence, m.happened_time, m.relative_happened_time
-               ${individual ? ", page.character_id, page.confidence, page.acquired_from, page.learned_time, page.learned_at, page.learned_at_location_id, page.level" : ""}
+               m.rareness, m.intelligence, CAST(m.happened_time AS TEXT) AS happened_time,
+               CAST(m.relative_happened_time AS TEXT) AS relative_happened_time
+               ${individual ? ", page.character_id, page.confidence, page.acquired_from, CAST(page.learned_time AS TEXT) AS learned_time, page.learned_at, page.learned_at_location_id, page.level" : ""}
         FROM page JOIN collective_memory m USING (memory_id)
         ORDER BY page.score DESC, page.memory_id`;
     return { sql, params: [...scoreParams, ...params, options.limit + 1, options.offset] };
 }
 
 /**
- * @param {DEObject} deObject
+ * @param {DEObject | null} deObject
  * @param {any} row
  * @param {DECompleteCharacterReference|null} emitterAndPerspective
  * @returns {Promise<DEDatabaseCollectiveMemorySearchResult>} */
 export async function collectiveResult(deObject, row, emitterAndPerspective) {
     let resultContent = row.content;
-    if (emitterAndPerspective) {
+    if (deObject && emitterAndPerspective) {
         // this will convert script given ids into ids
         const parsedContent = await deObject.utils.narrationAndDialogue.parseNarration(row.content, emitterAndPerspective);
         const renderedContent = deObject.utils.narrationAndDialogue.renderNarration(parsedContent);
@@ -171,8 +170,8 @@ export async function collectiveResult(deObject, row, emitterAndPerspective) {
         ...(row.location_id === null ? {} : { locationId: row.location_id }),
         ...(row.location_slot_id === null ? {} : { locationSlotId: row.location_slot_id }),
         ...(row.location_name === null ? {} : { locationName: row.location_name }),
-        ...(row.happened_time === null ? {} : { happenedTime: millisecondsToTime(row.happened_time) }),
-        ...(row.relative_happened_time === null ? {} : { relativeHappenedTime: row.relative_happened_time }),
+        ...(row.happened_time === null ? {} : { happenedTime: { time: BigInt(row.happened_time) } }),
+        ...(row.relative_happened_time === null ? {} : { relativeHappenedTime: BigInt(row.relative_happened_time) }),
         score: row.score,
     };
 }
@@ -188,7 +187,7 @@ export async function individualResult(deObject, row, emitterAndPerspective) {
         characterId: row.character_id,
         confidence: row.confidence,
         adquiredFrom: row.acquired_from,
-        learnedTime: millisecondsToTime(row.learned_time),
+        learnedTime: { time: BigInt(row.learned_time) },
         learnedAt: row.learned_at,
         learnedAtLocationId: row.learned_at_location_id,
         level: row.level,

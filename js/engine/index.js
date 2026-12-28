@@ -477,7 +477,7 @@ export class DEngine {
             /**
              * @type {DETimeDescription}
              */
-            const defaultTimeDEFormat = millisecondsToTime((new Date()).getTime());
+            const defaultTimeDEFormat = millisecondsToTime(Date.now());
             this.deObject = {
                 user: "",
                 party: [],

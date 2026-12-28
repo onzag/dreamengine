@@ -12,7 +12,7 @@ import {
     getNameIdentificationForOneCharacterTowardsAnotherOnlyName,
 } from './messages.js';
 import { getPerceivedItemLabel } from './visibility.js';
-import { millisecondsToDuration } from './time.js';
+import { nonNegativeSeconds } from './time.js';
 import { buildPerspectiveRelationship } from './perspective-relationship.js';
 import { deepEqual } from './deep-equal.js';
 
@@ -248,7 +248,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
         rememberedLocations: [],
         timeOfPerspective: { ...DE.currentTime },
         changes: {
-            timeForwards: { time: millisecondsToDuration(0), description: '0 seconds passed' },
+            timeForwards: { time: { inSeconds: 0n }, description: '0 seconds passed' },
             atNewLocation: { case: false, firstTime: false, description: '' },
             justStartedSpeakingWith: [], itemsMoved: [], itemsDroppedByCharacters: [],
             itemsPickedUpByCharacters: [], charactersArrived: [], charactersLeft: [], charactersMoved: [],
@@ -310,9 +310,10 @@ function getPerspectiveNames(bond) {
  */
 export async function getPerspectiveChanges(DE, perspective, previousPerspective) {
     const elapsed = previousPerspective
-        ? Math.max(0, perspective.timeOfPerspective.time - previousPerspective.timeOfPerspective.time) : 0;
-    const time = millisecondsToDuration(elapsed);
-    const units = [[time.inDays, 'day'], [time.inHours, 'hour'], [time.inMinutes, 'minute'], [time.inSeconds, 'second']];
+        ? nonNegativeSeconds(perspective.timeOfPerspective.time - previousPerspective.timeOfPerspective.time) : 0n;
+    const time = { inSeconds: elapsed };
+    const seconds = Number(elapsed);
+    const units = [[seconds / 86400, 'day'], [seconds / 3600, 'hour'], [seconds / 60, 'minute'], [seconds, 'second']];
     const [amount, unit] = units.find(([value]) => Number(value) >= 1) || units[3];
     const duration = Math.round(Number(amount) * 100) / 100;
     /** @type {DEPerspective['changes']} */
@@ -991,7 +992,7 @@ async function buildPerspectiveCharacter(
         ? await DE.database.getLastPerspectiveOfCharacter(observerId)
         : previousPerspective;
     const previousCharacter = findCharacterInPerspective(lastPerspectiveOfObserver, targetId);
-    const elapsed = lastPerspectiveOfObserver ? DE.currentTime.time - lastPerspectiveOfObserver.timeOfPerspective.time : 10 * 60 * 1000; // default to 10 minutes if no previous perspective
+    const elapsed = lastPerspectiveOfObserver ? DE.currentTime.time - lastPerspectiveOfObserver.timeOfPerspective.time : 600n; // default to 10 minutes if no previous perspective
 
     // they are being mentioned or part of the same conversation
     const isActivelyObserved = relatedConversationMessage?.content.some((c) => {
@@ -1233,7 +1234,7 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
         const previousItem = traversal.previous.get(item.id);
         const retainedMemory = previousItem ? previousItem.memory : null;
         // Only time since a direct observation counts as continued exposure.
-        const elapsed = lastPerspectiveOfObserver ? DE.currentTime.time - lastPerspectiveOfObserver.timeOfPerspective.time : 10 * 60 * 1000; // default to 10 minutes if no previous perspective
+        const elapsed = lastPerspectiveOfObserver ? DE.currentTime.time - lastPerspectiveOfObserver.timeOfPerspective.time : 600n; // default to 10 minutes if no previous perspective
         const isActivelyObserved = relatedConversationMessage?.content.some((c) => {
             const fragments = c.displayFragments || c.perceivedFragments || c.objectiveFragments || [];
             return fragments.some((f) => {

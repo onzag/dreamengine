@@ -1,7 +1,6 @@
 import { weightedRandomByLikelihood } from "../../util/random.js";
 import { deepCopyNoHistory, DEngine } from "../index.js";
 import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.js";
-import { millisecondsToDuration, millisecondsToTime } from "../util/time.js";
 import { debug } from "../debug.js";
 
 /**
@@ -39,7 +38,7 @@ export function rerollLocationWeather(engine, locationName, location, parentLoca
         if (!currentWeather) {
             shouldHaveNewWeather = true;
         } else {
-            const weatherDuration = location.internalState.currentWeatherHasBeenOngoingFor.inHours;
+            const weatherDuration = Number(location.internalState.currentWeatherHasBeenOngoingFor.inSeconds) / 3600;
             const weatherSystemInfo = location.ownWeatherSystem.find(ws => ws.name === currentWeather);
             if (!weatherSystemInfo) {
                 throw new Error(`Weather system info for current weather ${currentWeather} not found.`);
@@ -62,10 +61,7 @@ export function rerollLocationWeather(engine, locationName, location, parentLoca
             }
             location.internalState.currentWeather = newWeatherSystem.name;
             location.internalState.currentWeatherHasBeenOngoingFor = {
-                inMinutes: 0,
-                inHours: 0,
-                inDays: 0,
-                inSeconds: 0,
+                inSeconds: 0n,
             };
 
             // find every children locations and reroll their weather
@@ -114,9 +110,6 @@ function updateAllWeatherDurations(engine, timeForwards) {
      */
     const updateWeatherForLocation = (location) => {
         if (location.internalState.currentWeatherHasBeenOngoingFor) {
-            location.internalState.currentWeatherHasBeenOngoingFor.inMinutes += timeForwards.inMinutes;
-            location.internalState.currentWeatherHasBeenOngoingFor.inHours += timeForwards.inHours;
-            location.internalState.currentWeatherHasBeenOngoingFor.inDays += timeForwards.inDays;
             location.internalState.currentWeatherHasBeenOngoingFor.inSeconds += timeForwards.inSeconds;
         }
     }
@@ -138,11 +131,11 @@ export async function timeForwardsToNewTime(engine, time) {
     }
 
     const currentTime = engine.deObject.currentTime;
-    const msDiff = Math.abs(time.time - currentTime.time);
+    const difference = time.time - currentTime.time;
 
     engine.deObject.currentTime = time;
 
-    const duration = millisecondsToDuration(msDiff);
+    const duration = { inSeconds: difference < 0n ? -difference : difference };
     updateAllWeatherDurations(engine, duration);
     rerollWorldWeather(engine);
 
@@ -229,7 +222,7 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
 
     console.log(`Time-Forwards: Time passed response from time-forwards agent: ${answer.value.text.trim()}`);
 
-    // now we have to parse this time passed value, into milliseconds
+    // now we have to parse this time passed value, into seconds
     const timePassedText = answer.value.text.trim().split("Time Passed: ")[1];
     const numberSide = parseInt(timePassedText.split(" ")[0], 10);
 
@@ -239,13 +232,13 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
     }
 
     const multMap = {
-        second: 1000,
-        minute: 60 * 1000,
-        hour: 60 * 60 * 1000,
-        day: 24 * 60 * 60 * 1000,
-        week: 7 * 24 * 60 * 60 * 1000,
-        month: 30 * 24 * 60 * 60 * 1000,
-        year: 365 * 24 * 60 * 60 * 1000,
+        second: 1,
+        minute: 60,
+        hour: 60 * 60,
+        day: 24 * 60 * 60,
+        week: 7 * 24 * 60 * 60,
+        month: 30 * 24 * 60 * 60,
+        year: 365 * 24 * 60 * 60,
     };
     // @ts-ignore
     const multiplier = multMap[unitSide];
@@ -253,32 +246,18 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
         throw new Error(`Invalid time unit received from time-forwards agent: ${unitSide}`);
     }
 
-    const totalMilliseconds = numberSide * multiplier;
+    const totalSeconds = BigInt(numberSide * multiplier);
 
-    console.log(`Time-Forwards: Moving time forward by ${totalMilliseconds} milliseconds based on untimed messages.`);
+    console.log(`Time-Forwards: Moving time forward by ${totalSeconds} seconds based on untimed messages.`);
 
-    const currentTime = engine.deObject.currentTime;
-
-    // now let's advance the time
-    currentTime.time += totalMilliseconds;
-
-    const newCurrentTimeDate = new Date(currentTime.time);
-    currentTime.dayOfMonth = newCurrentTimeDate.getUTCDate();
-    currentTime.monthOfYear = newCurrentTimeDate.getUTCMonth() + 1;
-    currentTime.year = newCurrentTimeDate.getUTCFullYear();
-    currentTime.hourOfDay = newCurrentTimeDate.getUTCHours();
-    currentTime.minuteOfHour = newCurrentTimeDate.getUTCMinutes();
-    currentTime.dayOfWeek = newCurrentTimeDate.getUTCDay();
+    const timeNow = { time: engine.deObject.currentTime.time + totalSeconds };
+    engine.deObject.currentTime = timeNow;
 
     // reroll world weather
     const locationId = await engine.deObject.utils.world.currentLocation();
     const currentWeatherAtLocation = locationId ? engine.deObject.world.locations[locationId].internalState.currentWeather : null;
 
-    const duration = millisecondsToDuration(totalMilliseconds);
-    const timeNow = millisecondsToTime(currentTime.time);
-    engine.deObject.currentTime = timeNow;
-
-    updateAllWeatherDurations(engine, duration)
+    updateAllWeatherDurations(engine, { inSeconds: totalSeconds });
     rerollWorldWeather(engine);
 
     const newWeatherAtLocation = locationId ? engine.deObject.world.locations[locationId].internalState.currentWeather : null;

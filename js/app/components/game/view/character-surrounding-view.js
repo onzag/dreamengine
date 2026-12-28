@@ -278,7 +278,7 @@ figcaption { margin-top: .6vh; line-height: 1.25; }
                 if (tags instanceof HTMLElement) {
                     // Internal traits stay private to the detailed views; the scene shows outward states only.
                     const visibleStates = character.states.filter(state => state.type !== 'INTERNAL');
-                    const key = JSON.stringify(visibleStates);
+                    const key = JSON.stringify(visibleStates, (_, value) => typeof value === "bigint" ? value.toString() : value);
                     if (tags.dataset.states !== key) {
                         tags.replaceChildren(...createCharacterTags(visibleStates));
                         tags.dataset.states = key;

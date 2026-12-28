@@ -395,6 +395,33 @@ export async function parseNarration(DE, rawMessage, resolvedEmitterAndPerspecti
 }
 
 /**
+ * @param {string} rawMessage 
+ * @param {DECompleteCharacterReference | null} resolvedEmitterAndPerspective
+ * @returns {string}
+ */
+export function extractTextFromNarration(rawMessage, resolvedEmitterAndPerspective) {
+    let message = rawMessage.trim();
+    while (message.startsWith("*")) {
+        message = message.slice(1).trim();
+    }
+    while (message.endsWith("*")) {
+        message = message.slice(0, -1).trim();
+    }
+
+    // replace {{char}} with the character name only
+    if (resolvedEmitterAndPerspective) {
+        const charName = resolvedEmitterAndPerspective.name;
+        message = message.replace(/{{char}}/g, charName);
+    } else {
+        message = message.replace(/{{char}}/g, "the character");
+    }
+
+    // convert any <identifier:name> markers into just the name
+    message = message.replace(/<([^:>]+):([^>]+)>/g, (_, id, name) => name);
+    return message;
+}
+
+/**
  * Compare parsed narration, ignoring the IDs resolved for each tagged label.
  * @param {DEConversationMessageNarrationFragment[]} left
  * @param {DEConversationMessageNarrationFragment[]} right
