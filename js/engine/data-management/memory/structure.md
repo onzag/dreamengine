@@ -4,17 +4,17 @@
 
 ### collective_memory table
  - memory_id (unique identifier for the memory, can be a simple number)
- - type (e.g. a simple text, "event", "belief", "skill", etc.)
+ - type (e.g. a simple text, "event", "belief", "bio", "recap", etc.)
  - content_raw (the raw content of the memory, {{char}} can be used to refer to the character themself)
  - concept_tags (Array of strings, tags for the memory what it exactly describes specifically, usually only one, e.g. "apple", etc. or zero for non-specific memories)
  - tags (Array of strings, tags for the memory, e.g. "apple", "cat", "dog", etc.)
- - language (the language of the memory, e.g. "en", "es", "fr", etc.)
+ - involved_characters (Array of character IDs, the characters involved in this memory, can be empty)
  - embedding_vector (NULLABLE, the embedding vector of the memory, used for semantic search and retrieval)
  - embedding_model (NULLABLE, the model used to generate the embedding vector)
  - rareness (a number between 0 and 1, representing how rare or unique the memory is, with 1 being very rare and 0 being common)
- - intelligence (a number between 0 and 1, representing how intelligent one needs to adquire this memory, with 1 being very intelligent and 0 being understandable by anyone)
- - happened_time (optional event timestamp in Unix milliseconds, exposed as `happenedTime` with type `DETimeDescription`)
- - relative_happened_time (optional event offset in whole seconds, exposed as `relativeHappenedTime`. Zero means simulation start, and negative values mean before the start. For example, -3723 is displayed as 1 hour, 2 minutes, 3 seconds before simulation start. An event can have either time field or neither.)
+ - intelligence (a number between 0 and 1, representing how intelligent one needs to acquire this memory, with 1 being very intelligent and 0 being understandable by anyone)
+ - happened_time (optional event or recap timestamp in Unix milliseconds, exposed as `happenedTime` with type `DETimeDescription`)
+ - relative_happened_time (optional event or recap offset in whole seconds, exposed as `relativeHappenedTime`. Zero means simulation start, and negative values mean before the start. For example, -3723 is displayed as 1 hour, 2 minutes, 3 seconds before simulation start. An event can have either time field or neither.)
 
 ### collective_memory_holders table
  - memory_id (foreign key to collective_memory.memory_id)

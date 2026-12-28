@@ -6350,7 +6350,7 @@ declare interface DEDatabaseMemoryFns {
      * preserving search rank for ties. Evaluation stops at limitNLI matches.
      */
     searchIndividualMemory(charId: string, options: DEDatabaseIndividualSearchOptions): Promise<DEDatabaseSearchResult<DEDatabaseIndividualMemorySearchResult>>;
-    /** Search the collective memory. */
+    /** Search a collective memory from the collective mind */
     searchCollectiveMemory(options: DEDatabaseSearchOptions): Promise<DEDatabaseSearchResult<DEDatabaseCollectiveMemorySearchResult>>;
 }
 

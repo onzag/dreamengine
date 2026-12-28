@@ -148,15 +148,21 @@ export function buildMemorySearch(options, charId, embedding) {
 /**
  * @param {DEObject} deObject
  * @param {any} row
+ * @param {DECompleteCharacterReference|null} emitterAndPerspective
  * @returns {Promise<DEDatabaseCollectiveMemorySearchResult>} */
-export async function collectiveResult(deObject, row) {
-    // this will convert script given ids into ids
-    const parsedContent = await deObject.utils.narrationAndDialogue.parseNarration(row.content, null);
-    const renderedContent = deObject.utils.narrationAndDialogue.renderNarration(parsedContent);
+export async function collectiveResult(deObject, row, emitterAndPerspective) {
+    let resultContent = row.content;
+    if (emitterAndPerspective) {
+        // this will convert script given ids into ids
+        const parsedContent = await deObject.utils.narrationAndDialogue.parseNarration(row.content, emitterAndPerspective);
+        const renderedContent = deObject.utils.narrationAndDialogue.renderNarration(parsedContent);
+        resultContent = renderedContent;
+    }
+
     return {
         memoryId: row.memoryId,
         memoryType: row.memoryType,
-        content: renderedContent,
+        content: resultContent,
         conceptTags: JSON.parse(row.concept_tags),
         involvedCharacters: JSON.parse(row.involved_characters),
         tags: JSON.parse(row.tags),
@@ -174,10 +180,11 @@ export async function collectiveResult(deObject, row) {
 /**
  * @param {DEObject} deObject
  * @param {any} row
+ * @param {DECompleteCharacterReference|null} emitterAndPerspective
  * @returns {Promise<DEDatabaseIndividualMemorySearchResult>} */
-export async function individualResult(deObject, row) {
+export async function individualResult(deObject, row, emitterAndPerspective) {
     return {
-        ...(await collectiveResult(deObject, row)),
+        ...(await collectiveResult(deObject, row, emitterAndPerspective)),
         characterId: row.character_id,
         confidence: row.confidence,
         adquiredFrom: row.acquired_from,

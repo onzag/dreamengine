@@ -383,6 +383,14 @@ export async function parseNarration(DE, rawMessage, resolvedEmitterAndPerspecti
         message = message.slice(0, -1).trim();
     }
 
+    // replace {{char}} with the character identifier
+    if (resolvedEmitterAndPerspective) {
+        const charName = DE.utils.templates.formatCharacterName(resolvedEmitterAndPerspective, resolvedEmitterAndPerspective, { type: "definite" });
+        message = message.replace(/{{char}}/g, charName);
+    } else {
+        message = message.replace(/{{char}}/g, "the character");
+    }
+
     return parseIdentifierFragments(DE, message, resolvedEmitterAndPerspective?.id || null);
 }
 

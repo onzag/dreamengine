@@ -171,6 +171,9 @@ function itemDocument(item) {
     return JSON.stringify(fields);
 }
 
+// TODO what we are doing now is the background_story memoryblock of sorts, to store the background story of a character
+// this needs to get displayed in a getStory as the top of the content when ALL is used
+
 const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory (
     memory_id INTEGER PRIMARY KEY,
     memory_type TEXT NOT NULL,
@@ -969,12 +972,24 @@ export class SQLiteBridge extends BaseDataManager {
         await this.databaseController.runQuery(this.currentDatabaseId, memoryHoldersStatement);
     }
 
-    /** @param {string} content @param {{ noEmbedding?: boolean }} [options] */
+    /**
+     * @param {string} content
+     * @param {{ noEmbedding?: boolean }} [options]
+     * */
     async #memoryEmbedding(content, options) {
+        if (!this.engine) throw new Error("The engine is not currently running.");
         const adapter = options?.noEmbedding ? null : this.engine?.inferenceAdapter;
         const model = adapter?.getEmbeddingModelName();
-        if (!adapter || !model) return { embedding: null, embedding_model: null };
-        const [vector] = await this.getEmbedding([content]);
+        if (!adapter || !model) {
+            throw new Error("No embedding model is available.");
+        }
+        const parsedNarration = await this.engine.getDEObject().utils.narrationAndDialogue.parseNarration(content, null);
+        let textSimple = "";
+        for (const part of parsedNarration) {
+            if (typeof part === "string") textSimple += part;
+            if (typeof part === "object") textSimple += part.text;
+        }
+        const [vector] = await this.getEmbedding([textSimple]);
         if (adapter !== this.engine?.inferenceAdapter || model !== adapter.getEmbeddingModelName()) {
             throw new Error("Embedding model changed during memory write.");
         }
@@ -1105,18 +1120,23 @@ export class SQLiteBridge extends BaseDataManager {
     /** @param {DEDatabaseSearchOptions} options */
     async searchCollectiveMemory(options) {
         if (!this.engine) throw new Error("Engine is not available.");
-        return this.#searchMemory(options, undefined, (row) =>
-            // @ts-ignore the engine is already ensured to be available above, so this cast is safe
-            collectiveResult(this.engine.getDEObject(), row));
+        return this.#searchMemory(options, undefined, (row) => {
+            // typescript shenanigans
+            if (!this.engine) throw new Error("Engine is not available.");
+            return collectiveResult(this.engine.getDEObject(), row, null);
+        });
     }
 
     /** @param {string} charId @param {DEDatabaseIndividualSearchOptions} options */
     async searchIndividualMemory(charId, options) {
         if (!this.engine) throw new Error("Engine is not available.");
         if (typeof charId !== "string") throw new TypeError("Individual memory search requires a character ID.");
-        return this.#searchMemory(options, charId, (row) =>
-            // @ts-ignore the engine is already ensured to be available above, so this cast is safe
-            individualResult(this.engine.getDEObject(), row));
+        return this.#searchMemory(options, charId, (row) => {
+            // typescript shenanigans
+            if (!this.engine) throw new Error("Engine is not available.");
+            const characterForId = this.engine.getDEObject().characters[charId];
+            return individualResult(this.engine.getDEObject(), row, characterForId ?? null);
+        });
     }
 
     /**
@@ -1176,7 +1196,7 @@ export class SQLiteBridge extends BaseDataManager {
         const model = this.engine.inferenceAdapter?.getEmbeddingModelName();
         if (!model) return;
 
-        const pending = "(embedding_model IS NOT ? OR embedding IS NULL)";
+        const pending = "((embedding_model IS NOT ? OR embedding IS NULL) AND memory_type IN ('event','belief'))";
         const [{ total }] = await this.databaseController.runQuery(databaseId,
             `SELECT COUNT(*) AS total FROM collective_memory WHERE ${pending}`, [model]);
         const outOf = Math.ceil(total / embeddingQueryBatchSize);
