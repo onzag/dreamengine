@@ -580,7 +580,7 @@ function setup(DE, character, options) {
             return Math.abs(bond.bond) + Math.abs(bond.romance) + Math.abs(bond.creep) + Math.abs(bond.trust);
         },
         bondGraduation: (bond) => {
-            if (bond.is_stranger) {
+            if (bond.isStranger) {
                 if (bond.stranger < -5) return "strangerBad";
                 if (bond.stranger < 5) return "strangerNeutral";
                 return "strangerGood";
