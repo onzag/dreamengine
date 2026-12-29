@@ -160,7 +160,7 @@ export const gregorianClockSystem = (amPm = false) => {
         },
         formatTime,
         formatDate,
-        formatDateTime: (seconds, options) => `${formatDate(seconds, options)} at ${formatTime(seconds, options)} UTC`,
+        formatDateTime: (seconds, options) => `${formatDate(seconds, options)} at ${formatTime(seconds, options)}`,
         formatTimeOfTheDay(seconds) {
             const hour = calendar(seconds).date.getUTCHours();
             if (hour < 5) return "night";

@@ -100,10 +100,6 @@ declare interface DEScriptRegistry {
     "@characters/dema-basic": DEScript & {
         language: string;
     };
-    "@clock-systems/gregorian": DEScript & {
-        language: string;
-        getSystem(amPm?: boolean): DEClockSystem;
-    };
     "@std/standard-app": DEScript & {
         language: string;
         buildCharacterScriptMetadata(metadata: CharacterScriptMetadata): CharacterScriptMetadata;

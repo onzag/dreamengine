@@ -26,7 +26,7 @@ const populationLabels = {
     recap: '% of characters receive this recap',
 };
 const timingOptions = [
-    { value: 'calendar', label: 'Calendar date (UTC)' },
+    { value: 'calendar', label: 'Calendar date' },
     { value: 'seconds', label: 'Absolute Unix seconds' },
     { value: 'relative', label: 'Before simulation start' },
     { value: 'none', label: 'Unspecified' },
