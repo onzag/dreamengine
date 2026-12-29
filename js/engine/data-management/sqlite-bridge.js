@@ -1188,6 +1188,9 @@ export class SQLiteBridge extends BaseDataManager {
                 throw new RangeError("Memory search limits and offset must be nonnegative integers.");
             }
         }
+        if (charId !== undefined && options.lastLearned && options.limit > 1) {
+            options = { ...options, limit: 1 };
+        }
         const adapter = this.engine?.inferenceAdapter;
         const rules = embeddingRules(options);
         const rows = await this.withDatabase(async id => {

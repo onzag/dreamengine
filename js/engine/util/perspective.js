@@ -274,6 +274,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
             dislikes: [],
             likes: [],
             general: "",
+            bio: "",
             relevantRelationshipsSummary: [],
             stateDominance: 0,
         },

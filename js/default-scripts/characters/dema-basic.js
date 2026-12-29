@@ -76,6 +76,7 @@ engine.exports = {
             deductiveness: 0.8,
             inquisitiveness: 0.9,
             speculativeness: 0.9,
+            deafness: "no",
             // big number for testing purposes
             thinkBeforeAct: 1,
             attention: 1,

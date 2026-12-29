@@ -119,7 +119,8 @@ export function buildMemorySearch(options, charId, embedding) {
 
     // Materialize vector scores once for thresholding and ranking. For unranked
     // reads SQLite can scan in ID order and stop as soon as the page is full.
-    const order = embedding || options.mustHaveAnyTags?.length ? "score DESC, memory_id" : "memory_id";
+    const ranking = embedding || options.mustHaveAnyTags?.length ? "score DESC, memory_id" : "memory_id";
+    const lastLearned = individual && options.lastLearned;
     const sql = `
         WITH scored AS ${embedding ? "MATERIALIZED" : ""} (
             SELECT m.memory_id, ${score} AS score
@@ -130,7 +131,7 @@ export function buildMemorySearch(options, charId, embedding) {
         ), page AS (
             SELECT * FROM scored
             ${embedding ? "WHERE score >= ?" : ""}
-            ORDER BY ${order}
+            ORDER BY ${lastLearned ? "learned_time DESC, " : ""}${ranking}
             LIMIT ? OFFSET ?
         )
         SELECT CAST(page.memory_id AS TEXT) AS memoryId, page.score,
@@ -140,7 +141,7 @@ export function buildMemorySearch(options, charId, embedding) {
                CAST(m.relative_happened_time AS TEXT) AS relative_happened_time
                ${individual ? ", page.character_id, page.confidence, page.acquired_from, CAST(page.learned_time AS TEXT) AS learned_time, page.learned_at, page.learned_at_location_id, page.level" : ""}
         FROM page JOIN collective_memory m USING (memory_id)
-        ORDER BY page.score DESC, page.memory_id`;
+        ORDER BY ${lastLearned ? "page.learned_time DESC, " : ""}page.score DESC, page.memory_id`;
     return { sql, params: [...scoreParams, ...params, options.limit + 1, options.offset] };
 }
 

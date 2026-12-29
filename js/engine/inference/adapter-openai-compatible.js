@@ -1518,6 +1518,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                     char: character,
                 }))),
                 description: options.perspective.internalDescription.general,
+                bio: options.perspective.internalDescription.bio,
                 doesNotHaveAName: options.perspective.ownNameIsUnknown,
                 externalDescription: options.perspective.externalDescription,
                 dislikes: character.dislikes,
@@ -2312,6 +2313,7 @@ ${identifierInstruction}`);
      * @param {DECompleteCharacterReference} character the character in question that is building a prompt for
      * @param {{
      *   description: string,
+     *   bio: string,
      *   doesNotHaveAName: boolean,
      *   externalDescription: string,
      *   relationships: Array<{title: string, description: string}>,
@@ -2332,7 +2334,7 @@ ${identifierInstruction}`);
      * @returns {Promise<{system: string, user: string}>} the system and user prompts
      */
     async buildPrompt(DE, character, options) {
-        const { description, externalDescription, relationships, states, lore, characterRules, worldRules, narrativeEffects } = options;
+        const { description, bio, externalDescription, relationships, states, lore, characterRules, worldRules, narrativeEffects } = options;
         const commonLanguage = DE.utils.world.getCommonLanguage();
 
         const expressiveActiveStates = states.filter(s => s.expressive);
@@ -2404,12 +2406,16 @@ ${identifierInstruction}`);
             system += `\n\n# ${nameFormatted}'s External Description:\n\n${externalDescription}`;
         }
 
-        if (description && description.trim().length > 0) {
-            system += `\n\n# ${nameFormatted}'s Description:\n\n${description}`;
+        if (bio && bio.trim().length > 0) {
+            system += `\n\n# ${nameFormatted}'s Biography:\n\n${bio}`;
         }
 
         if (options.doesNotHaveAName) {
             system += `\n\n# ${nameFormatted}'s Name:\n\n${nameFormatted} does not have a name that they are aware of or that they can remember.`;
+        }
+
+        if (description && description.trim().length > 0) {
+            system += `\n\n# ${nameFormatted}'s Description:\n\n${description}`;
         }
 
         if (relationships.length > 0) {

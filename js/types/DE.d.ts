@@ -1121,41 +1121,21 @@ declare interface DEVoiceDescription {
 }
 
 declare interface DECharacterMemorySystem {
-    /**
-     * The memory system type, an arbitrary string to identify the memory system
-     * by default DE engine will provide "UNKNOWN" as the bond system type
-     */
-    system: string;
-    backstory: DEStringTemplateCharOnly;
-    storeMemory: (char: DECompleteCharacterReference, memory: DEMemory) => PromiseOrNot<void>;
-    retrieveMemory: (char: DECompleteCharacterReference, memoryId: string) => PromiseOrNot<DEMemory | null>;
-    searchMemories: (
-        char: DECompleteCharacterReference,
-        tags: string[],
-    ) => PromiseOrNot<{message: string, memories: DEMemory[]}>;
-
-    /**
-     * Interactions with the memory system of the agent
-     * 
-     * TODO this needs to evolve
-     */
-    // memoryInteractionsBROKENTODO: {
-    //     interactions: {
-    //         /**
-    //          * Amnesia reaction
-    //          */
-    //         noMemories: DEStringTemplateCharOnly,
-    //         /**
-    //          * Few memories in general about everything
-    //          */
-    //         fewMemories: DEStringTemplateCharOnly,
-    //         /**
-    //          * No memories of a character but a bond exist
-    //          * Their memories are gone but they remember a friendship or enemyship with the character, they may not remember the character's name or face but they remember that they are friends or enemies
-    //          */
-    //         noMemoriesButBond: DEStringTemplateCharAndOther,
-    //     },
-    // };
+    interactions: {
+        /**
+         * Amnesia reaction
+         */
+        noMemories: DEStringTemplateCharOnly;
+        /**
+         * Few memories in general about everything
+         */
+        fewMemories: DEStringTemplateCharOnly;
+        /**
+         * No memories of a character but a bond exist
+         * Their memories are gone but they remember a friendship or enemyship with the character, they may not remember the character's name or face but they remember that they are friends or enemies
+         */
+        noMemoriesButBond: DEStringTemplateCharAndOther;
+    }
 }
 
 declare type DECharacterBondGraduation = (bond: DEBondValue) => "foe" | "hostile" | "antagonistic" | "unfriendly" | "unpleasant" | "acquaintance" | "friend" | "goodFriend" | "closeFriend" | "bestFriend" | "strangerBad" | "strangerNeutral" | "strangerGood";
@@ -1770,7 +1750,7 @@ declare interface DEStoryFragment {
          * Only available when querying with "story-master" perspective, otherwise it will be an empty object. The keys are character ids
          * and then the name in perspective of the character and the content of the message in perspective of the character, which may be different from the actual content of the message if the character is hallucinating or delusional
          */
-        perspectiveContent: Record<string, {name: string; content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination>}>;
+        perspectiveContent: Record<string, { name: string; content: Array<DEConversationMessageNarration | DEConversationMessageDialogue | DEConversationMessageThought | DEConversationMessageHallucination> }>;
         name: string;
         characterId: string | null;
         storyMaster: boolean;
@@ -5954,6 +5934,10 @@ declare interface DEInternalDescriptionOfCharacter {
      * Plus any active bond general injection
      */
     general: string;
+    /**
+     * The biography of the character that is ever updating
+     */
+    bio: string;
 
     /** Active states, all of them, unfiltered */
     activeStates: Array<DEInternalDescriptionOfCharacterActiveState>;
@@ -6295,9 +6279,22 @@ declare interface DEDatabaseSearchOptions {
 }
 
 declare interface DEDatabaseIndividualSearchOptions extends DEDatabaseSearchOptions {
+    /**
+     * Minimum confidence of the character's belief in the memory. Defaults to 0.
+     */
     minConfidence?: number;
+    /**
+     * Maximum confidence of the character's belief in the memory. Defaults to 1.
+     */
     maxConfidence?: number;
+    /**
+     * Memory must have been learned from one of these characters.
+     */
     learnedFromCharIds?: string;
+    /**
+     * Get only the last learned memory for the criteria
+     */
+    lastLearned?: boolean;
 }
 
 declare interface DECollectiveMemory {

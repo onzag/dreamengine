@@ -1404,12 +1404,26 @@ export async function getInternalDescriptionOfCharacter(deObject, characterId, p
      */
     const finalResult = {
         general: "",
+        bio: "",
         actions: [],
         activeStates: [],
         dislikes: [],
         likes: [],
         relevantRelationshipsSummary: [],
         stateDominance: 0,
+    }
+
+    const lastBio = await deObject.database.searchIndividualMemory(characterId, {
+        limit: 1,
+        offset: 0,
+        type: "biography",
+        lastLearned: true,
+    });
+
+    if (!lastBio || lastBio.results.length === 0 || !(lastBio.results[0].content.trim())) {
+        finalResult.bio = `${selfName} existance just began, before there was nothing but the void; suddenly, ${selfName} came into being.`;
+    } else {
+        finalResult.bio = lastBio.results[0].content;
     }
 
     finalResult.general = typeof character.general === "string" ? character.general : await character.general({
