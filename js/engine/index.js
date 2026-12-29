@@ -2023,7 +2023,6 @@ export class DEngine {
                 if (sceneObject.time.time < this.deObject.currentTime.time && this.deObject.world.selectedScene) {
                     console.warn(`Scene time ${sceneObject.time.time} is in the past compared to current time ${this.deObject.currentTime.time}.`);
                     this.inform("warning", `Scene time ${sceneObject.time.time} is in the past compared to current time ${this.deObject.currentTime.time}. This may cause unexpected behavior.`);
-
                 } else {
                     // the scene time is in the future, we need to move time forwards to that point
                     // if we don't have a selected scene, it means this is our first scene

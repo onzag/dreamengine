@@ -2651,11 +2651,15 @@ declare interface DEItem {
         /**
          * Whether this object gives off the time of the year
          */
-        isCalendar?: "full" | "year-only" | "month-only" | "day-only";
+        isCalendar?: "full" | "year-only" | "day-only";
         /**
          * Whether this is a clock and is stuck at a specific time, for example, a broken clock that always shows 3:15
          */
         clockOrCalendarStuckAt?: DETimeDescription;
+        /**
+         * The location that this clock or calendar was made and inherits the clock system from
+         */
+        clockOrCalendarClockSystemFromLocation?: string;
     };
 
     /**
@@ -2866,13 +2870,13 @@ declare interface DEWeatherSystem {
      */
     likelihood: number;
     /**
-     * minimum duration of the weather system in hours
+     * minimum duration of the weather system in seconds
      */
-    minDurationInHours: number;
+    minDurationInSeconds: number;
     /**
-     * Maximum duration of the weather system in hours
+     * Maximum duration of the weather system in seconds
      */
-    maxDurationInHours: number;
+    maxDurationInSeconds: number;
     /**
      * Description of the weather system's full effects on an unsheltered character.
      * Use a function to add nuance based on the character's properties or states.
@@ -3106,6 +3110,32 @@ declare interface DEEntrances {
     autoLocks: boolean;
 }
 
+declare interface DEClockSystem {
+    name: string;
+    dayLengthInSeconds: number;
+    formatDay: (timeInSeconds: bigint | number) => string;
+    yearLengthInSeconds: number;
+    formatYear: (timeInSeconds: bigint | number) => string;
+    otherSubdivisions: Record<string, {
+        lengthInSeconds: number;
+        format: (timeInSeconds: bigint | number) => string;
+    }>;
+    formatTime: (timeInSeconds: bigint, options: {
+        clockType?: "default" | "rough" | "precise"
+    }) => string;
+    formatDate: (timeInSeconds: bigint, options: {
+        calendarType?: "default" | "full" | "year-only" | "day-only",
+    }) => string;
+    formatDateTime: (timeInSeconds: bigint, options: {
+        clockType?: "default" | "rough" | "precise",
+        calendarType?: "default" | "full" | "year-only" | "day-only",
+    }) => string;
+    formatTimeOfTheDay: (timeInSeconds: bigint) => string;
+    formatDuration: (durationInSeconds: bigint) => string;
+    formatAgo: (durationInSeconds: bigint) => string;
+    formatLater: (durationInSeconds: bigint) => string;
+}
+
 declare interface DELocation {
     /**
      * Unique identifier for the location
@@ -3230,6 +3260,11 @@ declare interface DELocation {
      * so it is recommended to use first names only, unless you have a very specific reason to use last names too
      */
     namePool?: DENamePool;
+    /**
+     * The clock and calendar system that this location uses
+     * if not given it will use the standard gregorian calendar and 24-hour clock system, but you can specify your own clock and calendar system for the location
+     */
+    clockSystem: DEClockSystem | null;
 }
 
 declare interface DEConnection {
@@ -3974,6 +4009,11 @@ declare interface DEWorld {
      * Arbitrary metadata about the world
      */
     metadata: Record<string, any>;
+    /**
+     * The clock and calendar system that this world uses
+     * if not given it will use the standard gregorian calendar and 24-hour clock system, but you can specify your own clock and calendar system for the world
+     */
+    clockSystem: DEClockSystem | null;
 }
 
 declare interface DENarrationStyle {

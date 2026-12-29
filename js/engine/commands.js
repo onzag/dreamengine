@@ -36,7 +36,10 @@ export const commands = {
                 throw new Error("DEngine not initialized");
             }
             const time = engine.deObject.currentTime;
-            return `Current world time is: ${makeTimestamp(engine.deObject, time, false)}`;
+            const { location: locationId } = await engine.deObject.database.getCharacterLocationAndLocationSlot(engine.deObject.user);
+            const location = locationId ? engine.deObject.world.locations[locationId] : null;
+            const clockSystem = location?.clockSystem || engine.deObject.world.clockSystem;
+            return `Current world time is: ${makeTimestamp(engine.deObject, clockSystem, time)}`;
         },
         help: "Displays the current world time.",
         cheat: false,

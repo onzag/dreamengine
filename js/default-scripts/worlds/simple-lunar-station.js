@@ -1,4 +1,40 @@
 const standardApp = await importScript("@std", "standard-app");
+const gregorianCalendar = await importScript("@clock-systems", "gregorian");
+
+const clockSystem = gregorianCalendar.getSystem(false);
+const originalFormatDateTime = clockSystem.formatDateTime;
+/**
+ * @param {bigint} dateTime 
+ * @param {object} options
+ * @returns {string}
+ */
+clockSystem.formatDateTime = (dateTime, options) => {
+    const original = originalFormatDateTime(dateTime, options);
+    return original + " (Earth Time)";
+}
+const originalFormatDate = clockSystem.formatDate;
+/**
+ * @param {bigint} date 
+ * @param {object} options
+ * @returns {string}
+ */
+clockSystem.formatDate = (date, options) => {
+    const original = originalFormatDate(date, options);
+    return original + " (Earth Date)";
+}
+const originalFormatTime = clockSystem.formatTime;
+/**
+ * @param {bigint} time 
+ * @param {object} options
+ * @returns {string}
+ */
+clockSystem.formatTime = (time, options) => {
+    const original = originalFormatTime(time, options);
+    return original + " (Earth Time)";
+}
+clockSystem.formatTimeOfTheDay = () => {
+    return "Permanent Lunar Twilight";
+}
 
 engine.exports = {
     type: "world",
@@ -119,8 +155,8 @@ engine.exports = {
             applyStatesInOrder: false,
             fullEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} very quickly`,
             partialEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})}`,
-            maxDurationInHours: 0,
-            minDurationInHours: 0,
+            maxDurationInSeconds: 0,
+            minDurationInSeconds: 0,
             negativelyAffectingStates: [],
             negativelyAffectingWornItems: [],
             negativelyAffectedNaked: true,
@@ -509,6 +545,7 @@ engine.exports = {
             state: {},
             temp: {},
             parent: null,
+            clockSystem,
         }, () => [
             {
                 name: "Moon Surface",
@@ -563,6 +600,7 @@ engine.exports = {
             }),
             temp: {},
             state: {},
+            clockSystem,
         }, () => [
             {
                 name: "Common Area",
@@ -705,6 +743,7 @@ engine.exports = {
                 }),
                 state: {},
                 temp: {},
+                clockSystem,
             }, () => [
                 {
                     name: "Bedroom Area",

@@ -4,6 +4,8 @@ import { nonNegativeSeconds } from './time.js';
 /** @param {DEPerspectiveMemory} memory @param {bigint} currentTime */
 export function isPerspectiveMemoryRetained(memory, currentTime) {
     // Durations match DEItemInPerspective.memory: five minutes, day, week, thirty days, forever.
+    // yes this is in earth time, but it is a good enough approximation for the purposes of this game
+    // after all memories are not really bound to earth time, just some number of seconds that are considered to be a good enough approximation for the purposes of this game
     const lifetimes = [0n, 300n, 86400n, 7n * 86400n, 30n * 86400n];
     if (!memory || memory.level === 0) return false;
     if (memory.level === 5) return true;

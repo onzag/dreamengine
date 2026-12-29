@@ -300,6 +300,15 @@ function getPerspectiveNames(bond) {
     }));
 }
 
+/** @param {bigint} elapsed */
+function formatFallbackDuration(elapsed) {
+    const seconds = Number(elapsed);
+    const units = [[seconds / 86400, 'day'], [seconds / 3600, 'hour'], [seconds / 60, 'minute'], [seconds, 'second']];
+    const [amount, unit] = units.find(([value]) => Number(value) >= 1) || units[3];
+    const duration = Math.round(Number(amount) * 100) / 100;
+    return `${duration} ${unit}${duration === 1 ? '' : 's'}`;
+}
+
 /**
  * Compare observations and names known for perceived and remembered characters.
  * With no previous snapshot there is no evidence of a change.
@@ -312,13 +321,11 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
     const elapsed = previousPerspective
         ? nonNegativeSeconds(perspective.timeOfPerspective.time - previousPerspective.timeOfPerspective.time) : 0n;
     const time = { inSeconds: elapsed };
-    const seconds = Number(elapsed);
-    const units = [[seconds / 86400, 'day'], [seconds / 3600, 'hour'], [seconds / 60, 'minute'], [seconds, 'second']];
-    const [amount, unit] = units.find(([value]) => Number(value) >= 1) || units[3];
-    const duration = Math.round(Number(amount) * 100) / 100;
+    const clockSystem = DE.world.locations[perspective.ownLocationId]?.clockSystem ?? DE.world.clockSystem;
+    const duration = clockSystem?.formatDuration(elapsed) ?? formatFallbackDuration(elapsed);
     /** @type {DEPerspective['changes']} */
     const changes = {
-        timeForwards: { time, description: `${duration} ${unit}${duration === 1 ? '' : 's'} passed` },
+        timeForwards: { time, description: `${duration} passed` },
         atNewLocation: { case: false, firstTime: false, description: '' },
         justStartedSpeakingWith: [], itemsMoved: [], itemsDroppedByCharacters: [],
         itemsPickedUpByCharacters: [], charactersArrived: [], charactersLeft: [], charactersMoved: [],

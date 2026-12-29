@@ -38,15 +38,15 @@ export function rerollLocationWeather(engine, locationName, location, parentLoca
         if (!currentWeather) {
             shouldHaveNewWeather = true;
         } else {
-            const weatherDuration = Number(location.internalState.currentWeatherHasBeenOngoingFor.inSeconds) / 3600;
+            const weatherDuration = Number(location.internalState.currentWeatherHasBeenOngoingFor.inSeconds);
             const weatherSystemInfo = location.ownWeatherSystem.find(ws => ws.name === currentWeather);
             if (!weatherSystemInfo) {
                 throw new Error(`Weather system info for current weather ${currentWeather} not found.`);
             }
-            if (weatherDuration >= weatherSystemInfo.maxDurationInHours) {
+            if (weatherDuration >= weatherSystemInfo.maxDurationInSeconds) {
                 shouldHaveNewWeather = true;
-            } else if (weatherDuration >= weatherSystemInfo.minDurationInHours) {
-                const chanceToChange = (weatherDuration - weatherSystemInfo.minDurationInHours) / (weatherSystemInfo.maxDurationInHours - weatherSystemInfo.minDurationInHours);
+            } else if (weatherDuration >= weatherSystemInfo.minDurationInSeconds) {
+                const chanceToChange = (weatherDuration - weatherSystemInfo.minDurationInSeconds) / (weatherSystemInfo.maxDurationInSeconds - weatherSystemInfo.minDurationInSeconds);
                 if (Math.random() < chanceToChange) {
                     shouldHaveNewWeather = true;
                 }

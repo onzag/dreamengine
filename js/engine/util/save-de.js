@@ -181,6 +181,7 @@ export function regenerateDEFromSavedDE(engine, savedDE) {
             scriptGivenId: loc.scriptGivenId,
             name: loc.name || loc.id,
             script: "???",
+            clockSystem: null,
         };
 
         for (const [slotId, slot] of Object.entries(loc.slots || {})) {

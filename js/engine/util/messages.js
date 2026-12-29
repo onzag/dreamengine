@@ -5,6 +5,7 @@ import { deepEqual } from "./deep-equal.js";
  * TODOTIMEFIX
  *
  * @param {DEObject} deObject
+ * @param {DEClockSystem | null} clockSystem
  * @param {DETimeDescription | null} time
  * @param {boolean} includeNowLabel
  * Rough clocks show only the hour; default and precise clocks include minutes.
@@ -12,10 +13,10 @@ import { deepEqual } from "./deep-equal.js";
  * "no" omits the corresponding portion; omitting both returns an empty string.
  * @param {{
  *    clockType?: "default" | "rough" | "precise" | "no",
- *    calendarType?: "default" | "full" | "year-only" | "month-only" | "day-only" | "no",
+ *    calendarType?: "default" | "full" | "year-only" | "day-only" | "no",
  * }} options
  */
-export function makeTimestamp(deObject, time, includeNowLabel = true, options = {}) {
+export function makeTimestamp(deObject, clockSystem, time, includeNowLabel = true, options = {}) {
     if (!time) {
         return "Now";
     }
@@ -25,20 +26,36 @@ export function makeTimestamp(deObject, time, includeNowLabel = true, options = 
     if (options.clockType === "no" && options.calendarType === "no") {
         return "";
     }
-    // We want something like; Monday, June 5th, 2023 at 3:45 PM
-    const date = dateFromSeconds(time.time);
-    if (!Number.isFinite(date.getTime())) return formatCosmicTime(time.time);
-    const fullCalendar = !options.calendarType || options.calendarType === "default" || options.calendarType === "full";
-    return date.toLocaleString('en-US', {
-        weekday: fullCalendar ? 'long' : undefined,
-        year: fullCalendar || options.calendarType === "year-only" ? 'numeric' : undefined,
-        month: fullCalendar || options.calendarType === "month-only" ? 'long' : undefined,
-        day: fullCalendar || options.calendarType === "day-only" ? 'numeric' : undefined,
-        hour: options.clockType === "no" ? undefined : 'numeric',
-        minute: options.clockType === "rough" || options.clockType === "no" ? undefined : 'numeric',
-        hour12: true,
-        timeZone: 'UTC',
-    });
+
+    if (!clockSystem) {
+        // We want something like; Monday, June 5th, 2023 at 3:45 PM
+        const date = dateFromSeconds(time.time);
+        if (!Number.isFinite(date.getTime())) return formatCosmicTime(time.time);
+        const fullCalendar = !options.calendarType || options.calendarType === "default" || options.calendarType === "full";
+        return date.toLocaleString('en-US', {
+            weekday: fullCalendar ? 'long' : undefined,
+            year: fullCalendar || options.calendarType === "year-only" ? 'numeric' : undefined,
+            month: fullCalendar ? 'long' : undefined,
+            day: fullCalendar || options.calendarType === "day-only" ? 'numeric' : undefined,
+            hour: options.clockType === "no" ? undefined : 'numeric',
+            minute: options.clockType === "rough" || options.clockType === "no" ? undefined : 'numeric',
+            hour12: true,
+            timeZone: 'UTC',
+        });
+    }
+
+    if (options.clockType !== "no" && options.calendarType !== "no") {
+        // @ts-expect-error this is correct, but typescript complains
+        return clockSystem.formatDateTime(time.time, options);
+    } else if (options.clockType !== "no") {
+        // @ts-expect-error this is correct, but typescript complains
+        return clockSystem.formatTime(time.time, options);
+    } else if (options.calendarType !== "no") {
+        // @ts-expect-error this is correct, but typescript complains
+        return clockSystem.formatDate(time.time, options);
+    } else {
+        return "";
+    }
 }
 
 /**
@@ -239,7 +256,8 @@ export async function* getHistory(engine, character, options) {
                 );
             }
             const participantsExcludingCharacter = currentConversationObject.participants.filter(p => p !== character.id);
-            const timeMark = makeTimestamp(engine.deObject, conversationStartTime);
+            const locationClockSystem = conversationLocationId ? engine.deObject.world.locations[conversationLocationId]?.clockSystem : engine.deObject.world.clockSystem;
+            const timeMark = makeTimestamp(engine.deObject, locationClockSystem, conversationStartTime);
 
             /**
              * @type {Array<DEConversationMessageNarrationFragment>}
@@ -382,7 +400,9 @@ export async function* getHistory(engine, character, options) {
 
             if (!firstMessageIsStoryMaster && options.enrichedMode) {
                 const participantsExcludingCharacter = currentConversationObject.participants.filter(p => p !== character.id);
-                const timeMark = makeTimestamp(engine.deObject, conversationStartTime);
+                const conversationLocation = currentConversationObject.locations[character.id];
+                const conversationClockSystem = conversationLocation.locationId ? engine.deObject.world.locations[conversationLocation.locationId]?.clockSystem : engine.deObject.world.clockSystem;
+                const timeMark = makeTimestamp(engine.deObject, conversationClockSystem, conversationStartTime);
                 const timeMarkDetailed = timeMark === "Now" ? "right now" : "at " + timeMark;
 
                 const characterName = getNameIdentificationForOneCharacterTowardsAnotherOnlyName(engine.deObject, character, character);
@@ -921,7 +941,7 @@ export async function getStoryFragment(engine, character, options) {
                 shouldAddMessage = !generator.value.processed;
                 shouldStopAddingMessages = generator.value.processed;
             } else if (options.msgLimit === "CUSTOM") {
-                ({shouldAddMessage, shouldStopAddingMessages} = options.customMsgLimitFunction ? options.customMsgLimitFunction(generator.value, cycleCount) : {shouldAddMessage: true, shouldStopAddingMessages: false});
+                ({ shouldAddMessage, shouldStopAddingMessages } = options.customMsgLimitFunction ? options.customMsgLimitFunction(generator.value, cycleCount) : { shouldAddMessage: true, shouldStopAddingMessages: false });
             }
 
             if (generator.value.characterId === character.id) {

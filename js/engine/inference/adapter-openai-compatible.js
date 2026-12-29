@@ -2263,7 +2263,8 @@ ${identifierInstruction}`);
             system += `\n\n# Lore:\n\n${options.lore}`;
         }
 
-        const time = makeTimestamp(DE, options.time, false);
+        const locationClockSystem = DE.world.locations[options.locationId]?.clockSystem || DE.world.clockSystem;
+        const time = makeTimestamp(DE, locationClockSystem, options.time);
 
         system += `\n\n# Time:\n\nThe current exact time is ${time}, do not assume that the characters know this.`;
 
@@ -2420,7 +2421,8 @@ ${identifierInstruction}`);
             system += `\n\n# Lore:\n\n${lore}`;
         }
 
-        const time = makeTimestamp(DE, options.perspective.timeOfPerspective, false);
+        const locationClockSystem = DE.world.locations[options.perspective.ownLocation.locationId]?.clockSystem || DE.world.clockSystem;
+        const time = makeTimestamp(DE, locationClockSystem, options.perspective.timeOfPerspective);
 
         system += `\n\n# Time:\n\nThe current exact time is ${time}, ${nameFormatted} needs to see it in a clock or remember from memory to know it.`;
 
@@ -2490,8 +2492,12 @@ ${identifierInstruction}`);
         const findClocks = (items) => {
             for (const item of items) {
                 if (item.otherProperties && (item.otherProperties.isClock || item.otherProperties.isCalendar)) {
+                    const locationForClockSystem = item.otherProperties.clockOrCalendarClockSystemFromLocation || options.perspective.ownLocation.locationId;
+                    const locationClockSystem = DE.world.locations[locationForClockSystem]?.clockSystem ||
+                        DE.world.locations[options.perspective.ownLocation.locationId]?.clockSystem || DE.world.clockSystem;
                     const timeFromClock = makeTimestamp(
                         DE,
+                        locationClockSystem,
                         item.otherProperties.clockOrCalendarStuckAt || options.perspective.timeOfPerspective,
                         false,
                         {
