@@ -1,8 +1,10 @@
 import { getRawDatabaseController } from '../../../worker-sandbox/database-controller.js';
 import { SQLiteBridge } from '../../../engine/data-management/sqlite-bridge.js';
-import { dateFromSeconds, formatCosmicTime, millisecondsToTime } from '../../../engine/util/time.js';
+import { gregorianClockSystem } from '../../../engine/util/gregorian.js';
+import { dateFromSeconds, millisecondsToTime } from '../../../engine/util/time.js';
 import { playCancelSound, playConfirmSound, playHoverSound, stopAllAmbiencesAndStartNewOne } from '../../sound.js';
 
+const gregorian = gregorianClockSystem();
 const pageSize = 20;
 const memoryTypes = /** @type {const} */ (['belief', 'event', 'biography', 'recap']);
 const memoryLabels = {
@@ -59,17 +61,7 @@ function intelligenceLevel(intelligence) {
 /** @param {bigint} offset */
 function formatEventOffset(offset) {
     if (offset === 0n) return 'At simulation start';
-    if (!Number.isFinite(dateFromSeconds(offset).getTime())) {
-        return `${-offset} seconds before simulation start (cosmic timescale)`;
-    }
-    let remaining = -offset;
-    const duration = [];
-    for (const { unit, seconds } of eventOffsetUnits) {
-        const amount = remaining / seconds;
-        if (amount) duration.push(`${amount} ${unit}${amount === 1n ? '' : 's'}`);
-        remaining %= seconds;
-    }
-    return duration.join(', ') + ' before simulation start';
+    return gregorian.formatDuration(-offset) + ' before simulation start';
 }
 
 /** @param {string} date @param {string} clock */
@@ -142,13 +134,13 @@ function memoryCard(memory, term) {
     }
     if (memory.happenedTime || memory.relativeHappenedTime !== undefined) {
         const time = document.createElement('div');
-        const date = memory.happenedTime && dateFromSeconds(memory.happenedTime.time);
-        if (date && Number.isFinite(date.getTime())) {
-            time.textContent = date.toISOString().replace(/T00:00:00\.000Z$/, '')
-                .replace('T', ' ').replace(/(?:\.000)?Z$/, '');
+        if (memory.happenedTime) {
+            const seconds = memory.happenedTime.time;
+            time.textContent = seconds % BigInt(gregorian.dayLengthInSeconds) === 0n
+                ? gregorian.formatDate(seconds, {})
+                : gregorian.formatDateTime(seconds, { clockType: 'precise' });
         } else {
-            time.textContent = memory.happenedTime ? formatCosmicTime(memory.happenedTime.time)
-                : formatEventOffset(memory.relativeHappenedTime ?? 0n);
+            time.textContent = formatEventOffset(memory.relativeHappenedTime ?? 0n);
         }
         details.append(time);
     }

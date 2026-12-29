@@ -126,6 +126,7 @@ export function regenerateDEFromSavedDE(engine, savedDE) {
             scenes: {},
             temp: {},
             metadata: {},
+            clockSystem: null,
         },
         interests: {},
         narrationStyle: {

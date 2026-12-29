@@ -18,7 +18,7 @@ import deleteTemp from "./gears/temp.js";
 import { giveCharacterRandomClothing } from "./util/clothing.js";
 import { BaseDataManager } from "./data-management/base.js";
 import timeForwardsUsingUntimedMessages from "./gears/time-forwards.js";
-import { getStoryFragment } from "./util/messages.js";
+import { getStoryFragment, makeTimestamp } from "./util/messages.js";
 import calculatePhysicalChanges from "./gears/physical-changes.js";
 import { calculateEmotionForCharacter } from "./gears/emotional-update.js";
 import { getInternalDescriptionOfCharacter } from "./util/character-info.js";
@@ -493,6 +493,7 @@ export class DEngine {
                     state: {},
                     selectedScene: null,
                     temp: {},
+                    clockSystem: null,
                 },
                 characters: {},
                 bonds: {},
@@ -2021,6 +2022,7 @@ export class DEngine {
             if (sceneObject.time) {
                 // check that the time is in the future
                 if (sceneObject.time.time < this.deObject.currentTime.time && this.deObject.world.selectedScene) {
+                    // yes these warnings use simple seconds
                     console.warn(`Scene time ${sceneObject.time.time} is in the past compared to current time ${this.deObject.currentTime.time}.`);
                     this.inform("warning", `Scene time ${sceneObject.time.time} is in the past compared to current time ${this.deObject.currentTime.time}. This may cause unexpected behavior.`);
                 } else {

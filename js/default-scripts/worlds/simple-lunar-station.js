@@ -1,40 +1,4 @@
 const standardApp = await importScript("@std", "standard-app");
-const gregorianCalendar = await importScript("@clock-systems", "gregorian");
-
-const clockSystem = gregorianCalendar.getSystem(false);
-const originalFormatDateTime = clockSystem.formatDateTime;
-/**
- * @param {bigint} dateTime 
- * @param {object} options
- * @returns {string}
- */
-clockSystem.formatDateTime = (dateTime, options) => {
-    const original = originalFormatDateTime(dateTime, options);
-    return original + " (Earth Time)";
-}
-const originalFormatDate = clockSystem.formatDate;
-/**
- * @param {bigint} date 
- * @param {object} options
- * @returns {string}
- */
-clockSystem.formatDate = (date, options) => {
-    const original = originalFormatDate(date, options);
-    return original + " (Earth Date)";
-}
-const originalFormatTime = clockSystem.formatTime;
-/**
- * @param {bigint} time 
- * @param {object} options
- * @returns {string}
- */
-clockSystem.formatTime = (time, options) => {
-    const original = originalFormatTime(time, options);
-    return original + " (Earth Time)";
-}
-clockSystem.formatTimeOfTheDay = () => {
-    return "Permanent Lunar Twilight";
-}
 
 engine.exports = {
     type: "world",
@@ -133,6 +97,44 @@ engine.exports = {
         async function fill(parent, items) {
             for (const item of items) await DE.database.moveItemToBeInsideOfItem(item.id, parent.id);
         }
+
+        const clockSystem = DE.utils.engine.getGregorianClockSystem();
+        const originalFormatDateTime = clockSystem.formatDateTime;
+        /**
+         * @param {bigint} dateTime 
+         * @param {object} options
+         * @returns {string}
+         */
+        clockSystem.formatDateTime = (dateTime, options) => {
+            const original = originalFormatDateTime(dateTime, options);
+            return original + " (Earth Time)";
+        }
+        const originalFormatDate = clockSystem.formatDate;
+        /**
+         * @param {bigint} date 
+         * @param {object} options
+         * @returns {string}
+         */
+        clockSystem.formatDate = (date, options) => {
+            const original = originalFormatDate(date, options);
+            return original + " (Earth Date)";
+        }
+        const originalFormatTime = clockSystem.formatTime;
+        /**
+         * @param {bigint} time 
+         * @param {object} options
+         * @returns {string}
+         */
+        clockSystem.formatTime = (time, options) => {
+            const original = originalFormatTime(time, options);
+            return original + " (Earth Time)";
+        }
+        clockSystem.formatTimeOfTheDay = () => {
+            return "Permanent Lunar Twilight";
+        }
+
+        DE.world.clockSystem = clockSystem;
+
         /**
          * @type {DEWeatherSystem}
          */
@@ -153,8 +155,8 @@ engine.exports = {
             ],
             applyingStatesDuringNoEffect: [],
             applyStatesInOrder: false,
-            fullEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} very quickly`,
-            partialEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})}`,
+            fullEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} very quickly`,
+            partialEffectDescription: (info) => `The lack of atmosphere asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })}`,
             maxDurationInSeconds: 0,
             minDurationInSeconds: 0,
             negativelyAffectingStates: [],
@@ -167,14 +169,14 @@ engine.exports = {
             partiallyProtectingCarriedItems: [],
             fullyProtectedTemplate: (info) => {
                 if (info.char?.state["IS_ROBOT"]) {
-                    return `"${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite", capitalize: true})}" is a robot and is inpervious to the vaccuum of space`;
+                    return `"${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })}" is a robot and is inpervious to the vaccuum of space`;
                 }
                 return "";
             },
             partiallyProtectingWornItems: [],
             negativelyAffectingCarriedItems: [],
-            noEffectDescription: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} is safe from the vaccuum`,
-            negativelyExposedDescription: (info) => `The lack of atmosphere specially asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} very quickly`,
+            noEffectDescription: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} is safe from the vaccuum`,
+            negativelyExposedDescription: (info) => `The lack of atmosphere specially asphixiates and freezes ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} very quickly`,
 
             applyingStatesDuringFullEffect: [
                 {
@@ -657,7 +659,7 @@ engine.exports = {
             locationSlot: commonAreaSlotId,
             whoStarts: "characters",
             time: {
-                time: BigInt(new Date(2307, 0, 17, 12, 0).getTime() / 1000),
+                time: BigInt(Date.UTC(2307, 0, 17, 12, 0) / 1000),
             },
             narration: (info) => {
                 const others = DE.utils.world.allWorldCharactersButUser();
@@ -781,7 +783,7 @@ engine.exports = {
         DE.utils.characters.newTriggerInAllCharacters({
             reality: "actual",
             type: "yes_no",
-            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} returned to a pressurized environment successfully?` }),
+            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} returned to a pressurized environment successfully?` }),
             runIf: (char) => {
                 return DE.utils.states.charHasState(char, "Asphyxiating in the Vaccuum")
             },
@@ -796,7 +798,7 @@ engine.exports = {
         DE.utils.characters.newTriggerInAllCharacters({
             reality: "actual",
             type: "yes_no",
-            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} put on a space suit?` }),
+            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} put on a space suit?` }),
             runIf: (char) => {
                 return DE.utils.states.charHasState(char, "Asphyxiating in the Vaccuum") || DE.utils.states.charHasState(char, "Freezing in the Vaccuum");
             },
@@ -811,7 +813,7 @@ engine.exports = {
         DE.utils.characters.newTriggerInAllCharacters({
             reality: "actual",
             type: "yes_no",
-            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} taken a hot shower or used a heater?` }),
+            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} taken a hot shower or used a heater?` }),
             runIf: (char) => {
                 return DE.utils.states.charIsRelievingState(char, "Freezing in the Vaccuum");
             },
@@ -825,7 +827,7 @@ engine.exports = {
         DE.utils.characters.newTriggerInAllCharacters({
             reality: "actual",
             type: "yes_no",
-            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, {type: "definite"})} put on a blanket, warm clothes or similar?` }),
+            question: () => ({ question: (info) => `has ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} put on a blanket, warm clothes or similar?` }),
             runIf: (char) => {
                 return DE.utils.states.charIsRelievingState(char, "Freezing in the Vaccuum");
             },

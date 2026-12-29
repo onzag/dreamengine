@@ -3119,6 +3119,8 @@ declare interface DEClockSystem {
     otherSubdivisions: Record<string, {
         lengthInSeconds: number;
         format: (timeInSeconds: bigint | number) => string;
+        pluralName: string;
+        singularName: string;
     }>;
     formatTime: (timeInSeconds: bigint, options: {
         clockType?: "default" | "rough" | "precise"
@@ -4811,6 +4813,10 @@ declare interface DEPerspective {
      * The time when the perspective was taken
      */
     timeOfPerspective: DETimeDescription;
+    formattedTimeOfPerspective: string;
+    formattedDateOfPerspective: string;
+    formattedDateTimeOfPerspective: string;
+    formattedTimeOfTheDay: string;
     /**
      * Metadata of the world that is in perspective at that moment in time, this includes all the world's attributes, states, and other properties
      */
@@ -5152,6 +5158,7 @@ declare type DEQuestionAgentGeneratorResponse = AsyncGenerator<DEInferenceRespon
 declare interface DEUtils {
     engine: {
         informUpdate: () => void;
+        getGregorianClockSystem: (amPm?: boolean) => DEClockSystem;
     },
     ai: {
         runQuestioningAgentOnCharacter: (

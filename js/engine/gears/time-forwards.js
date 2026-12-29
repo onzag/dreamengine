@@ -1,7 +1,79 @@
 import { weightedRandomByLikelihood } from "../../util/random.js";
-import { deepCopyNoHistory, DEngine } from "../index.js";
+import { DEngine } from "../index.js";
+import { gregorianClockSystem } from "../util/gregorian.js";
 import { convertStoryFragmentToText, getStoryFragment } from "../util/messages.js";
 import { debug } from "../debug.js";
+
+/** @param {DEClockSystem} clock */
+function timeUnits(clock) {
+    return [
+        { singularName: "second", pluralName: "seconds", lengthInSeconds: 1 },
+        { singularName: "day", pluralName: "days", lengthInSeconds: clock.dayLengthInSeconds },
+        { singularName: "year", pluralName: "years", lengthInSeconds: clock.yearLengthInSeconds },
+        ...Object.values(clock.otherSubdivisions),
+    ];
+}
+
+const gregorian = gregorianClockSystem();
+const standardUnits = timeUnits(gregorian);
+
+/** @param {DEClockSystem} clock */
+function buildTimeResponse(clock) {
+    const units = timeUnits(clock);
+    /** @type {Map<string, bigint>} */
+    const multipliers = new Map();
+    const differences = [];
+    const dayChanged = clock.dayLengthInSeconds !== gregorian.dayLengthInSeconds;
+    const hours = units.find(unit => unit.singularName === "hour");
+    for (const { singularName, pluralName, lengthInSeconds } of units) {
+        if (!Number.isSafeInteger(lengthInSeconds) || lengthInSeconds < 1) {
+            throw new Error(`Invalid length in seconds for ${singularName}: ${lengthInSeconds}`);
+        }
+        const seconds = BigInt(lengthInSeconds);
+        for (const name of [singularName, pluralName]) {
+            if (!name || name !== name.trim() || /[\r\n]/.test(name) ||
+                (multipliers.has(name) && multipliers.get(name) !== seconds)) {
+                throw new Error(`Invalid or ambiguous time unit: ${name}`);
+            }
+            multipliers.set(name, seconds);
+        }
+
+        const standard = standardUnits.find(unit => unit.singularName === singularName);
+        if (standard?.lengthInSeconds !== lengthInSeconds || standard.pluralName !== pluralName ||
+            (dayChanged && lengthInSeconds > Math.min(clock.dayLengthInSeconds, gregorian.dayLengthInSeconds))) {
+            const days = lengthInSeconds / clock.dayLengthInSeconds;
+            let equivalent = "";
+            if (days > 1 && Number.isInteger(days)) {
+                equivalent = ` = ${days} local days`;
+            } else if (singularName === "day" && hours && lengthInSeconds % hours.lengthInSeconds === 0) {
+                equivalent = ` = ${lengthInSeconds / hours.lengthInSeconds} local hours`;
+            }
+            differences.push(`1 ${singularName} (plural: ${pluralName}) = ${lengthInSeconds} seconds${equivalent}.`);
+        }
+    }
+
+    const missing = standardUnits.filter(unit => !multipliers.has(unit.singularName));
+    if (missing.length) differences.push(`Unavailable units: ${missing.map(unit => unit.pluralName).join(", ")}.`);
+    if (differences.length) {
+        differences.unshift("Use local units unless the story specifies otherwise. Differences from the Gregorian calendar:");
+        differences.push(`Available units: ${units.map(unit => unit.pluralName).join(", ")}.`);
+    }
+
+    const alternatives = Array.from(multipliers.keys(), name => JSON.stringify(name)).join(" | ");
+    const grammar = `root ::= "Time Passed: " NUMBER " " UNIT
+NUMBER ::= [1-9] [0-9]*
+UNIT ::= ${alternatives}`;
+
+    /** @param {string} text */
+    function parse(text) {
+        const match = /^Time Passed: ([1-9][0-9]*) (.+)$/.exec(text.trim());
+        const multiplier = match && multipliers.get(match[2]);
+        if (!match || !multiplier) throw new Error(`Invalid time-forwards response: ${text}`);
+        return BigInt(match[1]) * multiplier;
+    }
+
+    return { grammar, differences, parse };
+}
 
 /**
  * @param {DEngine} engine
@@ -177,9 +249,14 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
         asObservedBy: "story-master",
     }));
 
+    const locationId = await engine.deObject.utils.world.currentLocation();
+    const world = engine.deObject.world;
+    const location = locationId ? world.locations[locationId] : null;
+    const response = buildTimeResponse(location?.clockSystem ?? world.clockSystem ?? gregorian);
     const systemMessage = `You are an assistant and story analyst that estimates the elapsed time covered by the provided untimed story fragments.`;
     const systemPrompt = engine.inferenceAdapter.buildSystemPromptForQuestioningAgent(systemMessage, [
-        "You must respond in the format, 'Time Passed: X', where X is the amount of time that has passed (e.g., '8 seconds', '5 minutes', '2 hours', '3 days', '1 week').",
+        "Respond with 'Time Passed: ' followed by a positive whole number and one natural unit, e.g. 'Time Passed: 8 seconds' or 'Time Passed: 3 days'. Preserve explicit jumps in their stated units when available. The engine converts your answer to seconds.",
+        ...response.differences,
         "Estimate the total elapsed time across all provided untimed fragments. Background descriptions establish context and do not imply additional elapsed time unless an action or time jump actually occurs.",
         "Account for the time needed to speak dialogue aloud: use roughly 2 to 3 spoken words per second, plus pauses, gasps, and other actions. A multiword sentence normally takes several seconds, not 1 second. Do not count speaker labels, formatting tags, or narration as spoken words.",
         "Add durations for sequential actions. For simultaneous actions, count their overlapping time only once. Respect explicit durations and time jumps in the story.",
@@ -208,10 +285,10 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
         maxParagraphs: 1,
         maxSafetyCharacters: 100,
         nextQuestion: nextQuestion,
-        stopAt: ["\n", "."],
+        stopAt: ["\n"],
         stopAfter: [],
         reasoningEffort: "none",
-        grammar: `root ::= "Time Passed: " NUMBER " " UNIT\nNUMBER ::= ([1-9] | [1-9] [0-9] | [1-9] [0-9] [0-9])\nUNIT ::= ("seconds" | "second" | "minutes" | "minute" | "hours" | "hour" | "days" | "day" | "weeks" | "week" | "month" | "months" | "year" | "years")`,
+        grammar: response.grammar,
     });
 
     // Ensure the generator is properly closed.
@@ -222,45 +299,22 @@ export default async function timeForwardsUsingUntimedMessages(engine) {
 
     console.log(`Time-Forwards: Time passed response from time-forwards agent: ${answer.value.text.trim()}`);
 
-    // now we have to parse this time passed value, into seconds
-    const timePassedText = answer.value.text.trim().split("Time Passed: ")[1];
-    const numberSide = parseInt(timePassedText.split(" ")[0], 10);
-
-    let unitSide = timePassedText.split(" ")[1].toLowerCase();
-    if (unitSide.endsWith("s")) {
-        unitSide = unitSide.slice(0, -1);
-    }
-
-    const multMap = {
-        second: 1,
-        minute: 60,
-        hour: 60 * 60,
-        day: 24 * 60 * 60,
-        week: 7 * 24 * 60 * 60,
-        month: 30 * 24 * 60 * 60,
-        year: 365 * 24 * 60 * 60,
-    };
-    // @ts-ignore
-    const multiplier = multMap[unitSide];
-    if (!multiplier) {
-        throw new Error(`Invalid time unit received from time-forwards agent: ${unitSide}`);
-    }
-
-    const totalSeconds = BigInt(numberSide * multiplier);
-
-    console.log(`Time-Forwards: Moving time forward by ${totalSeconds} seconds based on untimed messages.`);
+    const totalSeconds = response.parse(answer.value.text);
 
     const timeNow = { time: engine.deObject.currentTime.time + totalSeconds };
+    if (BigInt.asIntN(64, timeNow.time) !== timeNow.time) {
+        throw new RangeError("Time advance exceeds the signed 64-bit timestamp range.");
+    }
+    console.log(`Time-Forwards: Moving time forward by ${totalSeconds} seconds based on untimed messages.`);
     engine.deObject.currentTime = timeNow;
 
     // reroll world weather
-    const locationId = await engine.deObject.utils.world.currentLocation();
-    const currentWeatherAtLocation = locationId ? engine.deObject.world.locations[locationId].internalState.currentWeather : null;
+    const currentWeatherAtLocation = location?.internalState.currentWeather;
 
     updateAllWeatherDurations(engine, { inSeconds: totalSeconds });
     rerollWorldWeather(engine);
 
-    const newWeatherAtLocation = locationId ? engine.deObject.world.locations[locationId].internalState.currentWeather : null;
+    const newWeatherAtLocation = location?.internalState.currentWeather;
     if (locationId && currentWeatherAtLocation !== newWeatherAtLocation) {
         console.log(`Time-Forwards: Weather at ${locationId} changed from ${currentWeatherAtLocation} to ${newWeatherAtLocation} after time advanced.`);
         if (userState.conversationId) {

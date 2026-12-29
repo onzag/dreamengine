@@ -11,6 +11,7 @@ import { convertFragmentToAnalyzableClaims, isEquivalentNarration, parseNarratio
 import { isPerspectiveMemoryRetained } from "./util/perspective-memory.js";
 import { getPerspective } from "./util/perspective.js";
 import { createGrammarFromList, createGrammarListFromList, parseListFromGrammarResponse, yesNoGrammar, numberGrammar, isYes } from "./util/grammar.js";
+import { gregorianClockSystem } from "./util/gregorian.js";
 
 // NOTE: DE.characters, DE.bonds, DE.stateFor are all keyed by character id (character.id), not character name.
 // DEBond.towards is a character id.
@@ -391,7 +392,10 @@ export const deEngineUtilsFn = (DE, engine) => ({
     engine: {
         informUpdate: () => {
             engine.informDEObjectUpdated();
-        }
+        },
+        getGregorianClockSystem: (amPm = false) => {
+            return gregorianClockSystem(amPm);
+        },
     },
     ai: {
         runQuestioningAgentOnCharacter: async (system, character, options) => {

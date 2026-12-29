@@ -2,8 +2,6 @@ import { dateFromSeconds, formatCosmicTime } from './time.js';
 import { deepEqual } from "./deep-equal.js";
 
 /**
- * TODOTIMEFIX
- *
  * @param {DEObject} deObject
  * @param {DEClockSystem | null} clockSystem
  * @param {DETimeDescription | null} time
@@ -29,6 +27,7 @@ export function makeTimestamp(deObject, clockSystem, time, includeNowLabel = tru
 
     if (!clockSystem) {
         // We want something like; Monday, June 5th, 2023 at 3:45 PM
+        // this is the legacy behavior that is left oif no clock system is defined
         const date = dateFromSeconds(time.time);
         if (!Number.isFinite(date.getTime())) return formatCosmicTime(time.time);
         const fullCalendar = !options.calendarType || options.calendarType === "default" || options.calendarType === "full";
@@ -256,8 +255,8 @@ export async function* getHistory(engine, character, options) {
                 );
             }
             const participantsExcludingCharacter = currentConversationObject.participants.filter(p => p !== character.id);
-            const locationClockSystem = conversationLocationId ? engine.deObject.world.locations[conversationLocationId]?.clockSystem : engine.deObject.world.clockSystem;
-            const timeMark = makeTimestamp(engine.deObject, locationClockSystem, conversationStartTime);
+            const locationClockSystem = conversationLocationId ? engine.deObject.world.locations[conversationLocationId]?.clockSystem || engine.deObject.world.clockSystem : engine.deObject.world.clockSystem;
+            const timeMark = makeTimestamp(engine.deObject, locationClockSystem, conversationStartTime, false);
 
             /**
              * @type {Array<DEConversationMessageNarrationFragment>}
@@ -401,8 +400,8 @@ export async function* getHistory(engine, character, options) {
             if (!firstMessageIsStoryMaster && options.enrichedMode) {
                 const participantsExcludingCharacter = currentConversationObject.participants.filter(p => p !== character.id);
                 const conversationLocation = currentConversationObject.locations[character.id];
-                const conversationClockSystem = conversationLocation.locationId ? engine.deObject.world.locations[conversationLocation.locationId]?.clockSystem : engine.deObject.world.clockSystem;
-                const timeMark = makeTimestamp(engine.deObject, conversationClockSystem, conversationStartTime);
+                const conversationClockSystem = conversationLocation.locationId ? engine.deObject.world.locations[conversationLocation.locationId]?.clockSystem || engine.deObject.world.clockSystem : engine.deObject.world.clockSystem;
+                const timeMark = makeTimestamp(engine.deObject, conversationClockSystem, conversationStartTime, false);
                 const timeMarkDetailed = timeMark === "Now" ? "right now" : "at " + timeMark;
 
                 const characterName = getNameIdentificationForOneCharacterTowardsAnotherOnlyName(engine.deObject, character, character);

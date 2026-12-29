@@ -1,4 +1,3 @@
-import { dateFromSeconds, formatCosmicTime } from '../../../../engine/util/time.js';
 import { sharedStyles, characterTagStyles } from './shared-styles.js';
 import '../../world-image.js';
 import './tooltip.js';
@@ -182,8 +181,6 @@ section[hidden] { display: none; }
         section.hidden = !perspective;
         if (!perspective) { this.displayData = null; return; }
         const self = perspective.self;
-        const time = perspective.timeOfPerspective.time;
-        const date = dateFromSeconds(time);
         this.setDisplayData({
             userId: perspective.ownId,
             userName: perspective.ownName,
@@ -191,9 +188,7 @@ section[hidden] { display: none; }
             profileImage: getCharacterPortrait(self),
             location: perspective.ownLocationName,
             locationSlot: perspective.ownLocationSlotName,
-            dateTime: Number.isFinite(date.getTime()) ? date.toLocaleString('en-US', {
-                hour: '2-digit', minute: '2-digit', second: '2-digit', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
-            }) : formatCosmicTime(time),
+            dateTime: [perspective.formattedDateTimeOfPerspective, perspective.formattedTimeOfTheDay].filter(Boolean).join(' · '),
             weather: perspective.ownLocation.weatherName,
             states: self.states,
         });

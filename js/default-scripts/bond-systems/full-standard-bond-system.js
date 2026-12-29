@@ -160,10 +160,10 @@
  *     denyFamilyRomanticInterest: boolean,
  *     startsWithStrangersAt: "positive" | "neutral" | "negative",
  *     attractionBias: "none" | "light" | "moderate" | "strong",
- *     forgetThresholdOnceDays?: number,
- *     forgetThresholdSometimesDays?: number,
- *     forgetThresholdOftenDays?: number,
- *     forgetThresholdAllTheTimeDays?: number,
+ *     forgetThresholdOnceSeconds?: number,
+ *     forgetThresholdSometimesSeconds?: number,
+ *     forgetThresholdOftenSeconds?: number,
+ *     forgetThresholdAllTheTimeSeconds?: number,
  * }} FSSOptions
  */
 
@@ -179,13 +179,11 @@
  *     reason: string;
  *     time: DETimeDescription;
  * }>} accumulatedShifts
- * @param {number} forgetThresholdOnceDays
- * @param {number} forgetThresholdSometimesDays
- * @param {number} forgetThresholdOftenDays
- * @param {number} forgetThresholdAllTheTimeDays
+ * @param {FSSOptions} options
+ * @param {number} dayLengthInSeconds
  * @returns {Record<string, FSSShiftDigest>}
  */
-function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts, forgetThresholdOnceDays, forgetThresholdSometimesDays, forgetThresholdOftenDays, forgetThresholdAllTheTimeDays) {
+function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts, options, dayLengthInSeconds) {
     /** @type {Map<string, {count: number, lastTime: bigint}>} */
     const occurrences = new Map();
     for (const shift of accumulatedShifts) {
@@ -201,8 +199,6 @@ function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts,
         }
     }
 
-    // TODOTIMEFIX (we assumed gregorian here)
-
     /** @type {ReturnType<typeof processAccumulatedShiftIntoDigestibleInformation>} */
     const digest = Object.create(null);
     const exactCounts = /** @type {const} */ (["once", "twice", "three times"]);
@@ -210,21 +206,24 @@ function processAccumulatedShiftIntoDigestibleInformation(DE, accumulatedShifts,
     for (const [reason, { count, lastTime }] of occurrences) {
         /** @type {typeof digest[string]["recurrence"]} */
         let recurrence;
-        let thresholdDays;
+        // Retention stays fixed when travelling. Only the description uses local days.
+        let thresholdSeconds;
         if (count < 10) {
             recurrence = exactCounts[count - 1] ?? "sometimes";
-            thresholdDays = count === 1 ? forgetThresholdOnceDays : forgetThresholdSometimesDays;
+            thresholdSeconds = count === 1
+                ? options.forgetThresholdOnceSeconds ?? 1_209_600
+                : options.forgetThresholdSometimesSeconds ?? 2_592_000;
         } else if (count <= 20) {
             recurrence = "often";
-            thresholdDays = forgetThresholdOftenDays;
+            thresholdSeconds = options.forgetThresholdOftenSeconds ?? 7_776_000;
         } else {
             recurrence = "all the time";
-            thresholdDays = forgetThresholdAllTheTimeDays;
+            thresholdSeconds = options.forgetThresholdAllTheTimeSeconds ?? 31_536_000;
         }
 
-        const ageDays = Number(DE.currentTime.time - lastTime) / 86400;
-        if (ageDays > thresholdDays) continue;
-        const wholeDays = Math.max(0, Math.floor(ageDays));
+        const ageSeconds = Number(DE.currentTime.time - lastTime);
+        if (ageSeconds > thresholdSeconds) continue;
+        const wholeDays = Math.max(0, Math.floor(ageSeconds / dayLengthInSeconds));
         digest[reason] = { recurrence, timing: recentTiming[wholeDays] ?? "in the past" };
     }
     return digest;
@@ -509,7 +508,6 @@ function setup(DE, character, options) {
     /**
      * @param {DECompleteCharacterReference} char
      * @param {DECompleteCharacterReference} other
-     * @returns {Promise<FSSSocialActionInfo>}
      */
     async function getSocialActionInfo(char, other) {
         const { location } = await DE.database.getCharacterLocationAndLocationSlot(char.id);
@@ -559,7 +557,8 @@ function setup(DE, character, options) {
             believesDead,
         };
 
-        return info;
+        const dayLengthInSeconds = locationRef?.clockSystem?.dayLengthInSeconds ?? DE.world.clockSystem?.dayLengthInSeconds ?? 86_400;
+        return { info, dayLengthInSeconds };
     }
 
     forcedCharacterWithBonds.bondSystem = {
@@ -759,7 +758,7 @@ function setup(DE, character, options) {
             ],
         },
         takesNotice: async (bond, char, other) => {
-            const info = await getSocialActionInfo(char, other);
+            const { info } = await getSocialActionInfo(char, other);
             for (const definition of activeDefinitions(bond)) {
                 if (definition.noticesThemInACrowd?.(info)) return true;
             }
@@ -799,7 +798,7 @@ function setup(DE, character, options) {
         writeBond: async (bond, char, other) => {
             const existingBond = DE.utils.bonds.getBondTowards(char, other);
 
-            const info = await getSocialActionInfo(char, other);
+            const { info, dayLengthInSeconds } = await getSocialActionInfo(char, other);
 
             const otherFamilyRelation = DE.bonds[char.id]?.list.find(entry => entry.towards === other.id)?.seesAsFamilyRelation ?? null;
             const otherRelationshipName = DE.bonds[char.id]?.list.find(entry => entry.towards === other.id)?.relationshipNameOverride ?? (
@@ -960,8 +959,7 @@ function setup(DE, character, options) {
                 }
             }
 
-            const newAccumulatedShifts = processAccumulatedShiftIntoDigestibleInformation(DE, bond.accumulatedShifts,
-                options.forgetThresholdOnceDays ?? 14, options.forgetThresholdSometimesDays ?? 30, options.forgetThresholdOftenDays ?? 90, options.forgetThresholdAllTheTimeDays ?? 365);
+            const newAccumulatedShifts = processAccumulatedShiftIntoDigestibleInformation(DE, bond.accumulatedShifts, options, dayLengthInSeconds);
 
             const attractionReasoning = DE.utils.bonds.isAttractedToWithReasoning(char, other).reasoning;
 

@@ -2264,9 +2264,11 @@ ${identifierInstruction}`);
         }
 
         const locationClockSystem = DE.world.locations[options.locationId]?.clockSystem || DE.world.clockSystem;
-        const time = makeTimestamp(DE, locationClockSystem, options.time);
+        const time = makeTimestamp(DE, locationClockSystem, options.time, false);
+        const timeOfDay = locationClockSystem?.formatTimeOfTheDay(options.time.time);
 
         system += `\n\n# Time:\n\nThe current exact time is ${time}, do not assume that the characters know this.`;
+        if (timeOfDay) system += `\nThe local time of day is ${timeOfDay}.`;
 
         const locationId = options.locationId;
         const loc = DE.world.locations[locationId];
@@ -2422,9 +2424,12 @@ ${identifierInstruction}`);
         }
 
         const locationClockSystem = DE.world.locations[options.perspective.ownLocation.locationId]?.clockSystem || DE.world.clockSystem;
-        const time = makeTimestamp(DE, locationClockSystem, options.perspective.timeOfPerspective);
+        const time = makeTimestamp(DE, locationClockSystem, options.perspective.timeOfPerspective, false);
 
         system += `\n\n# Time:\n\nThe current exact time is ${time}, ${nameFormatted} needs to see it in a clock or remember from memory to know it.`;
+        if (options.perspective.formattedTimeOfTheDay) {
+            system += `\nThe local time of day is ${options.perspective.formattedTimeOfTheDay}.`;
+        }
 
         const locationName = options.perspective.ownLocationName;
         const locationDescription = options.perspective.ownLocation.description;

@@ -10,6 +10,7 @@ import { createItemNameFormatter, loadItemChildren } from './items.js';
 import {
     getNameIdentificationForOneCharacterTowardsAnother,
     getNameIdentificationForOneCharacterTowardsAnotherOnlyName,
+    makeTimestamp,
 } from './messages.js';
 import { getPerceivedItemLabel } from './visibility.js';
 import { nonNegativeSeconds } from './time.js';
@@ -247,6 +248,19 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
         rememberedCharacters: [],
         rememberedLocations: [],
         timeOfPerspective: { ...DE.currentTime },
+        formattedTimeOfPerspective: makeTimestamp(DE, location.clockSystem || DE.world.clockSystem, DE.currentTime, false, {
+            calendarType: "no",
+            clockType: "default",
+        }),
+        formattedDateOfPerspective: makeTimestamp(DE, location.clockSystem || DE.world.clockSystem, DE.currentTime, false, {
+            calendarType: "default",
+            clockType: "no",
+        }),
+        formattedDateTimeOfPerspective: makeTimestamp(DE, location.clockSystem || DE.world.clockSystem, DE.currentTime, false, {
+            calendarType: "default",
+            clockType: "default",
+        }),
+        formattedTimeOfTheDay: (location.clockSystem || DE.world.clockSystem)?.formatTimeOfTheDay(DE.currentTime.time) || "",
         changes: {
             timeForwards: { time: { inSeconds: 0n }, description: '0 seconds passed' },
             atNewLocation: { case: false, firstTime: false, description: '' },

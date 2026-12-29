@@ -39,7 +39,7 @@ export const commands = {
             const { location: locationId } = await engine.deObject.database.getCharacterLocationAndLocationSlot(engine.deObject.user);
             const location = locationId ? engine.deObject.world.locations[locationId] : null;
             const clockSystem = location?.clockSystem || engine.deObject.world.clockSystem;
-            return `Current world time is: ${makeTimestamp(engine.deObject, clockSystem, time)}`;
+            return `Current world time is: ${makeTimestamp(engine.deObject, clockSystem, time, false)}`;
         },
         help: "Displays the current world time.",
         cheat: false,
