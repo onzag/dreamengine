@@ -1421,7 +1421,17 @@ export async function getInternalDescriptionOfCharacter(deObject, characterId, p
     });
 
     if (!lastBio || lastBio.results.length === 0 || !(lastBio.results[0].content.trim())) {
-        finalResult.bio = `${selfName} existance just began, before there was nothing but the void; suddenly, ${selfName} came into being.`;
+        const startExistingTime = deObject.initialTime.time;
+        const currentTime = deObject.currentTime.time;
+        const timeSinceStartExisting = currentTime - startExistingTime;
+        if (timeSinceStartExisting <= 10n) {
+            finalResult.bio = `${selfName} existance just began, before there was nothing but the void; suddenly, ${selfName} came into being.`;
+        } else {
+            const characterExactLocation = await deObject.database.getCharacterLocationAndLocationSlot(character.id);
+            const locationClockSystem = deObject.world.locations[characterExactLocation.location || ""].clockSystem || deObject.world.clockSystem;
+            const timeAgo = locationClockSystem?.formatAgo(timeSinceStartExisting) || `${timeSinceStartExisting} seconds`;
+            finalResult.bio = `${selfName} existance began ${timeAgo}, before there was nothing but the void; then, ${selfName} came into being.`;
+        }
     } else {
         finalResult.bio = lastBio.results[0].content;
     }
