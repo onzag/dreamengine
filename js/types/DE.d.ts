@@ -1135,6 +1135,10 @@ declare interface DECharacterMemorySystem {
          * Their memories are gone but they remember a friendship or enemyship with the character, they may not remember the character's name or face but they remember that they are friends or enemies
          */
         noMemoriesButBond: DEStringTemplateCharAndOther;
+        speciesBecomesCommonAfterNInteractions: number;
+        speciesFirstContact: DEStringTemplateCharAndOther;
+        speciesSubsequentEarlyContact: DEStringTemplateCharAndOther;
+        speciesSubsequentLaterContact: DEStringTemplateCharAndOther;
     }
 }
 
@@ -4291,6 +4295,12 @@ declare interface DEPerspectiveCharacter {
      * Relationship between our own character and this character
      */
     relationship: DEPerspectiveCharacterRelationship;
+
+    /**
+     * Outstanding information about the character that is in perspective at that moment in time, useful to inject in the prompt
+     * as outstanding information
+     */
+    outstandingInfo: string[];
 }
 
 declare interface DEPerspectiveCharacterRelationship {
@@ -4512,6 +4522,11 @@ declare interface DEItemInPerspective extends Omit<DEItem, "id"> {
      * and is affected by their attention
      */
     memory: DEPerspectiveMemory;
+    /**
+     * Outstanding information about the item that is in perspective at that moment in time, useful to inject in the prompt
+     * as outstanding information
+     */
+    outstandingInfo: string[];
 }
 
 declare interface DEPerspectiveMemory {
@@ -6237,8 +6252,10 @@ declare interface DEDatabaseSearchOptions {
      * Minimum average score across nonempty embedding rules. Defaults to the model's "strong" threshold.
      */
     embeddingMatchThreshold?: "strong" | "medium" | "weak";
-    /** Exact concept tag required on the memory. Intended primarily for construction. */
-    mustBeAbout?: string;
+    /** Exact concept tags that must all be present. */
+    mustHaveAllConceptTags?: string[];
+    /** Exact concept tags, at least one of which must be present. */
+    mustHaveAnyConceptTag?: string[];
     /** Exact tags that must all be present. Intended primarily for construction. */
     mustHaveAllTags?: string[];
     /** Exact tags, at least one of which must be present. Intended primarily for construction. */
@@ -6297,8 +6314,12 @@ declare interface DEDatabaseIndividualSearchOptions extends DEDatabaseSearchOpti
     lastLearned?: boolean;
 }
 
-declare interface DECollectiveMemory {
-    memoryId: string;
+declare type DEDatabaseIndividualCountOptions = Omit<DEDatabaseIndividualSearchOptions,
+    "mustConflict" | "mustComplement" | "conflictThreshold" | "complementThreshold" | "limitNLI" |
+    "limit" | "offset" | "lastLearned"
+>;
+
+declare type DECollectiveMemoryInput = DECollectiveMemoryDetails & ({
     /**
      * Events describe a character's experiences in the world at a given time.
      * A biography describes a character's origins or backstory. Characters can share
@@ -6308,8 +6329,20 @@ declare interface DECollectiveMemory {
     memoryType: "belief" | "event" | "biography" | "recap";
     /** Use {{char}} to refer to the character who receives this memory. */
     content: string;
-    /** Only beliefs have concept tags. Use an empty array for other types. */
+    /** Belief concepts. Use an empty array for events, biographies and recaps. */
     conceptTags: string[];
+    intelligence: number;
+} | {
+    /** Encounters with one species, optionally grouped by location, time and participants. */
+    memoryType: "species-contact";
+    /** Number of encounters as a numeric string. Missing, blank or invalid numbers are treated as "1". */
+    content: string;
+    /** The single species encountered. */
+    conceptTags: [string];
+    intelligence?: never;
+});
+
+declare interface DECollectiveMemoryDetails {
     involvedCharacters: string[];
     tags: string[];
     locationId?: string;
@@ -6318,13 +6351,15 @@ declare interface DECollectiveMemory {
      * Optional freeform location name
      */
     locationName?: string;
-    /** Absolute event or recap time. A recap requires exactly one of the two timing fields. */
+    /** Absolute event, species contact or recap time. Only recaps require a time. */
     happenedTime?: DETimeDescription;
-    /** Event or recap offset in whole seconds, from a negative value before simulation start to zero at the start. */
+    /** Alternative to happenedTime for events, species contacts and recaps, in whole seconds at or before simulation start. */
     relativeHappenedTime?: bigint;
+    /** For species contacts, 1 minus the fraction of characters who experienced these encounters. */
     rareness: number;
-    intelligence: number;
 }
+
+declare type DECollectiveMemory = DECollectiveMemoryInput & { memoryId: string };
 
 declare interface DEIndividualMemoryBase {
     /** Character who holds this memory. */
@@ -6337,13 +6372,12 @@ declare interface DEIndividualMemoryBase {
     level: 1 | 2 | 3 | 4 | 5;
 }
 
-declare interface DEIndividualMemory extends DECollectiveMemory, DEIndividualMemoryBase {
-}
+declare type DEIndividualMemory = DECollectiveMemory & DEIndividualMemoryBase;
 
 /** The holder identifies the assignment. Only supplied personal details are changed. */
 declare type DEIndividualMemoryUpdate = Pick<DEIndividualMemoryBase, "characterId"> & Partial<DEIndividualMemoryBase>;
 
-declare interface DEDatabaseCollectiveMemorySearchResult extends DECollectiveMemory {
+declare type DEDatabaseCollectiveMemorySearchResult = DECollectiveMemory & {
     /**
      * Average embedding rule score from 0 to 1, or the fraction of requested tags
      * and concepts matched when there are no embedding rules. Defaults to 1.
@@ -6371,12 +6405,11 @@ declare interface DEDatabaseSearchResult<T> {
     postNLIResultsCount: number;
 }
 
-declare interface DEDatabaseIndividualMemorySearchResult extends DEDatabaseCollectiveMemorySearchResult, DEIndividualMemoryBase {
-}
+declare type DEDatabaseIndividualMemorySearchResult = DEDatabaseCollectiveMemorySearchResult & DEIndividualMemoryBase;
 
 declare interface DEDatabaseMemoryFns {
     /** Create a memory in the active transaction. Set noEmbedding to defer vector generation until rebuild. */
-    createCollectiveMemory(memory: Omit<DECollectiveMemory, "memoryId">, options?: { noEmbedding?: boolean }): Promise<string>;
+    createCollectiveMemory(memory: DECollectiveMemoryInput, options?: { noEmbedding?: boolean }): Promise<string>;
     /**
      * Update supplied fields in the active transaction. Explicit undefined clears an optional location field.
      * Only changed content regenerates the embedding. With noEmbedding, changed content clears it for rebuild.
@@ -6393,6 +6426,8 @@ declare interface DEDatabaseMemoryFns {
      * preserving search rank for ties. Evaluation stops at limitNLI matches.
      */
     searchIndividualMemory(charId: string, options: DEDatabaseIndividualSearchOptions): Promise<DEDatabaseSearchResult<DEDatabaseIndividualMemorySearchResult>>;
+    /** Count matching memories without fetching their contents or evaluating NLI. */
+    searchIndividualMemoryCountOnly(charId: string, options: DEDatabaseIndividualCountOptions): Promise<{ count: number }>;
     /** Search a collective memory from the collective mind */
     searchCollectiveMemory(options: DEDatabaseSearchOptions): Promise<DEDatabaseSearchResult<DEDatabaseCollectiveMemorySearchResult>>;
 }

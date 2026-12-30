@@ -191,7 +191,7 @@ export class BaseDataManager {
     }
 
     /**
-     * @param {Omit<DECollectiveMemory, "memoryId">} memory
+     * @param {DECollectiveMemoryInput} memory
      * @param {{ noEmbedding?: boolean }} [options]
      * @returns {Promise<string>}
      */
@@ -235,6 +235,15 @@ export class BaseDataManager {
      */
     async searchIndividualMemory(charId, options) {
         throw new Error("Individual memory search is not implemented.");
+    }
+
+    /**
+     * @param {string} charId
+     * @param {DEDatabaseIndividualCountOptions} options
+     * @returns {Promise<{ count: number }>}
+     */
+    async searchIndividualMemoryCountOnly(charId, options) {
+        throw new Error("Individual memory counting is not implemented.");
     }
 
     /**
@@ -783,6 +792,7 @@ export class BaseDataManager {
             assignMemoryToCharacter: this.assignMemoryToCharacter.bind(this),
             updateAssignedMemoryToCharacter: this.updateAssignedMemoryToCharacter.bind(this),
             searchIndividualMemory: this.searchIndividualMemory.bind(this),
+            searchIndividualMemoryCountOnly: this.searchIndividualMemoryCountOnly.bind(this),
             searchCollectiveMemory: this.searchCollectiveMemory.bind(this),
             getConversation: this.getConversation.bind(this),
             getPossibleLocationsCharKnowsAlikeTo: this.getPossibleLocationsCharKnowsAlikeTo.bind(this),

@@ -6,24 +6,27 @@ import { playCancelSound, playConfirmSound, playHoverSound, stopAllAmbiencesAndS
 
 const gregorian = gregorianClockSystem();
 const pageSize = 20;
-const memoryTypes = /** @type {const} */ (['belief', 'event', 'biography', 'recap']);
+const memoryTypes = /** @type {const} */ (['belief', 'event', 'biography', 'recap', 'species-contact']);
 const memoryLabels = {
     belief: 'Knowledge and Beliefs',
     event: 'Events',
     biography: 'Biographies',
     recap: 'Recaps',
+    'species-contact': 'Species contacts',
 };
 const memoryPurposes = {
     belief: '',
     event: 'Events describe what a character experienced in the world at a given time.',
     biography: 'A biography describes a character’s origins or backstory. Characters can share a biography. As the story progresses, updates can branch it into individual histories.',
     recap: 'A recap describes a specific memory of the past held by a character or group of characters.',
+    'species-contact': 'Record how many times characters encountered a species and where they saw it.',
 };
 const populationLabels = {
     belief: 'People who know this',
     event: '% of characters experienced this',
     biography: '% of characters receive this biography',
     recap: '% of characters receive this recap',
+    'species-contact': '% of characters experienced these encounters',
 };
 const timingOptions = [
     { value: 'calendar', label: 'Calendar date' },
@@ -88,7 +91,7 @@ function memoryCard(memory, term) {
     const card = document.createElement('article');
     card.tabIndex = 0;
     card.dataset.deAriaText = 'true';
-    if (memory.memoryType === 'belief' && memory.conceptTags.length) {
+    if (memory.conceptTags.length) {
         const heading = document.createElement('h3');
         heading.textContent = memory.conceptTags.join(', ');
         card.append(heading);
@@ -97,7 +100,7 @@ function memoryCard(memory, term) {
     const body = document.createElement('p');
     // Match SQLite's ASCII case folding and keep all user text literal.
     const fold = (/** @type {string} */ text) => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
-    const content = memory.content;
+    const content = memory.memoryType === 'species-contact' ? 'Encounters · ' + memory.content : memory.content;
     if (term) {
         const folded = fold(content);
         const needle = fold(term);
@@ -127,7 +130,7 @@ function memoryCard(memory, term) {
     population.textContent = memory.memoryType === 'belief' ? coverage + ' of people know this'
         : populationLabels[memory.memoryType].replace('%', coverage);
     details.append(population);
-    if (memory.memoryType !== 'event') {
+    if (memory.memoryType !== 'event' && memory.memoryType !== 'species-contact') {
         const intelligence = document.createElement('div');
         intelligence.textContent = intelligenceLevel(memory.intelligence).label;
         details.append(intelligence);
@@ -144,7 +147,7 @@ function memoryCard(memory, term) {
         }
         details.append(time);
     }
-    if (memory.memoryType === 'event' && memory.involvedCharacters.length) {
+    if (memory.involvedCharacters.length) {
         const characters = document.createElement('div');
         characters.textContent = 'Characters · ' + memory.involvedCharacters.join(', ');
         details.append(characters);
@@ -385,10 +388,11 @@ class MemoryWizard extends HTMLElement {
         const memoryType = memory?.memoryType ?? this.type;
         const isEvent = memoryType === 'event';
         const isRecap = memoryType === 'recap';
-        const hasTiming = isEvent || isRecap;
-        const timingLabel = isRecap ? 'Recap' : 'Event';
+        const isContact = memoryType === 'species-contact';
+        const hasTiming = isEvent || isRecap || isContact;
+        const timingLabel = isRecap ? 'Recap' : isContact ? 'Encounter' : 'Event';
         const timeChoices = timingOptions.filter(option => !isRecap || option.value !== 'none');
-        const defaultRareness = isEvent ? 1 : 0;
+        const defaultRareness = isEvent || isContact ? 1 : 0;
         const dialog = document.createElement('app-dialog');
         dialog.setAttribute('dialog-title', (memory ? 'Edit ' : 'New ') + memoryType);
         dialog.setAttribute('confirmation', 'true');
@@ -396,14 +400,17 @@ class MemoryWizard extends HTMLElement {
         dialog.setAttribute('cancel-text', 'Cancel');
         dialog.innerHTML = `
             <div style="width:min(72vh, 58vw)">
-                <app-overlay-input label="Content" aria-key="m" multiline="true" input-placeholder="Write the memory here. Use {{char}} to refer to the character who receives it."></app-overlay-input>
+                ${isContact ? `
+                    <app-overlay-input id="concepts" label="Species" aria-key="o" input-placeholder="One species"></app-overlay-input>
+                    <app-overlay-input label="Encounter count" aria-key="m" input-placeholder="Blank or invalid numbers count as 1"></app-overlay-input>
+                ` : '<app-overlay-input label="Content" aria-key="m" multiline="true" input-placeholder="Write the memory here. Use {{char}} to refer to the character who receives it."></app-overlay-input>'}
                 ${memoryType === 'belief' ? '<app-overlay-input id="concepts" label="Concepts" aria-key="o" input-placeholder="Comma-separated titles"></app-overlay-input>' : ''}
                 <app-overlay-input label="Tags" aria-key="t" input-placeholder="Comma-separated tags"></app-overlay-input>
                 <app-overlay-input id="population" label="${populationLabels[memoryType]}"
                     aria-key="r" input-type="number" input-is-percentage="true"
                     input-default-value="${1 - (memory?.rareness ?? defaultRareness)}"
                     input-number-min="0" input-number-max="100" input-number-step="any"></app-overlay-input>
-                ${isEvent ? `
+                ${isEvent || isContact ? `
                     <p id="anonymity-note" role="status" hidden>Make sure your memory is anonymous and doesn't include character details nor their &lt;id:name&gt;</p>
                     <app-overlay-input label="Involved characters" aria-key="i" input-placeholder="Comma-separated IDs"></app-overlay-input>
                     <app-overlay-input label="Location ID" aria-key="l" input-placeholder="Optional"></app-overlay-input>
@@ -435,7 +442,7 @@ class MemoryWizard extends HTMLElement {
                             (60 seconds per minute, 60 minutes per hour, 24 hours per day). Months use 30 Earth days and years use 365.</p>
                     </div>
                 ` : ''}
-                ${isEvent ? '' : `
+                ${isEvent || isContact ? '' : `
                     <app-overlay-select id="intelligence" label="Intelligence required"
                         input-default-value="${intelligenceLevel(memory?.intelligence ?? 0).value}"
                         input-options='${JSON.stringify(intelligenceLevels.map(level => String(level.value)))}'
@@ -502,7 +509,12 @@ class MemoryWizard extends HTMLElement {
         });
         dialog.addEventListener('confirm', async () => {
             if (dialog.inert || this.busy) return;
-            if (!content.getValue().trim()) {
+            if (isContact && !concepts?.getValue().trim()) {
+                warning.textContent = 'Enter the species encountered.';
+                warning.scrollIntoView({ block: 'nearest' });
+                return;
+            }
+            if (!isContact && !content.getValue().trim()) {
                 warning.textContent = 'Enter memory content.';
                 warning.scrollIntoView({ block: 'nearest' });
                 return;
@@ -546,16 +558,14 @@ class MemoryWizard extends HTMLElement {
             try {
                 await this.transaction(async () => {
                     const fields = {
-                        memoryType,
                         content: content.getValue().trim(),
-                        conceptTags: list(concepts?.getValue() ?? ''),
+                        conceptTags: isContact ? [concepts?.getValue().trim() ?? ''] : list(concepts?.getValue() ?? ''),
                         tags: list(tags.getValue()),
                         involvedCharacters: list(characters?.getValue() ?? ''),
                         locationId: location?.getValue().trim() || undefined,
                         locationSlotId: slot?.getValue().trim() || undefined,
                         locationName: name?.getValue().trim() || undefined,
                         rareness: 1 - populationFraction,
-                        intelligence: Number(intelligenceValue ?? 0),
                         happenedTime,
                         relativeHappenedTime,
                     };
@@ -565,15 +575,16 @@ class MemoryWizard extends HTMLElement {
                         /** @type {Partial<Omit<DECollectiveMemory, 'memoryId'>>} */
                         const changes = Object.fromEntries(changed.map(key => [key, fields[key]]));
                         if (populationFraction !== initialPopulationFraction) changes.rareness = fields.rareness;
-                        if (isEvent || intelligenceValue !== initialIntelligence) changes.intelligence = fields.intelligence;
-                        if (memoryType !== 'belief' && memory.conceptTags.length) changes.conceptTags = [];
+                        if (isEvent || intelligenceValue !== initialIntelligence) changes.intelligence = Number(intelligenceValue ?? 0);
                         if (hasTiming) {
                             if (timestamp !== memory.happenedTime?.time) changes.happenedTime = happenedTime;
                             if (relativeHappenedTime !== memory.relativeHappenedTime) changes.relativeHappenedTime = relativeHappenedTime;
                         }
                         await this.bridge.updateCollectiveMemory(memory.memoryId, changes, { noEmbedding: true });
                     } else {
-                        await this.bridge.createCollectiveMemory(fields, { noEmbedding: true });
+                        await this.bridge.createCollectiveMemory(memoryType === 'species-contact'
+                            ? { ...fields, memoryType, conceptTags: [fields.conceptTags[0]] }
+                            : { ...fields, memoryType, intelligence: Number(intelligenceValue ?? 0) }, { noEmbedding: true });
                     }
                 });
                 dialog.remove();

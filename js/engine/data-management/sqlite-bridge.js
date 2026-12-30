@@ -1,6 +1,6 @@
 import { extractTextFromNarration } from "../util/narration-and-dialogue.js";
 import { BaseDataManager } from "./base.js";
-import { buildMemorySearch, collectiveResult, embeddingRules, filterByNLI, individualResult } from "./sqlite-search-query-builder.js";
+import { buildMemorySearch, collectiveResult, embeddingRules, filterByNLI, individualResult, speciesContactContent } from "./sqlite-search-query-builder.js";
 
 const embeddingQueryBatchSize = 128;
 
@@ -209,7 +209,7 @@ function itemDocument(item) {
 
 const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory (
     memory_id INTEGER PRIMARY KEY,
-    memory_type TEXT NOT NULL CHECK (memory_type IN ('belief', 'event', 'biography', 'recap')),
+    memory_type TEXT NOT NULL CHECK (memory_type IN ('belief', 'event', 'biography', 'recap', 'species-contact')),
     content_raw TEXT NOT NULL,
     embedding BLOB,
     embedding_model TEXT,
@@ -224,12 +224,17 @@ const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory 
     tags TEXT NOT NULL DEFAULT '[]' CHECK (json_type(tags) = 'array'),
     source_block_id TEXT,
     rareness REAL NOT NULL CHECK (rareness >= 0 AND rareness <= 1),
-    intelligence REAL NOT NULL CHECK (intelligence >= 0 AND intelligence <= 1),
+    intelligence REAL CHECK (intelligence BETWEEN 0 AND 1),
+    CHECK ((memory_type = 'species-contact') = (intelligence IS NULL)),
     CHECK (happened_time IS NULL OR relative_happened_time IS NULL),
-    CHECK (memory_type = 'belief' OR json_array_length(concept_tags) = 0),
+    CHECK (CASE memory_type
+        WHEN 'belief' THEN 1
+        WHEN 'species-contact' THEN json_array_length(concept_tags) = 1
+            AND json_type(concept_tags, '$[0]') = 'text' AND length(trim(json_extract(concept_tags, '$[0]'))) > 0
+        ELSE json_array_length(concept_tags) = 0 END),
     CHECK (memory_type NOT IN ('biography', 'recap') OR
         (json_array_length(involved_characters) = 0 AND location_id IS NULL AND location_slot_id IS NULL AND location_name IS NULL)),
-    CHECK (memory_type IN ('event', 'recap') OR (happened_time IS NULL AND relative_happened_time IS NULL)),
+    CHECK (memory_type IN ('event', 'recap', 'species-contact') OR (happened_time IS NULL AND relative_happened_time IS NULL)),
     CHECK (memory_type <> 'recap' OR happened_time IS NOT NULL OR relative_happened_time IS NOT NULL)
 )`;
 
@@ -1038,14 +1043,16 @@ export class SQLiteBridge extends BaseDataManager {
     }
 
     /**
-     * @param {Omit<DECollectiveMemory, "memoryId">} memory
+     * @param {DECollectiveMemoryInput} memory
      * @param {{ noEmbedding?: boolean }} [options]
      * @returns {Promise<string>}
      */
     async createCollectiveMemory(memory, options) {
         return this.withTransactionalWrite(async id => {
-            const content = memory.content;
-            const { embedding, embedding_model } = await this.#memoryEmbedding(content, options);
+            const contact = memory.memoryType === "species-contact";
+            const content = contact ? speciesContactContent(memory.content) : memory.content;
+            const { embedding, embedding_model } = contact
+                ? { embedding: null, embedding_model: null } : await this.#memoryEmbedding(content, options);
             const [row] = await this.databaseController.runQuery(id, `
                 INSERT INTO collective_memory (
                     memory_type, content_raw, concept_tags, involved_characters, tags,
@@ -1059,7 +1066,7 @@ export class SQLiteBridge extends BaseDataManager {
                 memory.locationId ?? null, memory.locationSlotId ?? null, memory.locationName ?? null,
                 embedding, embedding_model,
                 memory.rareness,
-                memory.intelligence,
+                contact ? null : memory.intelligence,
                 memory.happenedTime ? sqlSeconds(memory.happenedTime.time) : null,
                 memory.relativeHappenedTime == null ? null : sqlSeconds(memory.relativeHappenedTime),
             ]);
@@ -1084,19 +1091,21 @@ export class SQLiteBridge extends BaseDataManager {
                 location_slot_id: "locationSlotId" in memory ? memory.locationSlotId ?? null : undefined,
                 location_name: "locationName" in memory ? memory.locationName ?? null : undefined,
                 rareness: memory.rareness,
-                intelligence: memory.intelligence,
+                intelligence: memory.memoryType === "species-contact" ? null : memory.intelligence,
                 // Switching time modes clears the other column in the same update.
                 happened_time: "happenedTime" in memory || relativeHappenedTime != null
                     ? (happenedTime ? sqlSeconds(happenedTime.time) : null) : undefined,
                 relative_happened_time: "relativeHappenedTime" in memory || happenedTime != null
                     ? (relativeHappenedTime == null ? null : sqlSeconds(relativeHappenedTime)) : undefined,
             };
-            const content = memory.content;
-            if (content !== undefined) {
+            if (memory.content !== undefined || memory.memoryType !== undefined) {
                 const [stored] = await this.databaseController.runQuery(id,
-                    "SELECT content_raw FROM collective_memory WHERE memory_id = ?", [memoryId]);
+                    "SELECT memory_type, content_raw FROM collective_memory WHERE memory_id = ?", [memoryId]);
                 if (!stored) throw new Error("Memory not found.");
-                if (stored.content_raw !== content) {
+                const content = memory.content ?? stored.content_raw;
+                if ((memory.memoryType ?? stored.memory_type) === "species-contact") {
+                    Object.assign(fields, { content_raw: speciesContactContent(content), embedding: null, embedding_model: null });
+                } else if (stored.content_raw !== content || stored.memory_type === "species-contact") {
                     Object.assign(fields, { content_raw: content }, await this.#memoryEmbedding(content, options));
                 }
             }
@@ -1175,6 +1184,39 @@ export class SQLiteBridge extends BaseDataManager {
         });
     }
 
+    /** @param {string} charId @param {DEDatabaseIndividualCountOptions} options */
+    async searchIndividualMemoryCountOnly(charId, options) {
+        if (!this.engine) throw new Error("Engine is not available.");
+        if (typeof charId !== "string") throw new TypeError("Individual memory search requires a character ID.");
+        const [{ count }] = await this.#queryMemory(options, charId, true);
+        return { count: Number(count) };
+    }
+
+    /**
+     * @param {DEDatabaseIndividualSearchOptions | DEDatabaseIndividualCountOptions} options
+     * @param {string | undefined} charId
+     * @param {boolean} countOnly
+     */
+    async #queryMemory(options, charId, countOnly) {
+        const adapter = this.engine?.inferenceAdapter;
+        const rules = embeddingRules(options);
+        return this.withDatabase(async id => {
+            let embedding;
+            if (rules.length) {
+                const model = adapter?.getEmbeddingModelName();
+                if (!adapter || !model) throw new Error("Embedding model is not available.");
+                const threshold = adapter.getEmbeddingRanges()[options.embeddingMatchThreshold ?? "strong"];
+                const vectors = await this.getEmbedding(rules.flatMap(rule => rule.texts));
+                if (adapter !== this.engine?.inferenceAdapter || model !== adapter.getEmbeddingModelName()) {
+                    throw new Error("Embedding model changed during memory search.");
+                }
+                embedding = { rules, model, threshold, vectors: vectors.map(encodeEmbedding) };
+            }
+            const { sql, params } = buildMemorySearch(options, charId, embedding, countOnly);
+            return this.databaseController.runQuery(id, sql, params);
+        });
+    }
+
     /**
      * @template {DEDatabaseCollectiveMemorySearchResult} T
      * @param {DEDatabaseIndividualSearchOptions} options
@@ -1192,22 +1234,7 @@ export class SQLiteBridge extends BaseDataManager {
             options = { ...options, limit: 1 };
         }
         const adapter = this.engine?.inferenceAdapter;
-        const rules = embeddingRules(options);
-        const rows = await this.withDatabase(async id => {
-            let embedding;
-            if (rules.length) {
-                const model = adapter?.getEmbeddingModelName();
-                if (!adapter || !model) throw new Error("Embedding model is not available.");
-                const threshold = adapter.getEmbeddingRanges()[options.embeddingMatchThreshold ?? "strong"];
-                const vectors = await this.getEmbedding(rules.flatMap(rule => rule.texts));
-                if (adapter !== this.engine?.inferenceAdapter || model !== adapter.getEmbeddingModelName()) {
-                    throw new Error("Embedding model changed during memory search.");
-                }
-                embedding = { rules, model, threshold, vectors: vectors.map(encodeEmbedding) };
-            }
-            const { sql, params } = buildMemorySearch(options, charId, embedding);
-            return this.databaseController.runQuery(id, sql, params);
-        });
+        const rows = await this.#queryMemory(options, charId, false);
 
         // The extra row indicates another page and must never reach the classifier.
         const potentiallyMoreResultsAvailable = rows.length > options.limit;
@@ -1235,7 +1262,7 @@ export class SQLiteBridge extends BaseDataManager {
         const model = this.engine.inferenceAdapter?.getEmbeddingModelName();
         if (!model) return;
 
-        const pending = "(embedding_model IS NOT ? OR embedding IS NULL)";
+        const pending = "memory_type <> 'species-contact' AND (embedding_model IS NOT ? OR embedding IS NULL)";
         const [{ total }] = await this.databaseController.runQuery(databaseId,
             `SELECT COUNT(*) AS total FROM collective_memory WHERE ${pending}`, [model]);
         const outOf = Math.ceil(total / embeddingQueryBatchSize);

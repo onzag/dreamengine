@@ -714,6 +714,11 @@ async function buildPerspectiveCharacter(
         throw new Error(`Character state for ${observerId} not found.`);
     }
 
+    /**
+     * @type {string[] | null}
+     */
+    const outstandingInfo = [];
+
     const isSelf = targetId === observerId;
 
     const bond = DE.utils.bonds.getBondTowards(observerId, targetId);
@@ -1002,6 +1007,62 @@ async function buildPerspectiveCharacter(
         }
     }
 
+    if (perception.canTellSpecies) {
+        const knowsSpecies = await DE.database.searchIndividualMemory(targetId, {
+            type: "species-contact",
+            mustHaveAllConceptTags: [target.species],
+            limit: observer.memorySystem.interactions.speciesBecomesCommonAfterNInteractions,
+            offset: 0,
+        });
+
+        const knowsSpeciesName = await DE.database.searchIndividualMemoryCountOnly(targetId, {
+            type: "belief",
+            mustHaveAnyConceptTag: [`species:${target.species}`, target.species],
+        });
+
+        let count = 0;
+        for (const memory of knowsSpecies.results) {
+            count += Number(memory.content) ?? 1;
+        }
+
+        const keepInMindTheyDontKnowSpeciesName = knowsSpeciesName.count === 0 ? `. Keep in mind that ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} doesn't know even the ${target.species} word.` : ".";
+        const otherRelationship = bond.relationshipNameOverride || (observer.bondSystem.relationshipName ? await observer.bondSystem.relationshipName(bond.bondValue, observer, target) : null);
+
+        if (count === 0 || count === 1) {
+            const behaviourlike = typeof target.memorySystem.interactions.speciesFirstContact === "string" ? target.memorySystem.interactions.speciesFirstContact : (
+                await target.memorySystem.interactions.speciesFirstContact({
+                    char: target,
+                    other: observer,
+                    otherFamilyRelation: bond.seesAsFamilyRelation,
+                    otherRelationship,
+                })
+            );
+            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has never seen such creature before${keepInMindTheyDontKnowSpeciesName}${behaviourlike}`);
+        } else if (count <= observer.memorySystem.interactions.speciesBecomesCommonAfterNInteractions * 0.25) {
+            const behaviourlike = typeof target.memorySystem.interactions.speciesSubsequentEarlyContact === "string" ? target.memorySystem.interactions.speciesSubsequentEarlyContact : (
+                await target.memorySystem.interactions.speciesSubsequentEarlyContact({
+                    char: target,
+                    other: observer,
+                    otherFamilyRelation: bond.seesAsFamilyRelation,
+                    otherRelationship,
+                })
+            );
+            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around ${count} times before, but not enough to be familiar with them${keepInMindTheyDontKnowSpeciesName}${behaviourlike}`);
+        } else if (count < observer.memorySystem.interactions.speciesBecomesCommonAfterNInteractions) {
+            const behaviourlike = typeof target.memorySystem.interactions.speciesSubsequentLaterContact === "string" ? target.memorySystem.interactions.speciesSubsequentLaterContact : (
+                await target.memorySystem.interactions.speciesSubsequentLaterContact({
+                    char: target,
+                    other: observer,
+                    otherFamilyRelation: bond.seesAsFamilyRelation,
+                    otherRelationship,
+                })
+            );
+            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around ${count} times before, but not enough to be familiar with them${keepInMindTheyDontKnowSpeciesName}${behaviourlike}`);
+        } else if (knowsSpeciesName.count === 0) {
+            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around plenty of times before, but somehow they still don't know their species name`);
+        }
+    }
+
     const memorability = observer.bondSystem.establishMemorability(bond, {
         char: observer,
         mentionedNTimesInLastMessage: countIdentifierMentions(relatedConversationMessage, targetId),
@@ -1069,6 +1130,7 @@ async function buildPerspectiveCharacter(
         missingCarryingOtherCharacters: canTellOtherCarriedCharacters ? [...carriedCharacters, ...missingCarriedCharacters] : [],
         states: states,
         relationship: await buildPerspectiveRelationship(DE, observer, target, bond),
+        outstandingInfo,
     };
 }
 
@@ -1311,6 +1373,7 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
             canTellTheirWeight: perception.canTellTheirWeight,
             missingContainingCharacters: [],
             missingOntopCharacters: [],
+            outstandingInfo: [],
         };
 
         // When the observer cannot discern the exact item, obscure identifying detail the same way

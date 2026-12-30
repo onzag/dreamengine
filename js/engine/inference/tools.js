@@ -34,8 +34,30 @@ export function getToolsForPerspective(DE, perspective) {
     const character = DE.characters[perspective.ownId];
     const characterNameFormatted = `<${perspective.ownId}:${perspective.ownNameDefinite}>`;
     return {
+        // check_knowledge_of_species: {
+        //     description: "Check if " + characterNameFormatted + " knows about a specific species.",
+        //     parameters: {
+        //         "species": {
+        //             type: "string",
+        //             description: "The species to check the character's knowledge about"
+        //         },
+        //     },
+        // },
+        // check_knowledge_of: {
+        //     description: "Check if " + characterNameFormatted + " knows about a specific topic, concept or item. Use this tool to verify the character's knowledge before asking them to provide information or perform actions related to that topic.",
+        //     parameters: {
+        //         "topics": {
+        //             type: "array",
+        //             description: "The topics or concepts to check the character's knowledge about"
+        //         },
+        //         "items": {
+        //             type: "array",
+        //             description: "The items to check the character's knowledge about",
+        //         },
+        //     }
+        // },
         search_in_memory: {
-            description: "Search the memory of " + characterNameFormatted + " for relevant information about the story, characters, or beliefs. Use this tool to retrieve information that can inform your next action or response, to search about a character use the optimized search_in_memory_about_character tool instead.",
+            description: "Search the memory of " + characterNameFormatted + " for relevant information about the story or beliefs. Use this tool to retrieve information that can inform your next action or response, to search about a character use the optimized search_in_memory_about_character tool instead.",
             parameters: {
                 "query": {
                     type: "string",

@@ -2,7 +2,7 @@
 
 /**
  * Each active rule has equal weight regardless of its number of query texts.
- * @param {DEDatabaseSearchOptions} options
+ * @param {DEDatabaseSearchOptions | DEDatabaseIndividualCountOptions} options
  */
 export function embeddingRules(options) {
     return [
@@ -39,11 +39,12 @@ function embeddingScore(search) {
 }
 
 /**
- * @param {DEDatabaseIndividualSearchOptions} options
+ * @param {DEDatabaseIndividualSearchOptions | DEDatabaseIndividualCountOptions} options
  * @param {string | undefined} charId
  * @param {EmbeddingSearch | undefined} embedding
+ * @param {boolean} [countOnly]
  */
-export function buildMemorySearch(options, charId, embedding) {
+export function buildMemorySearch(options, charId, embedding, countOnly = false) {
     const filters = ["m.memory_type = ?"];
     /** @type {(string | number)[]} */
     const params = [options.type];
@@ -76,10 +77,6 @@ export function buildMemorySearch(options, charId, embedding) {
         filters.push("m.location_slot_id = ?");
         params.push(options.locationSlotId);
     }
-    if (options.mustBeAbout !== undefined) {
-        filters.push("EXISTS (SELECT 1 FROM json_each(m.concept_tags) WHERE value = ?)");
-        params.push(options.mustBeAbout);
-    }
 
     // EXCEPT is empty exactly when the stored array contains every requested value.
     if (options.charIdsMustBeInvolved?.length) {
@@ -87,15 +84,22 @@ export function buildMemorySearch(options, charId, embedding) {
             EXCEPT SELECT value FROM json_each(m.involved_characters))`);
         params.push(JSON.stringify(options.charIdsMustBeInvolved));
     }
-    if (options.mustHaveAllTags?.length) {
-        filters.push(`NOT EXISTS (SELECT value FROM json_each(?)
-            EXCEPT SELECT value FROM json_each(m.tags))`);
-        params.push(JSON.stringify(options.mustHaveAllTags));
-    }
-    if (options.mustHaveAnyTags?.length) {
-        filters.push(`EXISTS (SELECT value FROM json_each(?)
-            INTERSECT SELECT value FROM json_each(m.tags))`);
-        params.push(JSON.stringify(options.mustHaveAnyTags));
+    const tagGroups = [
+        { column: "m.tags", all: options.mustHaveAllTags, any: options.mustHaveAnyTags },
+        { column: "m.concept_tags", all: options.mustHaveAllConceptTags, any: options.mustHaveAnyConceptTag },
+    ];
+    const rankByTags = tagGroups.some(group => group.any?.length);
+    for (const { column, all, any } of tagGroups) {
+        if (all?.length) {
+            filters.push(`NOT EXISTS (SELECT value FROM json_each(?)
+                EXCEPT SELECT value FROM json_each(${column}))`);
+            params.push(JSON.stringify(all));
+        }
+        if (any?.length) {
+            filters.push(`EXISTS (SELECT value FROM json_each(?)
+                INTERSECT SELECT value FROM json_each(${column}))`);
+            params.push(JSON.stringify(any));
+        }
     }
 
     // Score parameters occur before WHERE parameters in the statement.
@@ -108,26 +112,45 @@ export function buildMemorySearch(options, charId, embedding) {
         score = embeddingScore(embedding);
         scoreParams.push(...embedding.vectors);
         params.push(embedding.threshold);
-    } else if (options.mustHaveAnyTags?.length) {
-        // Required tags and the concept already matched. Only optional tags vary.
-        const tags = new Set([...(options.mustHaveAllTags ?? []), ...options.mustHaveAnyTags]);
-        const concept = Number(options.mustBeAbout !== undefined);
-        score = `(SELECT (count(*) + ${concept}) * 1.0 / ${tags.size + concept}
-            FROM (SELECT value FROM json_each(?) INTERSECT SELECT value FROM json_each(m.tags)))`;
-        scoreParams.push(JSON.stringify([...tags]));
+    } else if (rankByTags && !countOnly) {
+        // Count each requested tag once per column, including required matches.
+        const counts = [];
+        let total = 0;
+        for (const { column, all, any } of tagGroups) {
+            const tags = new Set([...(all ?? []), ...(any ?? [])]);
+            if (!tags.size) continue;
+            total += tags.size;
+            if (!any?.length) {
+                counts.push(String(tags.size));
+            } else {
+                counts.push(`(SELECT count(*) FROM (SELECT value FROM json_each(?)
+                    INTERSECT SELECT value FROM json_each(${column})))`);
+                scoreParams.push(JSON.stringify([...tags]));
+            }
+        }
+        score = `(${counts.join(" + ")}) * 1.0 / ${total}`;
     }
+
+    const source = `FROM collective_memory m
+            ${individual ? "JOIN collective_memory_holders h USING (memory_id)" : ""}
+            WHERE ${filters.join("\n              AND ")}`;
+    if (countOnly) {
+        const sql = embedding
+            ? `SELECT COUNT(*) AS count FROM (SELECT ${score} AS score ${source}) WHERE score >= ?`
+            : `SELECT COUNT(*) AS count ${source}`;
+        return { sql, params: [...scoreParams, ...params] };
+    }
+    if (!("limit" in options)) throw new Error("Memory result searches require pagination.");
 
     // Materialize vector scores once for thresholding and ranking. For unranked
     // reads SQLite can scan in ID order and stop as soon as the page is full.
-    const ranking = embedding || options.mustHaveAnyTags?.length ? "score DESC, memory_id" : "memory_id";
+    const ranking = embedding || rankByTags ? "score DESC, memory_id" : "memory_id";
     const lastLearned = individual && options.lastLearned;
     const sql = `
         WITH scored AS ${embedding ? "MATERIALIZED" : ""} (
             SELECT m.memory_id, ${score} AS score
                 ${individual ? ", h.character_id, h.confidence, h.acquired_from, h.learned_time, h.learned_at, h.learned_at_location_id, h.level" : ""}
-            FROM collective_memory m
-            ${individual ? "JOIN collective_memory_holders h USING (memory_id)" : ""}
-            WHERE ${filters.join("\n              AND ")}
+            ${source}
         ), page AS (
             SELECT * FROM scored
             ${embedding ? "WHERE score >= ?" : ""}
@@ -145,14 +168,21 @@ export function buildMemorySearch(options, charId, embedding) {
     return { sql, params: [...scoreParams, ...params, options.limit + 1, options.offset] };
 }
 
+/** @param {string} content */
+export function speciesContactContent(content) {
+    const value = String(content ?? "").trim();
+    return value && Number.isFinite(Number(value)) ? value : "1";
+}
+
 /**
  * @param {DEObject | null} deObject
  * @param {any} row
  * @param {DECompleteCharacterReference|null} emitterAndPerspective
  * @returns {Promise<DEDatabaseCollectiveMemorySearchResult>} */
 export async function collectiveResult(deObject, row, emitterAndPerspective) {
-    let resultContent = row.content;
-    if (deObject && emitterAndPerspective) {
+    const contact = row.memoryType === "species-contact";
+    let resultContent = contact ? speciesContactContent(row.content) : row.content;
+    if (!contact && deObject && emitterAndPerspective) {
         // this will convert script given ids into ids
         const parsedContent = await deObject.utils.narrationAndDialogue.parseNarration(row.content, emitterAndPerspective);
         const renderedContent = deObject.utils.narrationAndDialogue.renderNarration(parsedContent);
@@ -161,13 +191,13 @@ export async function collectiveResult(deObject, row, emitterAndPerspective) {
 
     return {
         memoryId: row.memoryId,
-        memoryType: row.memoryType,
+        ...(contact ? { memoryType: /** @type {const} */ ("species-contact") }
+            : { memoryType: row.memoryType, intelligence: row.intelligence }),
         content: resultContent,
         conceptTags: JSON.parse(row.concept_tags),
         involvedCharacters: JSON.parse(row.involved_characters),
         tags: JSON.parse(row.tags),
         rareness: row.rareness,
-        intelligence: row.intelligence,
         ...(row.location_id === null ? {} : { locationId: row.location_id }),
         ...(row.location_slot_id === null ? {} : { locationSlotId: row.location_slot_id }),
         ...(row.location_name === null ? {} : { locationName: row.location_name }),
