@@ -171,6 +171,14 @@ export function createCharacterFromUser(user) {
         speculativeness: 0,
         memorySystem: {
             interactions: {
+                speciesBecomesCommonAfterNInteractions: 20,
+                speciesFirstContact: "",
+                speciesSubsequentEarlyContact: "",
+                speciesSubsequentLaterContact: "",
+                itemBecomesCommonAfterNInteractions: 20,
+                itemFirstContact: "",
+                itemSubsequentEarlyContact: "",
+                itemSubsequentLaterContact: "",
                 fewMemories: "",
                 noMemories: "",
                 noMemoriesButBond: "",

@@ -1,6 +1,6 @@
 import { extractTextFromNarration } from "../util/narration-and-dialogue.js";
 import { BaseDataManager } from "./base.js";
-import { buildMemorySearch, collectiveResult, embeddingRules, filterByNLI, individualResult, speciesContactContent } from "./sqlite-search-query-builder.js";
+import { buildMemorySearch, collectiveResult, embeddingRules, filterByNLI, individualResult, contactContent, isContactMemory } from "./sqlite-search-query-builder.js";
 
 const embeddingQueryBatchSize = 128;
 
@@ -209,7 +209,7 @@ function itemDocument(item) {
 
 const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory (
     memory_id INTEGER PRIMARY KEY,
-    memory_type TEXT NOT NULL CHECK (memory_type IN ('belief', 'event', 'biography', 'recap', 'species-contact')),
+    memory_type TEXT NOT NULL CHECK (memory_type IN ('belief', 'event', 'biography', 'recap', 'species-contact', 'item-contact')),
     content_raw TEXT NOT NULL,
     embedding BLOB,
     embedding_model TEXT,
@@ -225,16 +225,16 @@ const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory 
     source_block_id TEXT,
     rareness REAL NOT NULL CHECK (rareness >= 0 AND rareness <= 1),
     intelligence REAL CHECK (intelligence BETWEEN 0 AND 1),
-    CHECK ((memory_type = 'species-contact') = (intelligence IS NULL)),
+    CHECK ((memory_type IN ('species-contact', 'item-contact')) = (intelligence IS NULL)),
     CHECK (happened_time IS NULL OR relative_happened_time IS NULL),
-    CHECK (CASE memory_type
-        WHEN 'belief' THEN 1
-        WHEN 'species-contact' THEN json_array_length(concept_tags) = 1
+    CHECK (CASE
+        WHEN memory_type = 'belief' THEN 1
+        WHEN memory_type IN ('species-contact', 'item-contact') THEN json_array_length(concept_tags) = 1
             AND json_type(concept_tags, '$[0]') = 'text' AND length(trim(json_extract(concept_tags, '$[0]'))) > 0
         ELSE json_array_length(concept_tags) = 0 END),
     CHECK (memory_type NOT IN ('biography', 'recap') OR
         (json_array_length(involved_characters) = 0 AND location_id IS NULL AND location_slot_id IS NULL AND location_name IS NULL)),
-    CHECK (memory_type IN ('event', 'recap', 'species-contact') OR (happened_time IS NULL AND relative_happened_time IS NULL)),
+    CHECK (memory_type IN ('event', 'recap', 'species-contact', 'item-contact') OR (happened_time IS NULL AND relative_happened_time IS NULL)),
     CHECK (memory_type <> 'recap' OR happened_time IS NOT NULL OR relative_happened_time IS NOT NULL)
 )`;
 
@@ -1049,8 +1049,8 @@ export class SQLiteBridge extends BaseDataManager {
      */
     async createCollectiveMemory(memory, options) {
         return this.withTransactionalWrite(async id => {
-            const contact = memory.memoryType === "species-contact";
-            const content = contact ? speciesContactContent(memory.content) : memory.content;
+            const contact = isContactMemory(memory.memoryType);
+            const content = contact ? contactContent(memory.content) : memory.content;
             const { embedding, embedding_model } = contact
                 ? { embedding: null, embedding_model: null } : await this.#memoryEmbedding(content, options);
             const [row] = await this.databaseController.runQuery(id, `
@@ -1091,7 +1091,7 @@ export class SQLiteBridge extends BaseDataManager {
                 location_slot_id: "locationSlotId" in memory ? memory.locationSlotId ?? null : undefined,
                 location_name: "locationName" in memory ? memory.locationName ?? null : undefined,
                 rareness: memory.rareness,
-                intelligence: memory.memoryType === "species-contact" ? null : memory.intelligence,
+                intelligence: isContactMemory(memory.memoryType) ? null : memory.intelligence,
                 // Switching time modes clears the other column in the same update.
                 happened_time: "happenedTime" in memory || relativeHappenedTime != null
                     ? (happenedTime ? sqlSeconds(happenedTime.time) : null) : undefined,
@@ -1103,9 +1103,9 @@ export class SQLiteBridge extends BaseDataManager {
                     "SELECT memory_type, content_raw FROM collective_memory WHERE memory_id = ?", [memoryId]);
                 if (!stored) throw new Error("Memory not found.");
                 const content = memory.content ?? stored.content_raw;
-                if ((memory.memoryType ?? stored.memory_type) === "species-contact") {
-                    Object.assign(fields, { content_raw: speciesContactContent(content), embedding: null, embedding_model: null });
-                } else if (stored.content_raw !== content || stored.memory_type === "species-contact") {
+                if (isContactMemory(memory.memoryType ?? stored.memory_type)) {
+                    Object.assign(fields, { content_raw: contactContent(content), embedding: null, embedding_model: null });
+                } else if (stored.content_raw !== content || isContactMemory(stored.memory_type)) {
                     Object.assign(fields, { content_raw: content }, await this.#memoryEmbedding(content, options));
                 }
             }
@@ -1262,7 +1262,7 @@ export class SQLiteBridge extends BaseDataManager {
         const model = this.engine.inferenceAdapter?.getEmbeddingModelName();
         if (!model) return;
 
-        const pending = "memory_type <> 'species-contact' AND (embedding_model IS NOT ? OR embedding IS NULL)";
+        const pending = "memory_type NOT IN ('species-contact', 'item-contact') AND (embedding_model IS NOT ? OR embedding IS NULL)";
         const [{ total }] = await this.databaseController.runQuery(databaseId,
             `SELECT COUNT(*) AS total FROM collective_memory WHERE ${pending}`, [model]);
         const outOf = Math.ceil(total / embeddingQueryBatchSize);

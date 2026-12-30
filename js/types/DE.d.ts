@@ -1135,10 +1135,87 @@ declare interface DECharacterMemorySystem {
          * Their memories are gone but they remember a friendship or enemyship with the character, they may not remember the character's name or face but they remember that they are friends or enemies
          */
         noMemoriesButBond: DEStringTemplateCharAndOther;
+
+        // TODO all these down are technically not quite implemented yet
+
+        /**
+         * How the character behaves when they don't know their own name
+         */
+        missingOwnNameCuriosityResponse: DEStringTemplateCharOnly;
+
+        /**
+         * After how many interactions or conversations a species is deemed common and no longer
+         * subject to curiosity or new
+         */
         speciesBecomesCommonAfterNInteractions: number;
+
+        /**
+         * A curiosity response to specify how the character behaves when they don't know the
+         * name of the species even, in this case, their own
+         */
+        selfSpeciesUnknownNameCuriosityResponse: DEStringTemplateCharOnly;
+        /**
+         * A curiosity response to specify how the character behaves when they don't know the
+         * name of the species even, in this case, their own reflected in another character
+         */
+        sameSpeciesUnknownNameCuriosityResponse: DEStringTemplateCharAndOther;
+        /**
+         * A curiosity response to how the character behaves when they don't know the name
+         * of the species
+         */
+        speciesUnknownNameCuriosityResponse: DEStringTemplateCharAndOther;
+
+        /**
+         * First contact with any creature ever, first thing ever saw
+         * very amnesic
+         */
+        anySpeciesFirstContact: DEStringTemplateCharAndOther;
+        
+        /**
+         * First contact with one's own species, discovering onself
+         * likely an amnesic response
+         */
+        selfSpeciesFirstContact: DEStringTemplateCharOnly;
+        /**
+         * First contact with a species that is the same as them
+         * likely an amnesic response
+         */
+        sameSpeciesFirstContact: DEStringTemplateCharAndOther;
+        /**
+         * First contact with another species
+         */
         speciesFirstContact: DEStringTemplateCharAndOther;
+
+        /**
+         * same as selfSpeciesFirstContact but after the first contact was done
+         */
+        selfSpeciesSubsequentEarlyContact: DEStringTemplateCharOnly;
+        /**
+         * Same as sameSpeciesFirstContact but after the first contact was done
+         */
+        sameSpeciesSubsequentEarlyContact: DEStringTemplateCharAndOther;
+        /**
+         * Same as speciesFirstContact but after the first contact was done
+         */
         speciesSubsequentEarlyContact: DEStringTemplateCharAndOther;
+
+        /**
+         * Same as selfSpeciesSubsequentEarlyContact but after early contact is done
+         */
+        selfSpeciesSubsequentLaterContact: DEStringTemplateCharOnly;
+        /**
+         * Same as sameSpeciesSubsequentEarlyContact but after early contact is done
+         */
+        sameSpeciesSubsequentLaterContact: DEStringTemplateCharAndOther;
+        /**
+         * Same as speciesSubsequentEarlyContact but after early contact is done
+         */
         speciesSubsequentLaterContact: DEStringTemplateCharAndOther;
+
+        itemBecomesCommonAfterNInteractions: number;
+        itemFirstContact: DEStringTemplateCharAndItem;
+        itemSubsequentEarlyContact: DEStringTemplateCharAndItem;
+        itemSubsequentLaterContact: DEStringTemplateCharAndItem;
     }
 }
 
@@ -6333,11 +6410,11 @@ declare type DECollectiveMemoryInput = DECollectiveMemoryDetails & ({
     conceptTags: string[];
     intelligence: number;
 } | {
-    /** Encounters with one species, optionally grouped by location, time and participants. */
-    memoryType: "species-contact";
+    /** Encounters with one species or item name, optionally grouped by location, time and participants. */
+    memoryType: "species-contact" | "item-contact";
     /** Number of encounters as a numeric string. Missing, blank or invalid numbers are treated as "1". */
     content: string;
-    /** The single species encountered. */
+    /** The species or exact item name encountered. */
     conceptTags: [string];
     intelligence?: never;
 });
@@ -6351,11 +6428,11 @@ declare interface DECollectiveMemoryDetails {
      * Optional freeform location name
      */
     locationName?: string;
-    /** Absolute event, species contact or recap time. Only recaps require a time. */
+    /** Absolute event, contact or recap time. Only recaps require a time. */
     happenedTime?: DETimeDescription;
-    /** Alternative to happenedTime for events, species contacts and recaps, in whole seconds at or before simulation start. */
+    /** Alternative to happenedTime for events, contacts and recaps, in whole seconds at or before simulation start. */
     relativeHappenedTime?: bigint;
-    /** For species contacts, 1 minus the fraction of characters who experienced these encounters. */
+    /** For contacts, 1 minus the fraction of characters who experienced these encounters. */
     rareness: number;
 }
 

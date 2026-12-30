@@ -76,8 +76,9 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
     }
     const slot = location.slots[slotId] || null;
 
-    const self = await buildPerspectiveCharacter(DE, ownId, ownId, 'visible', false, previousPerspective, relatedConversationMessage);
-    const ownLocation = await buildPerspectiveLocation(DE, locationId, ownId, previousPerspective, relatedConversationMessage);
+    const itemContacts = new Map();
+    const self = await buildPerspectiveCharacter(DE, ownId, ownId, 'visible', false, previousPerspective, relatedConversationMessage, itemContacts);
+    const ownLocation = await buildPerspectiveLocation(DE, locationId, ownId, previousPerspective, relatedConversationMessage, itemContacts);
 
     const allConversationsAtLocation = await DE.utils.conversations.getAllConversationsAtLocation(locationId);
     const ownConversationParticipants = new Set(allConversationsAtLocation.conversations
@@ -127,7 +128,7 @@ export async function getPerspective(DE, character, destroyedItemsIds = [], rela
         const canSeeThem = await DE.utils.characterInfo.canSeeCharacter(charId, ownId);
 
         const character = await buildPerspectiveCharacter(
-            DE, charId, ownId, canSeeThem, ownConversationParticipants.has(charId), previousPerspective, relatedConversationMessage,
+            DE, charId, ownId, canSeeThem, ownConversationParticipants.has(charId), previousPerspective, relatedConversationMessage, itemContacts,
         );
         perspectiveCharactersList.push(character);
 
@@ -538,9 +539,10 @@ export async function getPerspectiveChanges(DE, perspective, previousPerspective
  * @param {string} observerId
  * @param {DEPerspective | null | undefined} previousPerspective
  * @param {Omit<DEConversationMessage, "id">} [relatedConversationMessage]
+ * @param {ItemContactCache} [itemContacts]
  * @returns {Promise<DEPerspectiveLocation>}
  */
-async function buildPerspectiveLocation(DE, locationId, observerId, previousPerspective, relatedConversationMessage) {
+async function buildPerspectiveLocation(DE, locationId, observerId, previousPerspective, relatedConversationMessage, itemContacts) {
     const location = DE.world.locations[locationId];
     if (!location) {
         throw new Error(`Location ${locationId} not found.`);
@@ -557,7 +559,7 @@ async function buildPerspectiveLocation(DE, locationId, observerId, previousPers
 
     const slots = [];
     for (const slotId of Object.keys(location.slots)) {
-        slots.push(await buildPerspectiveLocationSlot(DE, locationId, slotId, observerId, lastPerspectiveOfObserver, relatedConversationMessage));
+        slots.push(await buildPerspectiveLocationSlot(DE, locationId, slotId, observerId, lastPerspectiveOfObserver, relatedConversationMessage, itemContacts));
     }
 
     const whatCanTheyMakeOfLocation = DE.utils.world.whatCanTheyMakeOfALocation(locationId, observerId);
@@ -593,9 +595,10 @@ async function buildPerspectiveLocation(DE, locationId, observerId, previousPers
  * @param {string} observerId
  * @param {DEPerspective | null} previousPerspective
  * @param {Omit<DEConversationMessage, "id">} [relatedConversationMessage]
+ * @param {ItemContactCache} [itemContacts]
  * @returns {Promise<DEPerspectiveLocationSlot>}
  */
-async function buildPerspectiveLocationSlot(DE, locationId, slotId, observerId, previousPerspective, relatedConversationMessage) {
+async function buildPerspectiveLocationSlot(DE, locationId, slotId, observerId, previousPerspective, relatedConversationMessage, itemContacts) {
     const location = DE.world.locations[locationId];
     const slot = location.slots[slotId];
     if (!slot) {
@@ -612,7 +615,7 @@ async function buildPerspectiveLocationSlot(DE, locationId, slotId, observerId, 
     const {
         items,
         missingItems,
-    } = await buildPerspectiveItems(DE, null, await DE.database.getItemsDirectlyAtLocationSlot(locationId, slotId), observerId, locationId, slotId, previousPerspective, relatedConversationMessage);
+    } = await buildPerspectiveItems(DE, null, await DE.database.getItemsDirectlyAtLocationSlot(locationId, slotId), observerId, locationId, slotId, previousPerspective, relatedConversationMessage, itemContacts);
 
     // Characters at this slot, excluding the observer, that the observer can at least perceive.
     /** @type {string[]} */
@@ -686,6 +689,7 @@ function unclearReason(perception, observerName, kind) {
  * @param {boolean} isConversing
  * @param {DEPerspective | null} previousPerspective
  * @param {Omit<DEConversationMessage, "id">} [relatedConversationMessage]
+ * @param {ItemContactCache} [itemContacts]
  * @returns {Promise<DEPerspectiveCharacter>}
  */
 async function buildPerspectiveCharacter(
@@ -696,6 +700,7 @@ async function buildPerspectiveCharacter(
     isConversing,
     previousPerspective,
     relatedConversationMessage,
+    itemContacts,
 ) {
     const target = DE.characters[targetId];
     if (!target) {
@@ -740,8 +745,8 @@ async function buildPerspectiveCharacter(
 
     const targetLocation = await DE.database.getCharacterLocationAndLocationSlot(targetId);
     const observerLocation = await DE.database.getCharacterLocationAndLocationSlot(observerId);
-    const characterCarryingItems = !targetLocation.location ? { items: [], missingItems: [] } : await buildPerspectiveItems(DE, null, await DE.database.getCarryingItems(targetId), observerId, targetLocation.location, targetLocation.locationSlot, previousPerspective, relatedConversationMessage);
-    const characterWearingItems = !targetLocation.location ? { items: [], missingItems: [] } : await buildPerspectiveItems(DE, null, await DE.database.getWearingItems(targetId), observerId, targetLocation.location, targetLocation.locationSlot, previousPerspective, relatedConversationMessage);
+    const characterCarryingItems = !targetLocation.location ? { items: [], missingItems: [] } : await buildPerspectiveItems(DE, null, await DE.database.getCarryingItems(targetId), observerId, targetLocation.location, targetLocation.locationSlot, previousPerspective, relatedConversationMessage, itemContacts);
+    const characterWearingItems = !targetLocation.location ? { items: [], missingItems: [] } : await buildPerspectiveItems(DE, null, await DE.database.getWearingItems(targetId), observerId, targetLocation.location, targetLocation.locationSlot, previousPerspective, relatedConversationMessage, itemContacts);
 
     const carriedCharacters = [];
     const missingCarriedCharacters = [];
@@ -1025,7 +1030,7 @@ async function buildPerspectiveCharacter(
             count += Number(memory.content) ?? 1;
         }
 
-        const keepInMindTheyDontKnowSpeciesName = knowsSpeciesName.count === 0 ? `. Keep in mind that ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} doesn't know even the ${target.species} word.` : ".";
+        const keepInMindTheyDontKnowSpeciesName = knowsSpeciesName.count === 0 ? `. Keep in mind that ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} doesn't know even the word: "${target.species}".` : ".";
         const otherRelationship = bond.relationshipNameOverride || (observer.bondSystem.relationshipName ? await observer.bondSystem.relationshipName(bond.bondValue, observer, target) : null);
 
         if (count === 0 || count === 1) {
@@ -1059,7 +1064,7 @@ async function buildPerspectiveCharacter(
             );
             outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around ${count} times before, but not enough to be familiar with them${keepInMindTheyDontKnowSpeciesName}${behaviourlike}`);
         } else if (knowsSpeciesName.count === 0) {
-            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around plenty of times before, but somehow they still don't know their species name`);
+            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around plenty of times before, but somehow they still don't know their species name: "${target.species}"`);
         }
     }
 
@@ -1247,6 +1252,57 @@ function mergeIdenticalItemsInPerspective(items) {
     return merged;
 }
 
+/** @typedef {Map<string, {count: number, knowsName: boolean}>} ItemContactCache */
+
+/**
+ * Copies share encounter history, but a reaction template can refer to a specific item.
+ * @param {DEObject} DE
+ * @param {DECompleteCharacterReference} observer
+ * @param {DEItem} item
+ * @param {ItemContactCache} cache
+ * @returns {Promise<string[]>}
+ */
+async function itemContactInfo(DE, observer, item, cache) {
+    const interactions = observer.memorySystem.interactions;
+    const threshold = interactions.itemBecomesCommonAfterNInteractions;
+    let contact = cache.get(item.name);
+    if (!contact) {
+        const encounters = await DE.database.searchIndividualMemory(observer.id, {
+            type: "item-contact",
+            mustHaveAllConceptTags: [item.name],
+            limit: threshold,
+            offset: 0,
+        });
+        const beliefs = await DE.database.searchIndividualMemoryCountOnly(observer.id, {
+            type: "belief",
+            mustHaveAnyConceptTag: [`item:${item.name}`, item.name],
+        });
+        contact = {
+            count: encounters.results.reduce((sum, memory) => sum + Number(memory.content), 0),
+            knowsName: beliefs.count > 0,
+        };
+        cache.set(item.name, contact);
+    }
+
+    const { count, knowsName } = contact;
+    if (count >= threshold && knowsName) return [];
+
+    const who = getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer);
+    const info = [];
+    if (count < threshold) {
+        const template = count <= 1 ? interactions.itemFirstContact
+            : count <= threshold * 0.25 ? interactions.itemSubsequentEarlyContact
+            : interactions.itemSubsequentLaterContact;
+        const reaction = typeof template === "function" ? await template({ char: observer, item: item.id }) : template;
+        info.push(count <= 1
+            ? `${who} has never seen an item like this (${item.name}) before.`
+            : `${who} has seen items like this (${item.name}) about ${count} times but is still unfamiliar with them.`);
+        if (reaction) info.push(reaction);
+    }
+    if (!knowsName) info.push(`${who} does not know the name "${item.name}" and shall refer to the item by its description or another general term.`);
+    return [info.join(" ")];
+}
+
 /**
  * Recursively builds the items an observer can make out from a raw item list, dropping anything
  * invisible to them and honouring whether they can peer inside or on top of each container.
@@ -1258,11 +1314,12 @@ function mergeIdenticalItemsInPerspective(items) {
  * @param {string} locationSlotId
  * @param {DEPerspective | null} previousPerspective
  * @param {Omit<DEConversationMessage, "id">} [relatedConversationMessage]
+ * @param {ItemContactCache} [itemContacts]
  * @param {{children: import("./items.js").ItemChildren, previous: Map<string, DEItemInPerspective>, formatName: ReturnType<typeof createItemNameFormatter>}} [traversal]
  * @param {Awaited<ReturnType<typeof getItemContext>>} [context]
  * @returns {Promise<{items: DEItemInPerspective[], missingItems: DEItemInPerspective[]}>}
  */
-export async function buildPerspectiveItems(DE, parentItemId, items, observerId, locationId, locationSlotId, previousPerspective, relatedConversationMessage, traversal, context) {
+export async function buildPerspectiveItems(DE, parentItemId, items, observerId, locationId, locationSlotId, previousPerspective, relatedConversationMessage, itemContacts = new Map(), traversal, context) {
     const observer = DE.characters[observerId];
     if (!observer) {
         throw new Error(`Character ${observerId} not found.`);
@@ -1373,7 +1430,8 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
             canTellTheirWeight: perception.canTellTheirWeight,
             missingContainingCharacters: [],
             missingOntopCharacters: [],
-            outstandingInfo: [],
+            outstandingInfo: visibility !== "invisible" && perception.canTellTheirExactDescription
+                ? await itemContactInfo(DE, observer, item, itemContacts) : [],
         };
 
         // When the observer cannot discern the exact item, obscure identifying detail the same way
@@ -1387,9 +1445,9 @@ export async function buildPerspectiveItems(DE, parentItemId, items, observerId,
         const lists = traversal.children.get(item.id);
         const insideContext = hidesContents(item) ? { ...context, blocked: true } : context;
         const contents = await buildPerspectiveItems(DE, item.id, lists?.containing || [], observerId, locationId, locationSlotId,
-            lastPerspectiveOfObserver, relatedConversationMessage, traversal, insideContext);
+            lastPerspectiveOfObserver, relatedConversationMessage, itemContacts, traversal, insideContext);
         const ontop = await buildPerspectiveItems(DE, item.id, lists?.ontop || [], observerId, locationId, locationSlotId,
-            lastPerspectiveOfObserver, relatedConversationMessage, traversal, context);
+            lastPerspectiveOfObserver, relatedConversationMessage, itemContacts, traversal, context);
         const containingCharacters = await partitionOccupants(DE, lists?.containingCharacters, observerId);
         const ontopCharacters = await partitionOccupants(DE, lists?.ontopCharacters, observerId);
 

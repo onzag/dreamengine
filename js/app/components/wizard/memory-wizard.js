@@ -6,13 +6,14 @@ import { playCancelSound, playConfirmSound, playHoverSound, stopAllAmbiencesAndS
 
 const gregorian = gregorianClockSystem();
 const pageSize = 20;
-const memoryTypes = /** @type {const} */ (['belief', 'event', 'biography', 'recap', 'species-contact']);
+const memoryTypes = /** @type {const} */ (['belief', 'event', 'biography', 'recap', 'species-contact', 'item-contact']);
 const memoryLabels = {
     belief: 'Knowledge and Beliefs',
     event: 'Events',
     biography: 'Biographies',
     recap: 'Recaps',
     'species-contact': 'Species contacts',
+    'item-contact': 'Item contacts',
 };
 const memoryPurposes = {
     belief: '',
@@ -20,6 +21,7 @@ const memoryPurposes = {
     biography: 'A biography describes a character’s origins or backstory. Characters can share a biography. As the story progresses, updates can branch it into individual histories.',
     recap: 'A recap describes a specific memory of the past held by a character or group of characters.',
     'species-contact': 'Record how many times characters encountered a species and where they saw it.',
+    'item-contact': 'Record how many times characters encountered an item and where they saw it.',
 };
 const populationLabels = {
     belief: 'People who know this',
@@ -27,6 +29,7 @@ const populationLabels = {
     biography: '% of characters receive this biography',
     recap: '% of characters receive this recap',
     'species-contact': '% of characters experienced these encounters',
+    'item-contact': '% of characters experienced these encounters',
 };
 const timingOptions = [
     { value: 'calendar', label: 'Calendar date' },
@@ -100,7 +103,7 @@ function memoryCard(memory, term) {
     const body = document.createElement('p');
     // Match SQLite's ASCII case folding and keep all user text literal.
     const fold = (/** @type {string} */ text) => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
-    const content = memory.memoryType === 'species-contact' ? 'Encounters · ' + memory.content : memory.content;
+    const content = memory.memoryType === 'species-contact' || memory.memoryType === 'item-contact' ? 'Encounters · ' + memory.content : memory.content;
     if (term) {
         const folded = fold(content);
         const needle = fold(term);
@@ -130,7 +133,7 @@ function memoryCard(memory, term) {
     population.textContent = memory.memoryType === 'belief' ? coverage + ' of people know this'
         : populationLabels[memory.memoryType].replace('%', coverage);
     details.append(population);
-    if (memory.memoryType !== 'event' && memory.memoryType !== 'species-contact') {
+    if (memory.memoryType !== 'event' && memory.intelligence !== undefined) {
         const intelligence = document.createElement('div');
         intelligence.textContent = intelligenceLevel(memory.intelligence).label;
         details.append(intelligence);
@@ -388,7 +391,8 @@ class MemoryWizard extends HTMLElement {
         const memoryType = memory?.memoryType ?? this.type;
         const isEvent = memoryType === 'event';
         const isRecap = memoryType === 'recap';
-        const isContact = memoryType === 'species-contact';
+        const isItemContact = memoryType === 'item-contact';
+        const isContact = memoryType === 'species-contact' || isItemContact;
         const hasTiming = isEvent || isRecap || isContact;
         const timingLabel = isRecap ? 'Recap' : isContact ? 'Encounter' : 'Event';
         const timeChoices = timingOptions.filter(option => !isRecap || option.value !== 'none');
@@ -401,7 +405,7 @@ class MemoryWizard extends HTMLElement {
         dialog.innerHTML = `
             <div style="width:min(72vh, 58vw)">
                 ${isContact ? `
-                    <app-overlay-input id="concepts" label="Species" aria-key="o" input-placeholder="One species"></app-overlay-input>
+                    <app-overlay-input id="concepts" label="${isItemContact ? 'Item name' : 'Species'}" aria-key="o" input-placeholder="${isItemContact ? 'Exact item name' : 'One species'}"></app-overlay-input>
                     <app-overlay-input label="Encounter count" aria-key="m" input-placeholder="Blank or invalid numbers count as 1"></app-overlay-input>
                 ` : '<app-overlay-input label="Content" aria-key="m" multiline="true" input-placeholder="Write the memory here. Use {{char}} to refer to the character who receives it."></app-overlay-input>'}
                 ${memoryType === 'belief' ? '<app-overlay-input id="concepts" label="Concepts" aria-key="o" input-placeholder="Comma-separated titles"></app-overlay-input>' : ''}
@@ -510,7 +514,7 @@ class MemoryWizard extends HTMLElement {
         dialog.addEventListener('confirm', async () => {
             if (dialog.inert || this.busy) return;
             if (isContact && !concepts?.getValue().trim()) {
-                warning.textContent = 'Enter the species encountered.';
+                warning.textContent = isItemContact ? 'Enter the item name.' : 'Enter the species encountered.';
                 warning.scrollIntoView({ block: 'nearest' });
                 return;
             }
@@ -582,7 +586,7 @@ class MemoryWizard extends HTMLElement {
                         }
                         await this.bridge.updateCollectiveMemory(memory.memoryId, changes, { noEmbedding: true });
                     } else {
-                        await this.bridge.createCollectiveMemory(memoryType === 'species-contact'
+                        await this.bridge.createCollectiveMemory(isContact
                             ? { ...fields, memoryType, conceptTags: [fields.conceptTags[0]] }
                             : { ...fields, memoryType, intelligence: Number(intelligenceValue ?? 0) }, { noEmbedding: true });
                     }

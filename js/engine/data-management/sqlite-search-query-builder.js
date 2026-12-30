@@ -168,8 +168,13 @@ export function buildMemorySearch(options, charId, embedding, countOnly = false)
     return { sql, params: [...scoreParams, ...params, options.limit + 1, options.offset] };
 }
 
+/** @param {DECollectiveMemory["memoryType"] | undefined} type */
+export function isContactMemory(type) {
+    return type === "species-contact" || type === "item-contact";
+}
+
 /** @param {string} content */
-export function speciesContactContent(content) {
+export function contactContent(content) {
     const value = String(content ?? "").trim();
     return value && Number.isFinite(Number(value)) ? value : "1";
 }
@@ -180,8 +185,8 @@ export function speciesContactContent(content) {
  * @param {DECompleteCharacterReference|null} emitterAndPerspective
  * @returns {Promise<DEDatabaseCollectiveMemorySearchResult>} */
 export async function collectiveResult(deObject, row, emitterAndPerspective) {
-    const contact = row.memoryType === "species-contact";
-    let resultContent = contact ? speciesContactContent(row.content) : row.content;
+    const contact = isContactMemory(row.memoryType);
+    let resultContent = contact ? contactContent(row.content) : row.content;
     if (!contact && deObject && emitterAndPerspective) {
         // this will convert script given ids into ids
         const parsedContent = await deObject.utils.narrationAndDialogue.parseNarration(row.content, emitterAndPerspective);
@@ -191,8 +196,8 @@ export async function collectiveResult(deObject, row, emitterAndPerspective) {
 
     return {
         memoryId: row.memoryId,
-        ...(contact ? { memoryType: /** @type {const} */ ("species-contact") }
-            : { memoryType: row.memoryType, intelligence: row.intelligence }),
+        memoryType: row.memoryType,
+        ...(contact ? {} : { intelligence: row.intelligence }),
         content: resultContent,
         conceptTags: JSON.parse(row.concept_tags),
         involvedCharacters: JSON.parse(row.involved_characters),

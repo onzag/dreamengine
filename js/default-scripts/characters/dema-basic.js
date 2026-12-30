@@ -42,6 +42,14 @@ engine.exports = {
         await DE.utils.characters.newCharacter(fss.setup(DE, {
             memorySystem: {
                 interactions: {
+                    speciesBecomesCommonAfterNInteractions: 50,
+                    speciesFirstContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has never seen a ${info.other.species} before and is unsure how to react.`, 
+                    speciesSubsequentEarlyContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} remains unsure about the ${info.other.species}`,
+                    speciesSubsequentLaterContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has learned to recognize and understand the ${info.other.species}`,
+                    itemBecomesCommonAfterNInteractions: 20,
+                    itemFirstContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has never seen a ${info.item} and has no idea what it was and is curious`,
+                    itemSubsequentEarlyContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has seen a ${info.other.name} before and is starting to recognize it.`,
+                    itemSubsequentLaterContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has seen a ${info.other.name} before and is becoming more familiar with it.`,
                     noMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has no memories of any past events, history of experiences. They will become distressed about the nature of their existence and question what they are, where they are and what is happening. Override any other action they were supposed to take.`,
                     fewMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has very few memories of past events, history of experiences. They feel calmer now but remain deeply confused about the nature of their existence.`,
                     noMemoriesButBond: (info) => {
