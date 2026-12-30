@@ -221,7 +221,7 @@ export function generateGrammarForVoice(charNameFormatted, languageNotCommon, fo
         dialogue: forcedModeValid
             ? `root ::= ${JSON.stringify(dialoguePrefix + ": [" + forcedMode + "] ")} ANY+\n${anyRule}`
             : `root ::= ${JSON.stringify(dialoguePrefix + ": ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
-        thought: `root ::= ${JSON.stringify(charNameFormatted + " (thought): ")} [^*] [^*] [^*] ANY+\n${anyRule}`,
+        thought: `root ::= ${JSON.stringify(charNameFormatted + " (thought): ")} [^*\\r\\n]+`,
         extraCharsNarrative: 0,
         extraCharsDialogue: dialoguePrefix.length + 2,
         extraCharsThought: charNameFormatted.length + " (thought): ".length,

@@ -17,6 +17,8 @@ export function convertFragmentToAnalyzableClaims(DE, fragment, options) {
 }
 
 /**
+ * TODO not done
+ * 
  * @param {DEObject} DE
  * @param {string} text
  * @param {Record<string, string>} nameMap
@@ -225,7 +227,8 @@ function addRelativeAttributeToName(name, attribute) {
 /**
  * Splits a run of text into fragments, resolving embedded entity identifiers
  * (<identifier:name> markers) into identifier objects while leaving the
- * surrounding plain text untouched. Incomplete markers and other
+ * surrounding plain text untouched except for a name repeated directly
+ * after its marker. Incomplete markers and other
  * angle-bracketed text are left as plain text.
  *
  * @param {DEObject} DE
@@ -247,6 +250,15 @@ async function parseIdentifierFragments(DE, text, resolvedId) {
         const result = await findBestIdentifier(DE, match.ids, match.name, resolvedId);
         fragments.push(result);
         lastIndex = match.index + match.length;
+
+        // Recover <id:name>name without consuming the start of a longer word.
+        if (match.name && text.startsWith(match.name, lastIndex)) {
+            const end = lastIndex + match.name.length;
+            if (!/^[\p{L}\p{M}\p{N}_]/u.test(text.slice(end))) {
+                console.warn("Removed duplicate name after identifier marker:", text.slice(match.index, end));
+                lastIndex = end;
+            }
+        }
     }
 
     if (lastIndex < text.length) {
@@ -438,13 +450,14 @@ export function isEquivalentNarration(left, right, ignoreLabels = false) {
  * Parses a narration (or reprocesses an existing parsed narration) in the perspective of the emitter
  * 
  * @param {DEObject} DE
+ * @param {boolean} isThought
  * @param {Array<DEConversationMessageNarrationFragment>} message 
  * @param {DECompleteCharacterReference|null} resolvedEmitter 
  * @param {DECompleteCharacterReference|null} resolvedPerspectiveCharacter
  * @param {Array<DEConversationMessageFragmentIdentifier>|null} previouslyHeardIdentifiers
  * @returns {Promise<{ fragments: Array<DEConversationMessageNarrationFragment> }>}
  */
-export async function putNarrationInPerspective(DE, message, resolvedEmitter, resolvedPerspectiveCharacter, previouslyHeardIdentifiers) {
+export async function putNarrationInPerspective(DE, isThought, message, resolvedEmitter, resolvedPerspectiveCharacter, previouslyHeardIdentifiers) {
     /** @type {Array<DEConversationMessageNarrationFragment>} */
     const fragments = [];
     /**
@@ -469,7 +482,7 @@ export async function putNarrationInPerspective(DE, message, resolvedEmitter, re
 
         let hasModified = false;
 
-        if (fragment.foundAs === "single-character" && resolvedPerspectiveCharacter) {
+        if (fragment.foundAs === "single-character" && resolvedPerspectiveCharacter && !isThought) {
             // do first this cheap check, if it is already in the previouslyHeardIdentifiers, then we don't need to do anything
             // the perspective character has already heard this name, so it is safe to use it, no need to check if it is specific or not
             // this is a simple cheap check, but it is not enough, we will do a more complex check later on if this fails
@@ -979,7 +992,7 @@ export async function putDialogueInPerspective(DE, applyFilters, language, isSig
 
     for (const fragment of fragments) {
         if (fragment.type === "narration") {
-            fragment.fragments = (await putNarrationInPerspective(DE, fragment.fragments, resolvedEmitter, resolvedPerspectiveCharacter, actualHeardIdentifiers)).fragments;
+            fragment.fragments = (await putNarrationInPerspective(DE, false, fragment.fragments, resolvedEmitter, resolvedPerspectiveCharacter, actualHeardIdentifiers)).fragments;
         }
     }
 

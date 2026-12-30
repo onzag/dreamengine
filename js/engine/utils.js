@@ -360,6 +360,8 @@ async function scoreFragmentCandidates(candidates, threshold, score, match) {
 }
 
 /**
+ * TODO not working because establishAndSimplifyStatment doesn't work
+ * 
  * @param {DEngine} engine
  * @param {DEStoryFragment} fragment
  * @param {string[]} statements
@@ -1453,11 +1455,11 @@ export const deEngineUtilsFn = (DE, engine) => ({
                         });
                     } else if (dialogueOrNarration.type === "narration" || (dialogueOrNarration.type === "thought" && (isOminicientUser || canReadThoughts || (emitterChar && emitterChar.id === participantChar.id)))) {
                         const resultOfNarrationInPerspectiveDisplayFragments = dialogueOrNarration.displayFragments ?
-                            await putNarrationInPerspective(DE, dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                            await putNarrationInPerspective(DE, dialogueOrNarration.type === "thought", dialogueOrNarration.displayFragments, emitterChar, participantChar, heardIdentifiers) : null;
                         const resultOfNarrationInPerspectivePerceivedFragments = dialogueOrNarration.perceivedFragments ?
-                            await putNarrationInPerspective(DE, dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
+                            await putNarrationInPerspective(DE, dialogueOrNarration.type === "thought", dialogueOrNarration.perceivedFragments, emitterChar, participantChar, heardIdentifiers) : null;
                         const resultOfNarrationInPerspectiveFragments =
-                            await putNarrationInPerspective(DE, dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
+                            await putNarrationInPerspective(DE, dialogueOrNarration.type === "thought",dialogueOrNarration.objectiveFragments, emitterChar, participantChar, heardIdentifiers);
                         perspectiveMessage.push({
                             ...dialogueOrNarration,
                             objectiveFragments: resultOfNarrationInPerspectiveFragments.fragments,

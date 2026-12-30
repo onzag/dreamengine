@@ -255,7 +255,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
         const allModels = [this.selectedModel, this.analysisModel];
         const modelIds = new Set(allModels.map(model => model.id));
 
-        const literals = ['GRAMMAR_OK_1', 'GRAMMAR_OK_2'];
+        const literals = ['GRAMMAR_OK_1', 'GRAMMAR_FINE_5'];
         for (const modelId of modelIds) {
             const nativeExample = JSON.stringify({ [modelId]: { nativeReasoning: true, reasoningField: 'reasoning_content' } });
             const taggedExample = JSON.stringify({ [modelId]: { nativeReasoning: false, thinkingTags: ['<think>', '</think>'] } });
@@ -302,7 +302,7 @@ export class InferenceAdapterVLLandLlamaMUncensored extends InferenceServerOpenA
             if (await accessValidationCache(this.baseUrl, modelId, fingerprint)) continue;
 
             const steps = literals.map(literal => ({
-                instruction: `Reply with exactly ${literal}`,
+                instruction: `Reply with GRAMMAR_ followed by a word and number`,
                 grammar: `root ::= "${literal}"`,
             }));
             try {

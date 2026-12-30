@@ -244,7 +244,7 @@ async function buildNextMessageInstructions(DE, character, options, includeThird
         }
     } else if (options.type === "thought") {
         instructions.push(`Write EXACTLY ONE line of ${formattedCharacterName}'s internal thoughts, beginning with "${formattedCharacterName} (thought):".`);
-        instructions.push("Write internal thoughts only in first person, without action beats or asterisks; the thoughts must help the character reason about their situation.");
+        instructions.push("After the prefix, write only the character's private first-person reasoning about the situation. Stop immediately when the thought ends. Never add narration, actions, asterisks, voice tags, quoted speech or dialogue, even on the same line.");
     }
 
     const feelings = [options.primaryEmotion, ...options.emotionalRange].join(", ");
@@ -365,13 +365,12 @@ function isNLIOnlyModel(model) {
  * @property {"assistant"} role
  * @property {string} content Visible answer after reasoning extraction and step cutoffs.
  * @property {string[]} thoughts Reasoning blocks in arrival order.
- * @property {string} [_raw] Original content for replaying inline tags, if the stream was not clipped.
  * @property {ToolCall[]} [tool_calls] Completed calls from a tool lookup turn.
  */
 
 /**
  * The API accepts a model-specific reasoning field on outgoing assistant messages.
- * @typedef {Omit<AssistantReply, "thoughts" | "_raw"> & Record<string, unknown>} ApiAssistantMessage
+ * @typedef {Omit<AssistantReply, "thoughts"> & Record<string, unknown>} ApiAssistantMessage
  * @typedef {PromptMessage | ToolResultMessage | ApiAssistantMessage} ApiChatMessage
  */
 
@@ -735,7 +734,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             if (message.role === "tool") return { ...message };
             if (message.role !== "assistant") return { role: message.role, content: message.content };
 
-            const { thoughts, _raw, ...fields } = message;
+            const { thoughts, ...fields } = message;
             /** @type {ApiAssistantMessage} */
             const assistant = fields;
             if (thoughts?.length) {
@@ -743,7 +742,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                     assistant[modelEntry.reasoningField || "reasoning_content"] = thoughts.join("\n");
                 } else {
                     const [open, close] = modelEntry.thinkingTags || ["<think>", "</think>"];
-                    assistant.content = _raw || thoughts.map(thought => open + thought + close).join("\n") + message.content;
+                    assistant.content = thoughts.map(thought => open + thought + close).join("\n") + message.content;
                 }
             }
             return assistant;
@@ -984,24 +983,85 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
         let thought = '';
         const open = modelEntry.thinkingTags?.[0] || '<think>';
         const close = modelEntry.thinkingTags?.[1] || '</think>';
-        let raw = '';
         let pending = '';
         let inlineThought = '';
         let insideThought = false;
-        let clipped = false;
         /** @type {Map<number, ToolCall>} */
         const calls = new Map();
         let finishReason = "";
         /** @type {string[]} */
         const thoughts = [];
+        // A server can leave delimiters in a reasoning field or repeat the inline
+        // opener. Normalize complete blocks, since a tag can span multiple deltas.
+        /** @param {string} block */
+        const recordThought = block => {
+            while (block.trimStart().startsWith(open)) block = block.trimStart().slice(open.length);
+            while (block.trimEnd().endsWith(close)) block = block.trimEnd().slice(0, -close.length);
+            thoughts.push(block);
+        };
         /** @param {string} part */
         const appendVisible = part => {
             text += part;
             const cutoff = stopAt(text);
             if (cutoff === null) return false;
-            clipped = true;
             text = text.slice(0, cutoff);
             return true;
+        };
+        // Some servers keep streaming the answer in the reasoning field after
+        // the closing tag. A later content field may repeat it or continue it.
+        let content = "";
+        /** @param {string} chunk @param {boolean} [final] */
+        const consumeContent = (chunk, final = false) => {
+            content += chunk;
+            if (thought) {
+                const boundary = (thought + content.slice(0, close.length)).indexOf(close);
+                if (boundary < 0) {
+                    // Wait if the closing tag could straddle the field boundary.
+                    if (!final && content.length < close.length) {
+                        for (let i = 0; i < close.length; i++) {
+                            if (thought.endsWith(close.slice(0, i)) && close.slice(i).startsWith(content)) return false;
+                        }
+                    }
+                    recordThought(thought);
+                } else {
+                    const after = boundary + close.length;
+                    const answer = thought.slice(after);
+                    if (!final && content.length < answer.length && answer.startsWith(content)) return false;
+                    recordThought(thought.slice(0, boundary));
+                    if (after > thought.length) content = content.slice(after - thought.length);
+                    else if (!content.startsWith(answer)) content = answer + content;
+                }
+                thought = "";
+            }
+            // Only visible text goes through appendVisible, so a newline inside
+            // reasoning cannot end a dialogue line.
+            pending += content;
+            content = "";
+            while (pending) {
+                const tag = insideThought ? close : open;
+                const match = pending.indexOf(tag);
+                let end = match;
+                if (match < 0) {
+                    // Hold only a possible delimiter prefix for the next delta.
+                    let held = Math.min(tag.length - 1, pending.length);
+                    while (held && !pending.endsWith(tag.slice(0, held))) held--;
+                    end = pending.length - held;
+                }
+                const part = pending.slice(0, end);
+                pending = pending.slice(match < 0 ? end : end + tag.length);
+                if (insideThought) inlineThought += part;
+                else if (part && appendVisible(part)) {
+                    pending = '';
+                    return true;
+                }
+                if (match < 0) break;
+                if (insideThought) {
+                    recordThought(inlineThought);
+                    inlineThought = '';
+                }
+                insideThought = !insideThought;
+            }
+            return false;
         };
         /** @param {string} data */
         const consume = (data) => {
@@ -1025,42 +1085,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 call.function.arguments += part.function?.arguments || "";
                 calls.set(index, call);
             }
-            const reasoning = delta?.[modelEntry.reasoningField || "reasoning_content"] ?? delta?.reasoning_content ?? delta?.reasoning;
-            if (typeof reasoning === 'string') thought += reasoning;
-            if (typeof delta?.content === 'string' && delta.content.length > 0) {
-                if (thought) {
-                    thoughts.push(thought);
-                    thought = '';
-                }
-                // Keep the original content for replay. Only visible text goes through
-                // appendVisible, so a newline inside reasoning cannot end a dialogue line.
-                raw += delta.content;
-                pending += delta.content;
-                while (pending) {
-                    const tag = insideThought ? close : open;
-                    const match = pending.indexOf(tag);
-                    let end = match;
-                    if (match < 0) {
-                        // Hold only a possible delimiter prefix for the next delta.
-                        let held = Math.min(tag.length - 1, pending.length);
-                        while (held && !pending.endsWith(tag.slice(0, held))) held--;
-                        end = pending.length - held;
-                    }
-                    const part = pending.slice(0, end);
-                    pending = pending.slice(match < 0 ? end : end + tag.length);
-                    if (insideThought) inlineThought += part;
-                    else if (part && appendVisible(part)) {
-                        pending = '';
-                        return true;
-                    }
-                    if (match < 0) break;
-                    if (insideThought) {
-                        thoughts.push(inlineThought);
-                        inlineThought = '';
-                    }
-                    insideThought = !insideThought;
-                }
-            }
+            const field = modelEntry.reasoningField;
+            const reasoning = (field && field !== "content" ? delta?.[field] : undefined)
+                ?? delta?.reasoning_content ?? delta?.reasoning;
+            if (typeof reasoning === "string") thought += reasoning;
+            if (typeof delta?.content === "string" && delta.content && consumeContent(delta.content)) return true;
             return choice?.finish_reason != null;
         };
         try {
@@ -1094,12 +1123,11 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             await reader.cancel().catch(() => { });
             reader.releaseLock();
         }
-        if (thought) thoughts.push(thought);
+        consumeContent("", true);
         if (insideThought) throw new Error("Generation ended before the thinking block was complete.");
         if (pending) appendVisible(pending);
-        // A cutoff can fall inside a delta. Replay only the accepted content on the next step.
         /** @type {AssistantReply} */
-        const reply = { role: "assistant", content: text, thoughts, _raw: clipped ? undefined : raw };
+        const reply = { role: "assistant", content: text, thoughts };
         if (calls.size) {
             if (finishReason !== "tool_calls") throw new Error("Tool call stream ended before completion.");
             reply.tool_calls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
@@ -1638,7 +1666,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 dialoguePrefix: voice.dialoguePrefix,
                 languageGuidance,
             }, includeBeat, soundOnly);
-            if (firstFragment) {
+            if (firstFragment && step.type !== "thought") {
                 const speech = !language ? "has no language" : selection.signLanguage ? "communicates by signing" : {
                     "physically-always": "is physically unable to speak",
                     "physically-now": "is currently physically unable to speak",
@@ -1658,7 +1686,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             }
             if (step.followingAction) {
                 const heading = step.type === "auditory-hallucination" ? "Upcoming action for the listener (context only)"
-                    : step.type === "thought" ? "IMPORTANT" : "IMPORTANT Advance the scene with this action";
+                    : step.type === "thought" ? "Context for the thought only. Do not narrate or perform this action" : "IMPORTANT Advance the scene with this action";
                 instruction += `\n\n# ${heading}:\n\n${step.followingAction}`;
             }
             if (pendingId) {
@@ -1674,7 +1702,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 maxParagraphs: 1,
                 maxCharacters: 200,
                 maxCharactersCutOnDot: true,
-                stopAt: ["\n"],
+                stopAt: step.type === "thought" ? ["\n", "*"] : ["\n"],
             }]));
             const prefixLength = padding[step.type === "auditory-hallucination" ? "dialogue" : step.type];
             let content = reply.content.slice(prefixLength);
@@ -2152,7 +2180,6 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                             const cutoff = responseCutoff(reply.content, step, inferenceOptions.maxSafetyCharacters ?? 0);
                             if (cutoff !== null) {
                                 reply.content = reply.content.slice(0, cutoff);
-                                delete reply._raw;
                             }
                             answer = reply;
                             break;
@@ -2230,7 +2257,7 @@ RULE: Write all narration and actions in third person, not first person.
 RULE: Spoken dialogue is done in first person, and start with the character name followed by a colon eg. \`"<id:character-name>: This is spoken dialogue.\`
 RULE: Action beats inside a dialogue line must be wrapped in asterisks and written in third person eg. \`<id:character-name>: spoken words *<id:character-name> does something* more spoken words\`
 RULE: Asterisks are used exclusively to mark narration and action beats; never use asterisks for emphasis or bold text.
-RULE: Thoughts are written in first person just like dialogue in the form \`<id:character-name> (thought): This is a thought.\`.${options.worldRules.length ? `
+RULE: A thought occupies its own line and contains only private first-person thinking. End the line after the thought. No asterisks, narration or dialogue. Example \`<id:character-name> (thought): This is a thought.\`.${options.worldRules.length ? `
 
 # World Rules:
 ${options.worldRules.map(rule => `RULE: ${rule}`).join("\n")}
@@ -2369,7 +2396,7 @@ RULE: Spoken dialogue is done in first person, and start with the character name
 RULE: Action beats inside a dialogue line must be wrapped in asterisks and written in third person eg. \`${nameFormatted}: spoken words *${nameFormatted} does something* more spoken words\`
 RULE: Asterisks are used exclusively to mark narration and action beats; never use asterisks for emphasis or bold text.
 RULE: Standalone narration is third person, wrapped in asterisks, without a speaker prefix eg. \`*This is narration*\`
-RULE: Thoughts are written in first person just like dialogue in the form \`${nameFormatted} (thought): This is a thought.\`.${characterRules.length ? `
+RULE: A thought occupies its own line and contains only private first-person thinking. End the line after the thought. No asterisks, narration or dialogue. Example \`${nameFormatted} (thought): This is a thought.\`.${characterRules.length ? `
 
 # ${nameFormatted} Rules:
 ${characterRules.map(rule => `RULE: ${rule}`).join("\n")}
