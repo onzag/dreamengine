@@ -11,7 +11,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const defaults = fileURLToPath(new URL('./default-scripts/', import.meta.url));
+export const SYSTEM_FOLDER = fileURLToPath(new URL('./system-folder', import.meta.url));
+
+/**
+ * Strip the system marker only at the filesystem boundary. Callers keep the
+ * full key for script dependencies, memory provenance and save directories.
+ * @param {string} sources
+ * @param {string} path
+ */
+export function sourceLocation(sources, path) {
+    if (typeof path !== 'string' || !path || path === '@') throw new Error('Invalid source path');
+    return path.startsWith('@')
+        ? { root: SYSTEM_FOLDER, key: path.slice(1) }
+        : { root: sources, key: path };
+}
+
+/** @param {string} sources @param {string} suffix */
+export function* listSourcePaths(sources, suffix) {
+    for (const key of listPaths(sources, suffix)) {
+        if (!key.startsWith('@')) yield key;
+    }
+    for (const key of listPaths(SYSTEM_FOLDER, suffix)) yield '@' + key;
+}
 
 /** Keep Git internals and installed dependencies out of discovery and writes.
  * @param {string} segment
@@ -88,7 +109,7 @@ export function sourceFiles(root) {
      * @param {string} dePath
      */
     function uploadPath(dePath) {
-        if (typeof dePath !== 'string' || !dePath.startsWith('sources/')) {
+        if (typeof dePath !== 'string' || !dePath.startsWith('sources/') || dePath.startsWith('sources/@')) {
             throw new Error('Expected a destination under sources/');
         }
         return resolveFile(root, dePath.slice('sources/'.length));
@@ -97,10 +118,7 @@ export function sourceFiles(root) {
     return {
         /** List script paths by filename without executing or parsing scripts. */
         listScriptFiles() {
-            return [
-                ...Array.from(listPaths(root, '.js')).filter(key => !key.startsWith('@')),
-                ...Array.from(listPaths(defaults, '.js'), key => '@' + key),
-            ];
+            return [...listSourcePaths(root, '.js')];
         },
 
         /**
@@ -149,11 +167,12 @@ export function sourceFiles(root) {
         /**
          * Write a repository file verbatim, including JavaScript and JSON.
          * An upload replaces any existing file at the destination.
-         * @param {string} dePath Home-relative path starting with sources/.
+         * @param {string} dePath Home-relative sources/ path or the user's profile image.
          * @param {Uint8Array | ArrayBuffer} bytes
          */
         async uploadBytesToDEPath(dePath, bytes) {
-            const file = uploadPath(dePath);
+            // Only the user's own portrait lives directly in DreamEngine home.
+            const file = dePath === 'profile' ? resolveFile(path.dirname(root), 'profile') : uploadPath(dePath);
             if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
             if (!(bytes instanceof Uint8Array)) throw new Error('Expected byte data');
             await fs.promises.mkdir(path.dirname(file), { recursive: true });
@@ -177,9 +196,10 @@ export function sourceFiles(root) {
          */
         listNarrators(language = 'all') {
             const narrators = [];
-            for (const key of listPaths(root, '.narrator.json')) {
+            for (const key of listSourcePaths(root, '.narrator.json')) {
                 try {
-                    const file = resolveFile(root, key + '.narrator.json');
+                    const location = sourceLocation(root, key);
+                    const file = resolveFile(location.root, location.key + '.narrator.json');
                     const { asset, language: lang, transcript = '', tags = [] } = JSON.parse(fs.readFileSync(file, 'utf8'));
                     if (!asset || typeof asset !== 'string' || !lang || typeof lang !== 'string') continue;
                     if (!['all', '', '*', lang].includes(language)) continue;

@@ -1,9 +1,10 @@
 import { emotionsGrouped } from '../../../../engine/util/emotions.js';
+import { scriptAsset } from '../../source-paths.js';
 
 /** Snapshot lookups shared by views, narration and identifier dialogs. */
 
 /** Select from snapshot assets, preserving the message portrait's emotion fallback order.
- * @param {Pick<DEPerspectiveCharacter, 'metadata' | 'primaryEmotion'> | null | undefined} character
+ * @param {(Pick<DEPerspectiveCharacter, 'metadata' | 'script'> & {primaryEmotion?: DEEmotionNames | null}) | null | undefined} character
  * @param {DEEmotionNames | null} [emotion]
  * @param {string} [voiceName] Hallucination voice whose portraits belong to this character.
  * @returns {string}
@@ -12,7 +13,9 @@ export function getCharacterPortrait(character, emotion = character?.primaryEmot
     const primaryEmotion = emotion || 'neutral';
     const relatedEmotions = Object.values(emotionsGrouped).find(group => group.includes(primaryEmotion)) || [];
     const assets = voiceName === undefined ? character?.metadata.assets : character?.metadata.hallucinationAssets?.[voiceName];
-    return [primaryEmotion, ...relatedEmotions, 'neutral'].map(key => assets?.[key]).find(Boolean) || '';
+    const portrait = [primaryEmotion, ...relatedEmotions, 'neutral'].map(key => assets?.[key]).find(Boolean);
+    if (portrait || voiceName !== undefined || !character?.script) return portrait || '';
+    return scriptAsset(character.script);
 }
 
 /** @param {Node | null} node @returns {DEPerspective | null} */

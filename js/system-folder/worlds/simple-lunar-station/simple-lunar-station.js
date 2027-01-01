@@ -204,7 +204,7 @@ engine.exports = {
             volumeLiters: 0.05,
             state: {},
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/fork.jpg",
+                asset: "@worlds/simple-lunar-station/fork.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 1,
@@ -221,7 +221,7 @@ engine.exports = {
             common: true,
             state: {},
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/space_suit.jpg",
+                asset: "@worlds/simple-lunar-station/space_suit.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 10,
@@ -264,7 +264,7 @@ engine.exports = {
                 openableResealable: true,
             },
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/locker.jpg",
+                asset: "@worlds/simple-lunar-station/locker.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 100,
@@ -291,7 +291,7 @@ engine.exports = {
                 openableResealable: true,
             },
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/stove.jpg",
+                asset: "@worlds/simple-lunar-station/stove.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 100,
@@ -308,7 +308,7 @@ engine.exports = {
             common: true,
             state: {},
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/spoon.jpg",
+                asset: "@worlds/simple-lunar-station/spoon.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 1,
@@ -333,7 +333,7 @@ engine.exports = {
                 openableResealable: true,
             },
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/cabinet_drawer.jpg",
+                asset: "@worlds/simple-lunar-station/cabinet_drawer.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 0,
@@ -352,7 +352,7 @@ engine.exports = {
             common: true,
             state: {},
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/bowl.jpg",
+                asset: "@worlds/simple-lunar-station/bowl.jpg",
             }),
             containerProperties: {
                 capacityKg: 1,
@@ -385,7 +385,7 @@ engine.exports = {
                 openableResealable: true,
             },
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/cabinet_drawer.jpg",
+                asset: "@worlds/simple-lunar-station/cabinet_drawer.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 0,
@@ -404,7 +404,7 @@ engine.exports = {
             common: true,
             state: {},
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/cabinet.jpg",
+                asset: "@worlds/simple-lunar-station/cabinet.jpg",
             }),
             containerProperties: {
                 capacityKg: 100,
@@ -431,7 +431,7 @@ engine.exports = {
             common: true,
             state: {},
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/space_food_pack.jpg",
+                asset: "@worlds/simple-lunar-station/space_food_pack.jpg",
             }),
             consumableProperties: {
                 calories: 2500,
@@ -463,7 +463,7 @@ engine.exports = {
                     openableResealable: true,
                 },
                 metadata: standardApp.buildItemMetadata({
-                    asset: "@assets/worlds/simple-lunar-station/large_cabinet.jpg",
+                    asset: "@worlds/simple-lunar-station/large_cabinet.jpg",
                 }),
                 consumableProperties: null,
                 maxVolumeOnTopLiters: 100,
@@ -483,7 +483,7 @@ engine.exports = {
             state: {},
             common: true,
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/chair.jpg",
+                asset: "@worlds/simple-lunar-station/chair.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 100,
@@ -500,7 +500,7 @@ engine.exports = {
             state: {},
             common: true,
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/lunar_rock.jpg",
+                asset: "@worlds/simple-lunar-station/lunar_rock.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 10,
@@ -517,7 +517,7 @@ engine.exports = {
             state: {},
             common: true,
             metadata: standardApp.buildItemMetadata({
-                asset: "@assets/worlds/simple-lunar-station/bunk_bed.jpg",
+                asset: "@worlds/simple-lunar-station/bunk_bed.jpg",
             }),
             consumableProperties: null,
             maxVolumeOnTopLiters: 500,
@@ -542,7 +542,7 @@ engine.exports = {
             maxWeightKg: 0,
             ownWeatherSystem: [vaccuumWeatherSystem],
             metadata: standardApp.buildLocationMetadata({
-                asset: "@assets/worlds/simple-lunar-station/moon_surface.jpg",
+                asset: "@worlds/simple-lunar-station/surface_of_the_moon.jpg",
             }),
             state: {},
             temp: {},
@@ -557,7 +557,7 @@ engine.exports = {
                 state: {},
                 temp: {},
                 metadata: standardApp.buildLocationSlotMetadata({
-                    asset: "@assets/worlds/simple-lunar-station/moon_surface.jpg",
+                    asset: "@worlds/simple-lunar-station/surface_of_the_moon.jpg",
                 }),
             },
         ]);
@@ -598,7 +598,7 @@ engine.exports = {
             ownWeatherSystem: [],
             parent: surfaceOfTheMoon.id,
             metadata: standardApp.buildLocationMetadata({
-                asset: "@assets/worlds/simple-lunar-station/image",
+                asset: "@worlds/simple-lunar-station/image",
             }),
             temp: {},
             state: {},
@@ -610,7 +610,7 @@ engine.exports = {
                 maxVolumeLiters: 2000,
                 maxWeightKg: 2000,
                 metadata: standardApp.buildLocationSlotMetadata({
-                    asset: "@assets/worlds/simple-lunar-station/common_area.jpg",
+                    asset: "@worlds/simple-lunar-station/common_area.jpg",
                 }),
                 temp: {},
                 state: {},
@@ -621,7 +621,7 @@ engine.exports = {
                 maxVolumeLiters: 2000,
                 maxWeightKg: 2000,
                 metadata: standardApp.buildLocationSlotMetadata({
-                    asset: "@assets/worlds/simple-lunar-station/cooking_area.jpg",
+                    asset: "@worlds/simple-lunar-station/cooking_area.jpg",
                 }),
                 state: {},
                 temp: {},
@@ -697,7 +697,7 @@ engine.exports = {
 
         DE.world.initialScenes.push("Default Scene");
         DE.world.metadata = standardApp.buildWorldMetadata({
-            theme: { asset: "@assets/worlds/simple-lunar-station/luna.mp3", volume: 1.3 },
+            theme: { asset: "@worlds/simple-lunar-station/luna.mp3", volume: 1.3 },
         });
         DE.world.name = "Simple Lunar Station";
 
@@ -741,7 +741,7 @@ engine.exports = {
                 ownWeatherSystem: [],
                 parent: lunarStation.id,
                 metadata: standardApp.buildLocationMetadata({
-                    asset: "@assets/worlds/simple-lunar-station/bedroom.jpg",
+                    asset: "@worlds/simple-lunar-station/bedroom.jpg",
                 }),
                 state: {},
                 temp: {},
@@ -753,7 +753,7 @@ engine.exports = {
                     maxVolumeLiters: 2000,
                     maxWeightKg: 2000,
                     metadata: standardApp.buildLocationSlotMetadata({
-                        asset: "@assets/worlds/simple-lunar-station/bedroom_area.jpg",
+                        asset: "@worlds/simple-lunar-station/bedroom_area.jpg",
                     }),
                     state: {},
                     temp: {},

@@ -3,9 +3,8 @@
  * then will create the following files:
  * 
  * 1. .dreamengine/jsconfig.json - a jsconfig that includes the .dreamengine/types directory for type checking and intellisense in VSCode
- * 2. scripts/ folder, empty if it doesn't exist, where users can put their own scripts that will override the default ones
- * 3. assets/ folder, empty if it doesn't exist, where users can put their own assets that will be used by the engine
- * 4. it will call build-types.js to generate the types and put them in .dreamengine/types, and also put a script in the home directory to update the types easily
+ * 2. sources/ for user scripts, assets and memory blocks.
+ * 3. build-types.js generates types for sources/ and system-folder/ in .dreamengine/types.
  * 
  * This script is meant to be run from the command line and is also called by the engine on startup to ensure the home directory is set up correctly.
  * 

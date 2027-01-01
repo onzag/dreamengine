@@ -1,4 +1,4 @@
-import { assetFolder } from './source-paths.js';
+import { scriptAsset } from './source-paths.js';
 import { createFile } from './manage/create-file.js';
 import { isScriptTypeGeneratorFile, parseScriptGeneratorFrom } from '../../script-generation/base.js';
 import { setAllAmbiencesVolume, playCancelSound, playConfirmSound, playHoverSound, playPauseSound, restoreAllAmbiencesVolume, setTempSoundDisable } from '../sound.js';
@@ -211,7 +211,7 @@ class CharacterOverlay extends HTMLElement {
             const description = thisFileInfo?.description || "No description available";
 
             const isSystem = this.currentCharacterPath.startsWith('@');
-            const profileImageUrl = assetFolder(this.currentCharacterPath) + '/profile';
+            const profileImageUrl = scriptAsset(this.currentCharacterPath);
 
             tabsContainer.innerHTML = `
                 <app-overlay-section section-title="Character Image">
@@ -257,7 +257,7 @@ class CharacterOverlay extends HTMLElement {
             if (isStandard) {
                 restoreAllAmbiencesVolume();
                 const isSystem = this.currentCharacterPath.startsWith('@');
-                const baseUrl = assetFolder(this.currentCharacterPath);
+                const asset = (/** @type {string} */ name) => escapeHTML(scriptAsset(this.currentCharacterPath, name));
                 tabsContainer.innerHTML = `<app-overlay-section section-title="Emotions">
                         <div class="emotions-groups">
                             ${Object.keys(emotionsGrouped).map(emotionKey => `
@@ -266,7 +266,7 @@ class CharacterOverlay extends HTMLElement {
                                     <div class="emotions-grid">
                                         ${emotionsGrouped[emotionKey].map(emotion => `
                                             <div class="emotion-item">
-                                                <app-profile-image image-url="${escapeHTML(baseUrl)}/${emotion}" fallback-url="${escapeHTML(baseUrl)}/profile"${isSystem ? '' : ' editable="true"'}></app-profile-image>
+                                                <app-profile-image image-url="${asset(emotion)}" fallback-url="${asset('image')}"${isSystem ? '' : ' editable="true"'}></app-profile-image>
                                                 <span class="emotion-label">${escapeHTML(emotion)}</span>
                                             </div>
                                         `).join('')}
@@ -286,7 +286,7 @@ class CharacterOverlay extends HTMLElement {
             if (isStandard) {
                 setAllAmbiencesVolume(0.3);
                 const isSystem = this.currentCharacterPath.startsWith('@');
-                const baseUrl = assetFolder(this.currentCharacterPath);
+                const asset = (/** @type {string} */ name) => escapeHTML(scriptAsset(this.currentCharacterPath, name));
                 tabsContainer.innerHTML = `<app-overlay-section section-title="Emotional Vocal Effects">
                     <div class="emotions-groups">
                         ${Object.keys(emotionsGrouped).map(emotionKey => `
@@ -296,8 +296,8 @@ class CharacterOverlay extends HTMLElement {
                                     ${emotionsGrouped[emotionKey].map(emotion => `
                                         <div class="emotion-item">
                                             <app-profile-voice
-                                                voice-url="${escapeHTML(baseUrl)}/voice_${emotion}"
-                                                fallback-url="${escapeHTML(baseUrl)}/voice"
+                                                voice-url="${asset('voice_' + emotion)}"
+                                                fallback-url="${asset('voice')}"
                                                 download-name="voice_${emotion}"${isSystem ? '' : ' editable="true"'}
                                                 voice-prompt="${escapeHTML(emotionsToVoicePromptDescription[emotion] || 'No description available')}"
                                                 reference-name="voice_${emotion}"

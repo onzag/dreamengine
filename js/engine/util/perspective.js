@@ -1191,6 +1191,7 @@ async function buildPerspectiveCharacter(
 
     return {
         type: "character",
+        script: target.script,
         metadata: target.metadata || {},
         memory,
         isDead: targetState.dead,

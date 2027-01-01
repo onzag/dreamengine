@@ -212,7 +212,7 @@ section[hidden] { display: none; }
         }
         this.root.querySelector('.world-details')?.toggleAttribute('hidden', !!preview);
         if (preview) data = { ...data, userId: preview.id, userName: preview.name,
-            profileImage: preview.metadata.assets?.neutral || '', externalDescription: '', states: [] };
+            profileImage: getCharacterPortrait(preview, 'neutral'), externalDescription: '', states: [] };
         /**
          * @param {string} selector
          * @param {string} value

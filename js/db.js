@@ -5,7 +5,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import zlib from "zlib";
-import { listPaths, resolveFile } from "./source-files.js";
+import { listPaths, listSourcePaths, resolveFile, sourceLocation } from "./source-files.js";
 
 /** @typedef {import("better-sqlite3").Database} BetterSqlite3Database */
 /** @typedef {NonNullable<ReturnType<typeof getSaveInfo>>} SaveEntry */
@@ -121,13 +121,16 @@ export function saveAsSaveFile(root, id, scriptPath, saveName, metadata) {
  * Store a memory block alongside the other files in its repository.
  * @param {string} root Absolute path to sources/.
  * @param {string} id Open database connection to snapshot.
- * @param {string} blockPath Extensionless path relative to sources/.
+ * @param {string} blockPath Extensionless path, with @ for system blocks.
  * @param {string} blockName Display name stored in the JSON metadata.
  * @param {any} [metadata]
  * @param {boolean} [createOnly] Fail if either destination file already exists.
+ * @param {boolean} [allowSystemWrite] Only the unpackaged Electron memory builder can edit system blocks.
  */
-export function saveAsMemoryBlock(root, id, blockPath, blockName, metadata, createOnly) {
-  return saveDatabase(root, id, blockPath, "memoryblock", blockName, metadata, createOnly);
+export function saveAsMemoryBlock(root, id, blockPath, blockName, metadata, createOnly, allowSystemWrite = false) {
+  const location = sourceLocation(root, blockPath);
+  if (blockPath.startsWith("@") && !allowSystemWrite) throw new Error("System memory blocks are read-only");
+  return saveDatabase(location.root, id, location.key, "memoryblock", blockName, metadata, createOnly);
 }
 
 /**
@@ -225,6 +228,15 @@ export async function loadDatabase(root, key) {
   }
 }
 
+/** Resolve @ only for memory blocks. Saves for system worlds still live under saves/.
+ * @param {string} sources
+ * @param {string} blockPath
+ */
+export function loadMemoryBlock(sources, blockPath) {
+  const { root, key } = sourceLocation(sources, blockPath);
+  return loadDatabase(root, key);
+}
+
 /** @param {string} name */
 function quoteIdentifier(name) {
   return '"' + name.replace(/"/g, '""') + '"';
@@ -245,7 +257,7 @@ export async function importMemoryBlock(id, memoryBlocksRoot, blockPath) {
   const imported = target.prepare("SELECT 1 FROM main.collective_memory WHERE source_block_id = ? LIMIT 1");
   if (imported.get(block.id)) return block;
 
-  const source = await loadDatabase(memoryBlocksRoot, blockPath);
+  const source = await loadMemoryBlock(memoryBlocksRoot, blockPath);
   try {
     // first let's check that the table exists at all, if it doesn't exist then it is technically valid but empty and we can just return the block id
     const tableExists = source.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='collective_memory'").get();
@@ -320,7 +332,8 @@ export function getSaveInfo(root, savePath) {
 
 /** @param {string} root @param {string} blockPath */
 export function getMemoryBlockInfo(root, blockPath) {
-  const info = readInfo(root, blockPath, ".memoryblock.json");
+  const location = sourceLocation(root, blockPath);
+  const info = readInfo(location.root, location.key, ".memoryblock.json");
   if (!info) return null;
   return { path: blockPath, blockName: info.blockName, metadata: info.metadata ?? null };
 }
@@ -330,12 +343,12 @@ export function getMemoryBlockInfo(root, blockPath) {
  * A malformed entry should leave the rest of the listing available.
  * @template T
  * @param {string} root
- * @param {string} suffix
+ * @param {Iterable<string>} keys
  * @param {(root: string, key: string) => T | null} getInfo
  */
-function listInfo(root, suffix, getInfo) {
+function listInfo(root, keys, getInfo) {
   const entries = [];
-  for (const key of listPaths(root, suffix)) {
+  for (const key of keys) {
     try {
       const info = getInfo(root, key);
       if (info) entries.push(info);
@@ -351,14 +364,14 @@ function listInfo(root, suffix, getInfo) {
  * @param {string} [scriptPath]
  */
 export function listSaveFiles(root, scriptPath) {
-  return listInfo(root, ".save.json", getSaveInfo)
+  return listInfo(root, listPaths(root, ".save.json"), getSaveInfo)
     .filter(info => scriptPath == null || info.scriptPath === scriptPath)
     .sort((a, b) => String(a.saveName).localeCompare(String(b.saveName)));
 }
 
 /** @param {string} root */
 export function listMemoryBlocks(root) {
-  return listInfo(root, ".memoryblock.json", getMemoryBlockInfo)
+  return listInfo(root, listSourcePaths(root, ".memoryblock.json"), getMemoryBlockInfo)
     .sort((a, b) => String(a.blockName).localeCompare(String(b.blockName)));
 }
 
@@ -370,6 +383,7 @@ export function listMemoryBlocks(root) {
  * @param {"save" | "memoryblock"} type
  */
 export function deleteDatabase(root, key, type) {
+  if (type === "memoryblock" && key.startsWith("@")) throw new Error("System memory blocks are read-only");
   const file = databaseFile(root, key, ZIP_EXT);
   const sidecar = databaseFile(root, key, "." + type + ".json");
   if (!fs.existsSync(sidecar)) throw new Error("Database metadata not found");

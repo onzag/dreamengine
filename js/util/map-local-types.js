@@ -2,11 +2,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import ts from 'typescript';
+import { SYSTEM_FOLDER } from '../source-files.js';
 
 const fsPromises = fs.promises;
 
 const thisFileDir = path.dirname(fileURLToPath(import.meta.url));
-const defaultScriptsDir = path.join(thisFileDir, '..', 'default-scripts');
 const typesDir = path.join(thisFileDir, '..', 'types');
 const localDEPathAtHomeDir = path.join(process.env.HOME || process.env.USERPROFILE || '.', '.dreamengine');
 
@@ -29,6 +29,7 @@ const BASE_DESCRIPT_MEMBERS = new Set([
 async function discoverScripts(dir, prefix, scripts) {
     if (!fs.existsSync(dir)) return;
     for (const entry of await fsPromises.readdir(dir, { withFileTypes: true })) {
+        if (!prefix && entry.name.startsWith('@')) continue;
         const filePath = path.join(dir, entry.name);
         const key = prefix + entry.name;
         if (entry.isDirectory()) {
@@ -207,7 +208,7 @@ function analyzeScripts(scripts, typeFiles) {
  * `DEScriptRegistry` entries for all discovered scripts.
  *
  * @param {{ localOnly?: boolean }} [options]
- *   - `localOnly` (default `true`): only scan `js/default-scripts` in this repo.
+ *   - `localOnly` (default `true`): only scan `js/system-folder` in this repo.
  *   - `localOnly: false`: also scan `~/.dreamengine/sources`
  *
  * @returns {Promise<string>} The generated `.d.ts` file content
@@ -217,7 +218,7 @@ export async function generateScriptRegistryContent(options) {
 
     /** @type {Map<string, string>} */
     const scripts = new Map();
-    await discoverScripts(defaultScriptsDir, '@', scripts);
+    await discoverScripts(SYSTEM_FOLDER, '@', scripts);
     if (!localOnly) {
         await discoverScripts(path.join(localDEPathAtHomeDir, 'sources'), '', scripts);
     }
@@ -282,7 +283,7 @@ export async function saveScriptRegistry(options) {
 }
 
 // Allow running directly:
-//   node js/util/map-local-types.js          (default-scripts only)
+//   node js/util/map-local-types.js          (system-folder only)
 //   node js/util/map-local-types.js --all    (all search paths)
 const isMain = process.argv[1] &&
     path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));

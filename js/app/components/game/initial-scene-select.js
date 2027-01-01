@@ -1,4 +1,4 @@
-import { assetFolder, nameOf } from '../source-paths.js';
+import { scriptAsset, nameOf } from '../source-paths.js';
 import { playConfirmSound, playHoverSound } from '../../sound.js';
 import { GameIntro } from './intro.js';
 import '../world-image.js';
@@ -410,7 +410,7 @@ export class InitialSceneSelect extends HTMLElement {
         const path = this.getAttribute('world-path') || '';
         const subtitle = this.root.querySelector('.game-background-message-subtitle');
         if (subtitle) subtitle.textContent = nameOf(path);
-        this.root.querySelector('app-asset-image')?.setAttribute('image-url', assetFolder(path) + '/image');
+        this.root.querySelector('app-asset-image')?.setAttribute('image-url', scriptAsset(path));
     }
 }
 

@@ -1,4 +1,4 @@
-import { assetFolder, assetUrl } from '../source-paths.js';
+import { scriptAsset, assetUrl } from '../source-paths.js';
 import { getJsScriptFromGenerator, isScriptTypeGeneratorFile, parseScriptGeneratorFrom } from '../../../script-generation/base.js';
 import { playConfirmSound, playHoverSound, randomizeAmbienceGroupSrc, stopAllAmbiencesAndStartNewOne } from '../../sound.js';
 import { GeneralWizard } from './wizard.js';
@@ -349,7 +349,7 @@ export class CardTypeWizard extends GeneralWizard {
     getAssetPath(filename) {
         if (!filename) return '';
         const characterPath = this.getAttribute('character-path') || '';
-        return assetFolder(characterPath) + '/' + filename;
+        return scriptAsset(characterPath, filename);
     }
 
     /**

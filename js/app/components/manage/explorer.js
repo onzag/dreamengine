@@ -1,5 +1,5 @@
 import { playCancelSound, playConfirmSound, playHoverSound } from '../../sound.js';
-import { assetFolder, folderOf, nameOf } from '../source-paths.js';
+import { scriptAsset, folderOf, nameOf } from '../source-paths.js';
 import { createFile } from './create-file.js';
 import '../world-image.js';
 import '../profile-image.js';
@@ -193,7 +193,7 @@ export class Explorer extends HTMLElement {
             if (image) {
                 const world = this.kind === 'World';
                 const thumbnail = document.createElement(world ? 'app-world-image' : 'app-profile-image');
-                thumbnail.setAttribute('image-url', assetFolder(item.path) + (world ? '/image' : '/profile'));
+                thumbnail.setAttribute('image-url', scriptAsset(item.path));
                 thumbnail.setAttribute('aria-hidden', 'true');
                 thumbnail.inert = true;
                 button.append(thumbnail);

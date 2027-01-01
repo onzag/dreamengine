@@ -37,7 +37,7 @@ import { INFERENCE_ADAPTERS } from '../engine/inference/all.js';
 const initialPromise = new Promise((resolve, reject) => {
     window.API.getDreamEnginePaths().then((paths) => {
         window.DREAMENGINE_HOME = paths[0];
-        window.DREAMENGINE_DEFAULT_SCRIPTS_HOME = paths[1];
+        window.DREAMENGINE_SYSTEM_FOLDER = paths[1];
         window.API.getConfigValue('language').then((lang) => {
             if (lang === "auto") {
                 lang = null;
@@ -539,7 +539,7 @@ client.ready.then(async () => {
     await client.setScriptPaths(
         {
             // @ts-ignore
-            defaultScriptsPath: window.DREAMENGINE_DEFAULT_SCRIPTS_HOME,
+            systemFolderPath: window.DREAMENGINE_SYSTEM_FOLDER,
             userScriptsPath: window.DREAMENGINE_HOME + "/sources",
         },
     );

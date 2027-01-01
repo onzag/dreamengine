@@ -1,4 +1,4 @@
-import { assetFolder } from './source-paths.js';
+import { scriptAsset } from './source-paths.js';
 import { createFile } from './manage/create-file.js';
 import { parseScriptGeneratorFrom, isScriptTypeGeneratorFile } from '../../script-generation/base.js';
 import { playCancelSound, playConfirmSound, playHoverSound, playPauseSound, setTempSoundDisable } from '../sound.js';
@@ -93,7 +93,7 @@ class WorldOverlay extends HTMLElement {
         if (!tabsContainer) return;
 
         const isSystem = this.currentWorldPath.startsWith('@');
-        const worldImageUrl = assetFolder(this.currentWorldPath) + '/image';
+        const worldImageUrl = scriptAsset(this.currentWorldPath);
 
         if (this.currentSectionIndex === 0) {
             const scriptSource = await window.ENGINE_WORKER_CLIENT.getRawScriptSource({ path: this.currentWorldPath });

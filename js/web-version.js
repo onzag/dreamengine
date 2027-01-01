@@ -17,10 +17,10 @@ import https from 'https';
 import { buildDreamEngineHome } from './util/build-dreamengine-home.js';
 import { watchScripts } from './util/watch-scripts.js';
 import express from 'express';
-import { sourceFiles } from './source-files.js';
+import { sourceFiles, SYSTEM_FOLDER } from './source-files.js';
 import {
     newDatabase, closeDatabase, runQuery, getEmbeddingCacheDatabaseId,
-    saveAsSaveFile, saveAsMemoryBlock, loadDatabase, importMemoryBlock,
+    saveAsSaveFile, saveAsMemoryBlock, loadDatabase, loadMemoryBlock, importMemoryBlock,
     listSaveFiles, listMemoryBlocks, getSaveInfo, getMemoryBlockInfo, deleteDatabase,
 } from './db.js';
 
@@ -522,7 +522,7 @@ async function startWebServer(creds) {
     app.post('/api/db/memoryblock/import', jsonRoute(({ body }) =>
         importMemoryBlock(body.id, SOURCES_FOLDER, body.blockPath)));
     app.post('/api/db/memoryblock/load', jsonRoute(async ({ body }) => ({
-        id: (await loadDatabase(SOURCES_FOLDER, body.blockPath)).id,
+        id: (await loadMemoryBlock(SOURCES_FOLDER, body.blockPath)).id,
     })));
     app.get('/api/db/memoryblock/list', jsonRoute(() => listMemoryBlocks(SOURCES_FOLDER)));
     app.get('/api/db/memoryblock/info', jsonRoute(({ query }) => getMemoryBlockInfo(SOURCES_FOLDER, query.blockPath)));
@@ -538,7 +538,8 @@ async function startWebServer(creds) {
         }
     });
 
-    watchScripts(SOURCES_FOLDER, change => {
+    /** @param {import('./util/watch-scripts.js').ScriptChange} change */
+    function notifyScriptChange(change) {
         const payload = JSON.stringify(change);
         for (const client of scriptChangeClients) {
             try {
@@ -547,7 +548,9 @@ async function startWebServer(creds) {
                 scriptChangeClients.delete(client);
             }
         }
-    });
+    }
+    watchScripts(SOURCES_FOLDER, notifyScriptChange);
+    watchScripts(SYSTEM_FOLDER, notifyScriptChange, { system: true });
 
     // Redirect the root to the app's index so relative paths in index.html
     // (e.g. images/, index.css, index.js) keep resolving correctly.

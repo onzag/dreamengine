@@ -29,11 +29,16 @@ export function sourcePath(folder, name, kind = 'script') {
     return parts.join('/');
 }
 
-/** User assets live beside their script in a folder with the same base name.
- * @param {string} path
+/**
+ * Resolve a sibling of the script, including scripts at either root.
+ * The @ marker belongs to the system path and isn't a directory name.
+ * @param {string} path Extensionless script path.
+ * @param {string} [filename] Defaults to the shared character or world image.
  */
-export function assetFolder(path) {
-    return path.startsWith('@') ? '@assets/' + path.slice(1) : 'sources/' + path;
+export function scriptAsset(path, filename = 'image') {
+    const system = path.startsWith('@');
+    const folder = folderOf(system ? path.slice(1) : path);
+    return (system ? '@' : 'sources/') + (folder ? folder + '/' : '') + filename;
 }
 
 /** Convert an asset path to a URL only when displaying it. Uploads and
@@ -43,7 +48,7 @@ export function assetFolder(path) {
 export function assetUrl(path) {
     if (!path || /^(https?:|blob:|data:|\.\/)/.test(path)) return path;
     const bundled = path.startsWith('@');
-    const base = bundled ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME : window.DREAMENGINE_HOME;
+    const base = bundled ? window.DREAMENGINE_SYSTEM_FOLDER : window.DREAMENGINE_HOME;
     const relative = bundled ? path.slice(1) : path;
     return base + '/' + relative.split('/').map(encodeURIComponent).join('/');
 }

@@ -146,7 +146,7 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
         getDreamEnginePaths: () => {
             return Promise.resolve([
                 location.protocol + '//' + location.host + "/.dreamengine",
-                location.protocol + '//' + location.host + "/default-scripts"
+                location.protocol + '//' + location.host + "/system-folder"
             ]);
         },
 

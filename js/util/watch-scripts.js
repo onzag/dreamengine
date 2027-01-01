@@ -25,7 +25,7 @@ import path from 'path';
  *
  * @param {string} scriptFolder - Absolute path to the scripts root directory.
  * @param {(change: ScriptChange) => void} onChange - Called once per affected file after debouncing.
- * @param {{ debounceMs?: number }} [opts]
+ * @param {{ debounceMs?: number, system?: boolean }} [opts] Prefix both ends of a system move with `@`.
  * @returns {fs.FSWatcher}
  */
 export function watchScripts(scriptFolder, onChange, opts = {}) {
@@ -50,9 +50,10 @@ export function watchScripts(scriptFolder, onChange, opts = {}) {
 
         for (const [scriptPath, renamed] of touched) {
             const exists = fs.existsSync(path.join(scriptFolder, scriptPath + '.js'));
-            if (!exists) gone.push(scriptPath);
-            else if (renamed) appeared.push(scriptPath);
-            else modified.push(scriptPath);
+            const key = opts.system ? '@' + scriptPath : scriptPath;
+            if (!exists) gone.push(key);
+            else if (renamed) appeared.push(key);
+            else modified.push(key);
         }
         touched.clear();
 
@@ -72,7 +73,7 @@ export function watchScripts(scriptFolder, onChange, opts = {}) {
         const parts = filename.split(/[\\/]/);
         if (parts.includes('.git') || parts.includes('node_modules')) return;
         const scriptPath = parts.join('/').slice(0, -3);
-        if (!scriptPath) return;
+        if (!scriptPath || (!opts.system && scriptPath.startsWith('@'))) return;
 
         touched.set(scriptPath, eventType === 'rename' || touched.get(scriptPath) === true);
 

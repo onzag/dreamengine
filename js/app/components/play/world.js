@@ -1,4 +1,4 @@
-import { assetFolder, folderOf, nameOf } from '../source-paths.js';
+import { scriptAsset, folderOf, nameOf } from '../source-paths.js';
 import { playConfirmSound, playHoverSound } from '../../sound.js';
 import '../world-image.js';
 
@@ -123,7 +123,7 @@ app-world-image { display: block; width: 16vh; height: 16vh; }
         card.setAttribute('data-de-aria-action', 'click');
 
         const image = document.createElement('app-world-image');
-        image.setAttribute('image-url', assetFolder(world.path) + '/image');
+        image.setAttribute('image-url', scriptAsset(world.path));
         image.setAttribute('aria-hidden', 'true');
         const name = document.createElement('span');
         name.className = 'world-name';

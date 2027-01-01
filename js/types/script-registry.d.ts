@@ -97,7 +97,7 @@ declare interface DEScriptRegistry {
         name: string;
         applyToCharacter(DE: DEObject, character: DECompleteCharacterReference): void;
     };
-    "@characters/dema-basic": DEScript & {
+    "@characters/dema-basic/character": DEScript & {
         language: string;
     };
     "@std/standard-app": DEScript & {
@@ -111,7 +111,7 @@ declare interface DEScriptRegistry {
         buildItemMetadata(metadata: ItemMetadata): ItemMetadata;
         buildCharacterExpose(expose: Record<string, CharacterExpose>): DEScriptExposeCharacters;
     };
-    "@worlds/simple-lunar-station": DEScript & {
+    "@worlds/simple-lunar-station/world": DEScript & {
         language: string;
         metadata: { __intro: { title: string; subtitle: string; }[]; };
     };

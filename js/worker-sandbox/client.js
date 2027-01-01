@@ -215,7 +215,7 @@ export class EngineWorkerClient extends EventTarget {
 
     /**
      * Tell the worker where scripts live on disk so it can fetch them via file://.
-     * @param {{ userScriptsPath: string, defaultScriptsPath: string }} args
+     * @param {{ userScriptsPath: string, systemFolderPath: string }} args
      */
     setScriptPaths(args) { return this.#call("setScriptPaths", args); }
 

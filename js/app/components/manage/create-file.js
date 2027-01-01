@@ -1,4 +1,4 @@
-import { assetFolder, sourcePath } from '../source-paths.js';
+import { scriptAsset, sourcePath } from '../source-paths.js';
 import { playCancelSound, playConfirmSound } from '../../sound.js';
 
 /**
@@ -44,7 +44,7 @@ export function createFile(kind, folder) {
                         await window.API.closeDatabase(id);
                     }
                 } else {
-                    const initial = kind === 'World' ? { type: 'world', metadata: { asset: assetFolder(path) + '/image' } }
+                    const initial = kind === 'World' ? { type: 'world', metadata: { asset: scriptAsset(path) } }
                         : kind === 'Character' ? { type: 'characters' } : {};
                     await window.API.newScriptFile(path, '//@placeholder\n\nengine.exports = ' + JSON.stringify(initial) + ';');
                     // The editor needs the preview before the debounced watcher fires.

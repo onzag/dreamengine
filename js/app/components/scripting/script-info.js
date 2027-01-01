@@ -132,7 +132,7 @@ class ScriptInfo extends HTMLElement {
         this.root.getElementById('open-btn')?.addEventListener('button-click', async () => {
             const isSystem = this.scriptPath.startsWith('@');
             const basePath = isSystem
-                ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME
+                ? window.DREAMENGINE_SYSTEM_FOLDER
                 : window.DREAMENGINE_HOME + "/sources";
             const filePath = basePath + "/" + this.scriptPath.replace(/^@/, '') + ".js";
 

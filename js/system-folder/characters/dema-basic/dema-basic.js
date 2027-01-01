@@ -84,7 +84,7 @@ engine.exports = {
             },
             metadata: stdapp.buildCharacterMetadata({
                 assets: {
-                    neutral: "@assets/characters/dema-basic/profile",
+                    neutral: "@characters/dema-basic/image",
                 },
                 sounds: {},
             }),

@@ -42,7 +42,7 @@ declare interface DEAPI {
   saveConfig(): Promise<void>;
 
   getDreamEnginePaths(): Promise<string[]>;
-  /** Use a home-relative destination including sources/ and the file extension. */
+  /** Use a home-relative sources/ path or "profile" for the user's own portrait. */
   uploadFileToDEPath(dePath: string, file: File | Blob): Promise<boolean>;
   deleteFileFromDEPath(dePath: string): Promise<boolean>;
   onScriptsChanged(callback: (
@@ -119,7 +119,7 @@ declare global {
     DREAM_AMBIENCE_CHOSEN_VOLUME: number;
     DREAMENGINE_LANGUAGE: string;
     DREAMENGINE_HOME: string;
-    DREAMENGINE_DEFAULT_SCRIPTS_HOME: string;
+    DREAMENGINE_SYSTEM_FOLDER: string;
     ENGINE_WORKER_CLIENT: EngineWorkerClient;
     JS_ENGINE_UPDATE: (
       path: string,

@@ -4214,6 +4214,8 @@ declare interface DECharacterPerception {
 
 declare interface DEPerspectiveCharacter {
     type: "character";
+    /** Owner script path for resolving the default portrait. Empty for self-inserts. */
+    script: string;
     /** Memory retention of this sighting, using the same levels as items. */
     memory: DEPerspectiveMemory;
     /**

@@ -10,14 +10,14 @@ const deTypesDir = path.join(localDEPathAtHomeDir, 'types');
 
 /**
  * Builds the type environment for both:
- * - The local repo (`js/types/script-registry.d.ts`) — default-scripts only
+ * - The local repo (`js/types/script-registry.d.ts`) — system-folder only
  * - The `.dreamengine` dev folder (`~/.dreamengine/types/`) — all search paths,
  *   plus copies of DE.d.ts, api.d.ts
  * @param {{doNotBuildLocals: boolean, doNotWriteHomeScript: boolean}} options
  */
 export default async function build(options = { doNotBuildLocals: false, doNotWriteHomeScript: false }) {
     if (!options.doNotBuildLocals) {
-        // 1. Local repo registry (default-scripts only)
+        // 1. Local repo registry (system-folder only)
         const localRegistryContent = await generateScriptRegistryContent({ localOnly: true });
         await fsPromises.writeFile(path.join(typesSourceDir, 'script-registry.d.ts'), localRegistryContent, 'utf-8');
         console.log(`Wrote script-registry.d.ts to ${typesSourceDir}`);

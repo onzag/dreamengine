@@ -67,19 +67,19 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
     /** @type {string | null} */
     let userScriptsBase = null;
     /** @type {string | null} */
-    let defaultScriptsBase = null;
+    let systemFolderBase = null;
 
     /** Encode each segment so spaces, # and ? in filenames survive URL resolution.
      * @param {string} path
      */
     const resolverUrlOnly = (path) => {
-        if (!userScriptsBase || !defaultScriptsBase) throw new Error("Script paths not set");
+        if (!userScriptsBase || !systemFolderBase) throw new Error("Script paths not set");
         const bundled = path.startsWith('@');
         const parts = (bundled ? path.slice(1) : path).split('/');
         if (parts.some(part => !part || part === '.' || part === '..' || /[\\:\0]/.test(part)) || path.endsWith('.js')) {
             throw new Error("Invalid script path: " + path);
         }
-        const base = bundled ? defaultScriptsBase : userScriptsBase;
+        const base = bundled ? systemFolderBase : userScriptsBase;
         return { srcUrl: base + '/' + parts.map(encodeURIComponent).join('/') + '.js' };
     };
 
@@ -94,7 +94,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
     /**
      * @type {string[] | null}
      * The main thread supplies the script list for previews since file:// can't list directories.
-     * Each entry should correspond to an actual .js file in either the userScriptsBase or defaultScriptsBase directories.
+     * Each entry should correspond to an actual .js file in either the userScriptsBase or systemFolderBase directories.
      */
     let scriptsList = null;
 
@@ -150,10 +150,10 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
     const handlers = {
         // ─── Script path setup ──────────────────────────────────────────
         /**
-         * @param {{ userScriptsPath: string, defaultScriptsPath: string }} args
-         * Absolute OS paths, e.g. "C:\\Users\\me\\.dreamengine\\sources" and "E:\\rstory\\js\\default-scripts"
+         * @param {{ userScriptsPath: string, systemFolderPath: string }} args
+         * Absolute OS paths, e.g. "C:\\Users\\me\\.dreamengine\\sources" and "E:\\rstory\\js\\system-folder"
          */
-        async setScriptPaths({ userScriptsPath, defaultScriptsPath }) {
+        async setScriptPaths({ userScriptsPath, systemFolderPath }) {
             // Convert OS path → file:// URL
             /**
              * @param {string} p 
@@ -167,7 +167,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
                 return normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`;
             };
             userScriptsBase = toFileUrl(userScriptsPath);
-            defaultScriptsBase = toFileUrl(defaultScriptsPath);
+            systemFolderBase = toFileUrl(systemFolderPath);
             return { ok: true };
         },
 

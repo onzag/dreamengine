@@ -6,10 +6,10 @@ import { execFile, spawn } from 'child_process';
 import { buildDreamEngineHomeSync } from './util/build-dreamengine-home.js';
 import buildTypes from './util/build-types.js';
 import { watchScripts } from './util/watch-scripts.js';
-import { sourceFiles } from './source-files.js';
+import { sourceFiles, SYSTEM_FOLDER } from './source-files.js';
 import {
     newDatabase, closeDatabase, runQuery, getEmbeddingCacheDatabaseId,
-    saveAsSaveFile, saveAsMemoryBlock, loadDatabase, importMemoryBlock,
+    saveAsSaveFile, saveAsMemoryBlock, loadDatabase, loadMemoryBlock, importMemoryBlock,
     listSaveFiles, listMemoryBlocks, getSaveInfo, getMemoryBlockInfo, deleteDatabase,
 } from './db.js';
 
@@ -306,11 +306,14 @@ const SAVES_FOLDER = path.join(DREAMENGINE_HOME, 'saves');
 const sources = sourceFiles(SOURCES_FOLDER);
 fs.mkdirSync(SAVES_FOLDER, { recursive: true });
 
-watchScripts(SOURCES_FOLDER, ({ path, options }) => {
+/** @param {import('./util/watch-scripts.js').ScriptChange} change */
+function notifyScriptChange({ path, options }) {
     for (const win of BrowserWindow.getAllWindows()) {
         win.webContents.send('scripts-changed', path, options);
     }
-});
+}
+watchScripts(SOURCES_FOLDER, notifyScriptChange);
+if (!app.isPackaged) watchScripts(SYSTEM_FOLDER, notifyScriptChange, { system: true });
 
 ipcMain.handle('listScriptFiles', () => sources.listScriptFiles());
 ipcMain.handle('newScriptFile', (_, path, header) => sources.newScriptFile(path, header));
@@ -347,7 +350,7 @@ ipcMain.handle('saveConfig', async () => {
 ipcMain.handle('getDreamEnginePaths', () => {
     return [
         DREAMENGINE_HOME,
-        path.join(__dirname, 'default-scripts'),
+        SYSTEM_FOLDER,
     ];
 });
 
@@ -404,8 +407,8 @@ ipcMain.handle('openInEditor', async (event, filePath, editorCmd) => {
     // Validate the file is within allowed directories
     const normalizedPath = path.resolve(filePath);
     const inSources = normalizedPath.startsWith(path.resolve(SOURCES_FOLDER) + path.sep);
-    const inDefaults = normalizedPath.startsWith(path.resolve(__dirname, 'default-scripts') + path.sep);
-    if (!inSources && !inDefaults) {
+    const inSystemFolder = normalizedPath.startsWith(SYSTEM_FOLDER + path.sep);
+    if (!inSources && !inSystemFolder) {
         throw new Error('File is outside allowed directories');
     }
 
@@ -475,10 +478,10 @@ ipcMain.handle('db:query', (_event, id, sql, params) => {
 ipcMain.handle('db:saveAsSaveFile', (_, id, scriptPath, saveName, metadata) =>
     saveAsSaveFile(SAVES_FOLDER, id, scriptPath, saveName, metadata));
 ipcMain.handle('db:saveAsMemoryBlock', (_, id, blockPath, blockName, metadata, createOnly) =>
-    saveAsMemoryBlock(SOURCES_FOLDER, id, blockPath, blockName, metadata, createOnly));
+    saveAsMemoryBlock(SOURCES_FOLDER, id, blockPath, blockName, metadata, createOnly, !app.isPackaged));
 
 ipcMain.handle('db:loadSaveFile', async (_, savePath) => (await loadDatabase(SAVES_FOLDER, savePath)).id);
-ipcMain.handle('db:loadMemoryBlock', async (_, blockPath) => (await loadDatabase(SOURCES_FOLDER, blockPath)).id);
+ipcMain.handle('db:loadMemoryBlock', async (_, blockPath) => (await loadMemoryBlock(SOURCES_FOLDER, blockPath)).id);
 ipcMain.handle('db:importMemoryBlock', (_, id, blockPath) => importMemoryBlock(id, SOURCES_FOLDER, blockPath));
 
 ipcMain.handle('db:listSaveFiles', (_, scriptPath) => listSaveFiles(SAVES_FOLDER, scriptPath));

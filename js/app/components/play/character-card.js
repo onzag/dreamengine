@@ -1,4 +1,4 @@
-import { assetFolder } from '../source-paths.js';
+import { scriptAsset } from '../source-paths.js';
 import { escapeHTML, formatName, renderCharacterDetails } from './character-details.js';
 
 /** @typedef {import('./party.js').PartyMember & {exposedCount: number, disabledReason: string, metadata?: DEScriptExposeCharacter['metadata']}} CharacterOption */
@@ -23,7 +23,7 @@ export function collectPlayCharacters(exposedCharactersAlready, exposeCharacters
     const seen = new Set();
     for (const script of scripts) {
         const exposed = Object.entries(script.exposeCharacters || {});
-        const fallback = assetFolder(script.scriptKey) + '/profile';
+        const fallback = scriptAsset(script.scriptKey);
         const language = script.language || 'en';
         const engineLanguage = window.DREAMENGINE_LANGUAGE || 'en';
         const disabledReason = script.metadata?.__placeholder ? 'Not ready — no content in the file.'
