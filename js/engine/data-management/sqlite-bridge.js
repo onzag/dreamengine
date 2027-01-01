@@ -1002,18 +1002,16 @@ export class SQLiteBridge extends BaseDataManager {
     }
 
     /**
-     * @param {string} namespace
-     * @param {string} scriptId
-     * @param {string} saveFile
+     * @param {string} savePath
      */
-    async loadSaveFile(namespace, scriptId, saveFile) {
-        await super.loadSaveFile(namespace, scriptId, saveFile);
+    async loadSaveFile(savePath) {
+        await super.loadSaveFile(savePath);
         this.#readCache.clear();
     }
 
-    /** @param {string} namespace @param {string} blockFile */
-    async loadMemoryBlock(namespace, blockFile) {
-        await super.loadMemoryBlock(namespace, blockFile);
+    /** @param {string} blockPath */
+    async loadMemoryBlock(blockPath) {
+        await super.loadMemoryBlock(blockPath);
         this.#readCache.clear();
 
         // let's check that the tables are there and create them if not

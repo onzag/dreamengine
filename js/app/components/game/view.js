@@ -1,3 +1,4 @@
+import { assetUrl } from '../source-paths.js';
 import { sharedStyles } from './view/shared-styles.js';
 ﻿import './view/background.js';
 import './view/stats.js';
@@ -551,17 +552,13 @@ kbd { font: inherit; font-size: 1.5vh; color: var(--accent); border: 1px solid v
             const newGroups = [];
 
             if (themeToPlay && themeToPlay.asset) {
-                const isSystemAsset = themeToPlay.asset.startsWith('@');
-                const base = isSystemAsset ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME : window.DREAMENGINE_HOME;
-                const src = `${base}/${isSystemAsset ? themeToPlay.asset.slice(1) : themeToPlay.asset}`;
+                const src = assetUrl(themeToPlay.asset);
 
                 newGroups.push({ id: src, srcs: [{ src, fadeDurationMs: 2000, volume: themeToPlay.volume ?? 1 }] });
             }
 
             if (ambienceToPlay && ambienceToPlay.asset) {
-                const isSystemAsset = ambienceToPlay.asset.startsWith('@');
-                const base = isSystemAsset ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME : window.DREAMENGINE_HOME;
-                const src = `${base}/${isSystemAsset ? ambienceToPlay.asset.slice(1) : ambienceToPlay.asset}`;
+                const src = assetUrl(ambienceToPlay.asset);
 
                 newGroups.push({ id: src, srcs: [{ src, fadeDurationMs: 2000, volume: ambienceToPlay.volume ?? 1 }] });
             }

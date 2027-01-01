@@ -131,8 +131,8 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
                 es.addEventListener('scripts-changed', (event) => {
                     try {
                         const data = /** @type {MessageEvent} */ (event).data;
-                        const { namespace, id, options } = JSON.parse(data || '{}');
-                        callback(namespace, id, options ?? undefined);
+                        const { path, options } = JSON.parse(data || '{}');
+                        callback(path, options ?? undefined);
                     } catch (err) { console.error(err); }
                 });
                 es.onerror = (err) => {
@@ -157,25 +157,25 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
             }
             return res.json();
         },
-        newScriptFile: async (namespace, id, header) => {
+        newScriptFile: async (path, header) => {
             const res = await fetch('/api/scripts/new', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ namespace, id, header }),
+                body: JSON.stringify({ path, header }),
             });
             if (!res.ok) {
                 let detail = `${res.status} ${res.statusText}`;
                 try { const d = await res.json(); if (d?.error) detail = d.error; } catch { /* */ }
-                throw new Error(`newScriptFile("${namespace}/${id}") failed: ${detail}`);
+                throw new Error(`newScriptFile("${path}") failed: ${detail}`);
             }
         },
-        moveScriptFile: async (oldNamespace, oldId, newNamespace, newId) => {
+        moveScriptFile: async (oldPath, newPath) => {
             const res = await fetch('/api/scripts/move', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ oldNamespace, oldId, newNamespace, newId }),
+                body: JSON.stringify({ oldPath, newPath }),
             });
             if (!res.ok) {
                 let detail = `${res.status} ${res.statusText}`;
@@ -183,30 +183,30 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
                 throw new Error(`moveScriptFile failed: ${detail}`);
             }
         },
-        deleteScriptFile: async (namespace, id) => {
+        deleteScriptFile: async (path) => {
             const res = await fetch('/api/scripts/delete', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ namespace, id }),
+                body: JSON.stringify({ path }),
             });
             if (!res.ok) {
                 let detail = `${res.status} ${res.statusText}`;
                 try { const d = await res.json(); if (d?.error) detail = d.error; } catch { /* */ }
-                throw new Error(`deleteScriptFile("${namespace}/${id}") failed: ${detail}`);
+                throw new Error(`deleteScriptFile("${path}") failed: ${detail}`);
             }
         },
-        updateScriptFile: async (namespace, id, content) => {
+        updateScriptFile: async (path, content) => {
             const res = await fetch('/api/scripts/update', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ namespace, id, content }),
+                body: JSON.stringify({ path, content }),
             });
             if (!res.ok) {
                 let detail = `${res.status} ${res.statusText}`;
                 try { const d = await res.json(); if (d?.error) detail = d.error; } catch { /* */ }
-                throw new Error(`updateScriptFile("${namespace}/${id}") failed: ${detail}`);
+                throw new Error(`updateScriptFile("${path}") failed: ${detail}`);
             }
         },
 
@@ -369,76 +369,46 @@ pre { margin:0; padding:16px; line-height:1.5; white-space:pre-wrap; word-wrap:b
             });
         },
 
-        saveDatabaseAsSaveFile: async (id, namespace, scriptId, saveName, fileName, metadata) => {
-            await requestDatabase(
-                'save/write', `saveDatabaseAsSaveFile("${namespace}/${scriptId}/${fileName}")`,
-                { id, namespace, scriptId, saveName, fileName, metadata },
-            );
+        saveDatabaseAsSaveFile: async (id, scriptPath, saveName, metadata) => {
+            await requestDatabase('save/write', 'saveDatabaseAsSaveFile', { id, scriptPath, saveName, metadata });
         },
 
-        saveDatabaseAsMemoryBlock: async (id, namespace, blockName, fileName, metadata, createOnly) => {
-            await requestDatabase(
-                'memoryblock/write', `saveDatabaseAsMemoryBlock("${namespace}/${fileName}")`,
-                { id, namespace, blockName, fileName, metadata, createOnly },
-            );
-            return;
+        saveDatabaseAsMemoryBlock: async (id, blockPath, blockName, metadata, createOnly) => {
+            await requestDatabase('memoryblock/write', 'saveDatabaseAsMemoryBlock', { id, blockPath, blockName, metadata, createOnly });
         },
 
-        loadSaveFile: async (namespace, scriptId, fileName) => {
-            const { id } = await requestDatabase(
-                'save/load', `loadSaveFile("${namespace}/${scriptId}/${fileName}")`,
-                { namespace, scriptId, fileName },
-            );
+        loadSaveFile: async (savePath) => {
+            const { id } = await requestDatabase('save/load', 'loadSaveFile', { savePath });
             return id;
         },
 
-        loadMemoryBlock: async (namespace, fileName) => {
-            const { id } = await requestDatabase(
-                'memoryblock/load', `loadMemoryBlock("${namespace}/${fileName}")`,
-                { namespace, fileName },
-            );
+        loadMemoryBlock: async (blockPath) => {
+            const { id } = await requestDatabase('memoryblock/load', 'loadMemoryBlock', { blockPath });
             return id;
         },
 
-        importMemoryBlock: async (id, namespace, fileName) => {
-            return requestDatabase('memoryblock/import', 'importMemoryBlock', { id, namespace, fileName });
+        importMemoryBlock: (id, blockPath) =>
+            requestDatabase('memoryblock/import', 'importMemoryBlock', { id, blockPath }),
+
+        listSaveFiles: (scriptPath) => {
+            const params = new URLSearchParams(scriptPath == null ? {} : { scriptPath });
+            return requestDatabase(`save/list?${params}`, 'listSaveFiles');
         },
 
-        listSaveFiles: async (namespace, scriptId) => {
-            const params = new URLSearchParams({ namespace, scriptId });
-            return requestDatabase(`save/list?${params}`, `listSaveFiles("${namespace}/${scriptId}")`);
+        listMemoryBlocks: () => requestDatabase('memoryblock/list', 'listMemoryBlocks'),
+
+        getSaveInfo: (savePath) =>
+            requestDatabase(`save/info?${new URLSearchParams({ savePath })}`, 'getSaveInfo'),
+
+        getMemoryBlockInfo: (blockPath) =>
+            requestDatabase(`memoryblock/info?${new URLSearchParams({ blockPath })}`, 'getMemoryBlockInfo'),
+
+        deleteSaveFile: async (savePath) => {
+            await requestDatabase('save/delete', 'deleteSaveFile', { savePath });
         },
 
-        listMemoryBlocks: async (namespace) => {
-            const params = new URLSearchParams({ namespace });
-            return requestDatabase(`memoryblock/list?${params}`, `listMemoryBlocks("${namespace}")`);
-        },
-
-        listMemoryBlocksNamespaces: () => {
-            return requestDatabase('memoryblock/namespaces', 'listMemoryBlocksNamespaces');
-        },
-
-        getDatabaseInfo: (namespace, fileName, scriptId) => {
-            const params = new URLSearchParams({ namespace, fileName });
-            if (scriptId != null) {
-                params.set('scriptId', scriptId);
-                return requestDatabase(`save/info?${params}`, `getDatabaseInfo("${namespace}/${scriptId}/${fileName}")`);
-            }
-            return requestDatabase(`memoryblock/info?${params}`, `getDatabaseInfo("${namespace}/${fileName}")`);
-        },
-
-        deleteSaveFile: async (namespace, scriptId, fileName) => {
-            await requestDatabase(
-                'save/delete', `deleteSaveFile("${namespace}/${scriptId}/${fileName}")`,
-                { namespace, scriptId, fileName },
-            );
-        },
-
-        deleteMemoryBlock: async (namespace, fileName) => {
-            await requestDatabase(
-                'memoryblock/delete', `deleteMemoryBlock("${namespace}/${fileName}")`,
-                { namespace, fileName },
-            );
+        deleteMemoryBlock: async (blockPath) => {
+            await requestDatabase('memoryblock/delete', 'deleteMemoryBlock', { blockPath });
         },
 
         getEmbeddingCacheDatabaseId: async () => {

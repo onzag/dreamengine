@@ -2,7 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // create methods to communicate with the renderer process
 // using ipcMain and ipcRenderer if needed
-contextBridge.exposeInMainWorld('eAPI', {
+/** @satisfies {Window['API']} */
+const api = {
     mode: 'electron',
     isDevelopment: process.argv.includes('--dreamengine-development'),
     toggleFullScreen: () => {
@@ -39,39 +40,18 @@ contextBridge.exposeInMainWorld('eAPI', {
         ipcRenderer.send('closeApp');
     },
     /**
-     * @returns {Promise<Array<{id: string, namespace: string}>>}
+     * @returns {Promise<string[]>}
      */
     listScriptFiles: async () => {
         const result = await ipcRenderer.invoke('listScriptFiles');
         return result;
     },
-    /**
-     * @param {string} namespace
-     * @param {string} id
-     * @param {string} [header]
-     * @returns {Promise<void>}
-     */
-    newScriptFile: (namespace, id, header) => {
-        return ipcRenderer.invoke('newScriptFile', namespace, id, header);
-    },
-    /**
-     * @param {string} oldNamespace
-     * @param {string} oldId
-     * @param {string} newNamespace
-     * @param {string} newId
-     * @returns {Promise<void>}
-     */
-    moveScriptFile: (oldNamespace, oldId, newNamespace, newId) => {
-        return ipcRenderer.invoke('moveScriptFile', oldNamespace, oldId, newNamespace, newId);
-    },
-    /**
-     * @param {string} namespace
-     * @param {string} id
-     * @returns {Promise<void>}
-     */
-    deleteScriptFile: (namespace, id) => {
-        return ipcRenderer.invoke('deleteScriptFile', namespace, id);
-    },
+    /** @param {string} path @param {string} [header] */
+    newScriptFile: (path, header) => ipcRenderer.invoke('newScriptFile', path, header),
+    /** @param {string} oldPath @param {string} newPath */
+    moveScriptFile: (oldPath, newPath) => ipcRenderer.invoke('moveScriptFile', oldPath, newPath),
+    /** @param {string} path */
+    deleteScriptFile: (path) => ipcRenderer.invoke('deleteScriptFile', path),
     /**
      * 
      * @param {string} key 
@@ -98,7 +78,7 @@ contextBridge.exposeInMainWorld('eAPI', {
     /**
      * 
      * @param {string} dePath 
-     * @param {File} file 
+     * @param {File | Blob} file
      * @returns 
      */
     uploadFileToDEPath: async (dePath, file) => {
@@ -116,25 +96,16 @@ contextBridge.exposeInMainWorld('eAPI', {
     },
     /**
      * Register a callback for when script files change on disk.
-     * @param {(namespace: string, id: string, options?: { deleted?: boolean, moved?: { newNamespace: string, newId: string } }) => void} callback
+     * @param {(path: string, options?: { deleted?: boolean, moved?: { newPath: string } }) => void} callback
      */
     onScriptsChanged: (callback) => {
-        ipcRenderer.on('scripts-changed', (_event, namespace, id, options) => callback(namespace, id, options));
+        ipcRenderer.on('scripts-changed', (_event, path, options) => callback(path, options));
     },
 
-    /**
-     * 
-     * @param {string} namespace 
-     * @param {string} id 
-     * @param {string} content 
-     * @returns {Promise<void>}
-     */
-    updateScriptFile: (namespace, id, content) => {
-        return ipcRenderer.invoke('updateScriptFile', namespace, id, content);
-    },
+    /** @param {string} path @param {string} content */
+    updateScriptFile: (path, content) => ipcRenderer.invoke('updateScriptFile', path, content),
 
     /**
-     * @returns {Promise<void>}
      * @param {string} language
      */
     listNarrators: (language) => {
@@ -177,127 +148,32 @@ contextBridge.exposeInMainWorld('eAPI', {
         return ipcRenderer.invoke('db:query', id, sql, params ?? []);
     },
 
-    /**
-     * Persist a gzip-compressed, pristine copy of an open database into the
-     * saves folder and record it in the saves index. Overwrites any existing
-     * save at the same location.
-     * @param {string} id - UUID of the open connection to snapshot.
-     * @param {string} namespace - Script namespace (used as a subdirectory).
-     * @param {string} scriptId - Script id (used as a subdirectory).
-     * @param {string} saveName - Human-readable name of the save.
-     * @param {string} fileName - Base file name supplied by the user (no extension).
-     * @param {any} [metadata] - Arbitrary JSON metadata to store with the save.
-     * @returns {Promise<void>}
-     */
-    saveDatabaseAsSaveFile: (id, namespace, scriptId, saveName, fileName, metadata) => {
-        return ipcRenderer.invoke('db:saveAsSaveFile', id, namespace, scriptId, saveName, fileName, metadata);
-    },
-
-    /**
-     * Persist a gzip-compressed, pristine copy of an open database into the
-     * memoryblocks folder and record it in its index. Overwrites any existing
-     * memory block at the same location.
-     *
-     * @param {string} id - UUID of the open connection to snapshot.
-     * @param {string} namespace - Script namespace (used as a subdirectory).
-     * @param {string} blockName - Human-readable name of the memory block.
-     * @param {string} fileName - Base file name supplied by the user (no extension).
-     * @param {any} [metadata] - Arbitrary JSON metadata to store with the memory block.
-     * @param {boolean} [createOnly] - Fail if the destination already exists.
-     * @returns {Promise<void>}
-     */
-    saveDatabaseAsMemoryBlock: (id, namespace, blockName, fileName, metadata, createOnly) => {
-        return ipcRenderer.invoke('db:saveAsMemoryBlock', id, namespace, blockName, fileName, metadata, createOnly);
-    },
-
-    /**
-     * Decompress a stored save into the temporary directory and open it,
-     * returning a connection UUID that can be used with runQuery/saveDatabaseAsSaveFile.
-     * @param {string} namespace - Script namespace the save belongs to.
-     * @param {string} scriptId - Script id the save belongs to.
-     * @param {string} fileName - Base file name supplied when saving (no extension).
-     * @returns {Promise<string>} UUID that identifies the opened connection.
-     */
-    loadSaveFile: (namespace, scriptId, fileName) => {
-        return ipcRenderer.invoke('db:loadSaveFile', namespace, scriptId, fileName);
-    },
-
-    /**
-     * Decompress a stored memory block into the temporary directory and open it,
-     * returning a connection UUID that can be used with runQuery/saveDatabaseAsMemoryBlock.
-     * @param {string} namespace - Script namespace the memory block belongs to.
-     * @param {string} fileName - Base file name supplied when saving (no extension).
-     * @returns {Promise<string>} UUID that identifies the opened connection.
-     */
-    loadMemoryBlock: (namespace, fileName) => {
-        return ipcRenderer.invoke('db:loadMemoryBlock', namespace, fileName);
-    },
-
-    /** @param {string} id @param {string} namespace @param {string} fileName */
-    importMemoryBlock: (id, namespace, fileName) => {
-        return ipcRenderer.invoke('db:importMemoryBlock', id, namespace, fileName);
-    },
-
-    /**
-     * List the saves recorded for a given script namespace/id.
-     * @param {string} namespace - Script namespace to filter by.
-     * @param {string} scriptId - Script id to filter by.
-     * @returns {Promise<import('./db.js').SaveEntry[]>}
-     */
-    listSaveFiles: (namespace, scriptId) => {
-        return ipcRenderer.invoke('db:listSaveFiles', namespace, scriptId);
-    },
-
-    /**
-     * List the memory blocks recorded for a given namespace.
-     * @param {string} namespace - Script namespace to filter by.
-     * @returns {Promise<import('./db.js').BlockEntry[]>}
-     */
-    listMemoryBlocks: (namespace) => {
-        return ipcRenderer.invoke('db:listMemoryBlocks', namespace);
-    },
-
-    /**
-     * List the distinct namespaces of stored and system memory blocks.
-     * @returns {Promise<string[]>}
-     */
-    listMemoryBlocksNamespaces: () => {
-        return ipcRenderer.invoke('db:listMemoryBlocksNamespaces');
-    },
-
-    /**
-     * Look up a stored database record. Omit scriptId for a memory block.
-     * @param {string} namespace
-     * @param {string} fileName - Base file name supplied when saving (no extension).
-     * @param {string | null} [scriptId]
-     * @returns {Promise<import('./db.js').SaveEntry | import('./db.js').BlockEntry | null>}
-     */
-    getDatabaseInfo: (namespace, fileName, scriptId) => {
-        return ipcRenderer.invoke('db:getDatabaseInfo', namespace, fileName, scriptId);
-    },
-
-    /**
-     * Delete a stored save from disk and remove its entry from the saves index.
-     * @param {string} namespace - Script namespace the save belongs to.
-     * @param {string} scriptId - Script id the save belongs to.
-     * @param {string} fileName - Base file name supplied when saving (no extension).
-     * @returns {Promise<void>}
-     */
-    deleteSaveFile: (namespace, scriptId, fileName) => {
-        return ipcRenderer.invoke('db:deleteSaveFile', namespace, scriptId, fileName);
-    },
-
-    /**
-     * Delete a stored memory block from disk and remove its index entry.
-     * @param {string} namespace - Script namespace the memory block belongs to.
-     * @param {string} fileName - Base file name supplied when saving (no extension).
-     * @returns {Promise<void>}
-     */
-    deleteMemoryBlock: (namespace, fileName) => {
-        return ipcRenderer.invoke('db:deleteMemoryBlock', namespace, fileName);
-    },
+    saveDatabaseAsSaveFile: (id, scriptPath, saveName, metadata) =>
+        ipcRenderer.invoke('db:saveAsSaveFile', id, scriptPath, saveName, metadata),
+    saveDatabaseAsMemoryBlock: (id, blockPath, blockName, metadata, createOnly) =>
+        ipcRenderer.invoke('db:saveAsMemoryBlock', id, blockPath, blockName, metadata, createOnly),
+    loadSaveFile: (savePath) =>
+        ipcRenderer.invoke('db:loadSaveFile', savePath),
+    loadMemoryBlock: (blockPath) =>
+        ipcRenderer.invoke('db:loadMemoryBlock', blockPath),
+    importMemoryBlock: (id, blockPath) =>
+        ipcRenderer.invoke('db:importMemoryBlock', id, blockPath),
+    listSaveFiles: (scriptPath) =>
+        ipcRenderer.invoke('db:listSaveFiles', scriptPath),
+    listMemoryBlocks: () =>
+        ipcRenderer.invoke('db:listMemoryBlocks'),
+    getSaveInfo: (savePath) =>
+        ipcRenderer.invoke('db:getSaveInfo', savePath),
+    getMemoryBlockInfo: (blockPath) =>
+        ipcRenderer.invoke('db:getMemoryBlockInfo', blockPath),
+    deleteSaveFile: (savePath) =>
+        ipcRenderer.invoke('db:deleteSaveFile', savePath),
+    deleteMemoryBlock: (blockPath) =>
+        ipcRenderer.invoke('db:deleteMemoryBlock', blockPath),
 
     getEmbeddingCacheDatabaseId: () => {
         return ipcRenderer.invoke('db:getEmbeddingCacheDatabaseId');
     }
-});
+};
+
+contextBridge.exposeInMainWorld('eAPI', api);

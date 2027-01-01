@@ -11,7 +11,7 @@ export class PlayLoadNewStep extends HTMLElement {
     constructor() {
         super();
         this.root = this.attachShadow({ mode: 'open' });
-        /** @type {{namespace: string, id: string} | null} */
+        /** @type {{path: string} | null} */
         this.world = null;
         /** @type {'new' | 'load' | null} */
         this.mode = null;
@@ -252,7 +252,7 @@ h3 { font-weight: 400; }
                 </section>
             </section>`;
         const label = this.root.querySelector('.world-pill');
-        if (label && this.world) label.textContent = `${this.world.namespace.replace(/^@/, '')} / ${this.world.id}`;
+        if (label && this.world) label.textContent = this.world.path;
         this.root.querySelectorAll('.mode-card').forEach(card => {
             card.addEventListener('mouseenter', playHoverSound);
             card.addEventListener('click', () => {
@@ -318,12 +318,12 @@ h3 { font-weight: 400; }
         list.textContent = 'Loading saves…';
         list.setAttribute('aria-busy', 'true');
         try {
-            const saves = await window.API.listSaveFiles(this.world.namespace, this.world.id);
+            const saves = await window.API.listSaveFiles(this.world.path);
             if (!this.isConnected || version !== this.loadVersion || this.mode !== 'load') return;
             list.replaceChildren();
             if (saves.length === 0) list.textContent = 'No saves found for this world.';
             for (const save of saves) {
-                const saveFile = save.file;
+                const saveFile = save.path;
                 const item = document.createElement('button');
                 item.type = 'button';
                 item.className = 'save-item';

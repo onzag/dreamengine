@@ -69,55 +69,36 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
     /** @type {string | null} */
     let defaultScriptsBase = null;
 
-    /** @type {(namespace: string, id: string) => Promise<{src: string, srcUrl: string}>} */
-    const resolver = async (namespace, id) => {
-        if (!userScriptsBase || !defaultScriptsBase) {
-            throw new Error("Script paths not set. Call setScriptPaths first.");
+    /** Encode each segment so spaces, # and ? in filenames survive URL resolution.
+     * @param {string} path
+     */
+    const resolverUrlOnly = (path) => {
+        if (!userScriptsBase || !defaultScriptsBase) throw new Error("Script paths not set");
+        const bundled = path.startsWith('@');
+        const parts = (bundled ? path.slice(1) : path).split('/');
+        if (parts.some(part => !part || part === '.' || part === '..' || /[\\:\0]/.test(part)) || path.endsWith('.js')) {
+            throw new Error("Invalid script path: " + path);
         }
-        // Namespaces starting with "@" load from bundled default-scripts,
-        // all others load from the user's local scripts folder.
-        if (namespace.startsWith('@')) {
-            const defaultUrl = `${defaultScriptsBase}/${namespace.replace("@", "")}/${id}.js`;
-            const resp = await fetch(defaultUrl).catch(() => null);
-            if (resp && resp.ok) {
-                return { src: await resp.text(), srcUrl: defaultUrl };
-            }
-            throw new Error(`Default script '${namespace}/${id}' not found at ${defaultUrl}`);
-        } else {
-            const userUrl = `${userScriptsBase}/${namespace}/${id}.js`;
-            const resp = await fetch(userUrl).catch(() => null);
-            if (resp && resp.ok) {
-                return { src: await resp.text(), srcUrl: userUrl };
-            }
-            throw new Error(`Local script '${namespace}/${id}' not found at ${userUrl}`);
-        }
+        const base = bundled ? defaultScriptsBase : userScriptsBase;
+        return { srcUrl: base + '/' + parts.map(encodeURIComponent).join('/') + '.js' };
     };
 
-    /** @type {(namespace: string, id: string) => Promise<{srcUrl: string}>} */
-    const resolverUrlOnly = async (namespace, id) => {
-        if (!userScriptsBase || !defaultScriptsBase) {
-            throw new Error("Script paths not set. Call setScriptPaths first.");
-        }
-        const result = await resolver(namespace, id);
-        // Namespaces starting with "@" load from bundled default-scripts,
-        // all others load from the user's local scripts folder.
-        if (namespace.startsWith('@')) {
-            const defaultUrl = `${defaultScriptsBase}/${namespace.replace("@", "")}/${id}.js`;
-            return { srcUrl: defaultUrl };
-        } else {
-            const userUrl = `${userScriptsBase}/${namespace}/${id}.js`;
-            return { srcUrl: userUrl };
-        }
-    }
+    /** @param {string} path */
+    const resolver = async (path) => {
+        const { srcUrl } = resolverUrlOnly(path);
+        const response = await fetch(srcUrl, { cache: 'no-store' });
+        if (!response.ok) throw new Error("Script not found: " + path);
+        return { src: await response.text(), srcUrl };
+    };
 
     /**
-     * @type {Array<{namespace: string, id: string}> | null}
+     * @type {string[] | null}
      * The main thread supplies the script list for previews since file:// can't list directories.
      * Each entry should correspond to an actual .js file in either the userScriptsBase or defaultScriptsBase directories.
      */
     let scriptsList = null;
 
-    /** @type {() => Promise<Array<{namespace: string, id: string}>>} */
+    /** @type {() => Promise<string[]>} */
     const listResolver = async () => {
         if (!scriptsList) {
             throw new Error("Script list not set. Call setScriptList first.");
@@ -170,7 +151,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
         // ─── Script path setup ──────────────────────────────────────────
         /**
          * @param {{ userScriptsPath: string, defaultScriptsPath: string }} args
-         * Absolute OS paths, e.g. "C:\\Users\\me\\.dreamengine\\scripts" and "E:\\rstory\\js\\default-scripts"
+         * Absolute OS paths, e.g. "C:\\Users\\me\\.dreamengine\\sources" and "E:\\rstory\\js\\default-scripts"
          */
         async setScriptPaths({ userScriptsPath, defaultScriptsPath }) {
             // Convert OS path → file:// URL
@@ -192,7 +173,7 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
 
         /**
          * Provide the full script list from the main thread (since file:// can't list directories).
-         * @param {{ scripts: Array<{namespace: string, id: string}> }} args
+         * @param {{ scripts: string[] }} args
          */
         async setScriptList({ scripts }) {
             scriptsList = scripts;
@@ -204,8 +185,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return engine.getLastSafeState();
         },
 
-        async saveCurrentState({ namespace, scriptId, saveFile, metadata }) {
-            await engine.saveCurrentState(namespace, scriptId, saveFile, metadata);
+        async saveCurrentState({ scriptPath, saveName, metadata }) {
+            await engine.saveCurrentState(scriptPath, saveName, metadata);
             return { ok: true };
         },
 
@@ -293,8 +274,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true };
         },
 
-        async initializeFromStoredState({ namespace, scriptId, saveFile }) {
-            await engine.initializeFromStoredState(namespace, scriptId, saveFile);
+        async initializeFromStoredState({ savePath }) {
+            await engine.initializeFromStoredState(savePath);
             return { ok: true };
         },
 
@@ -314,12 +295,12 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
         },
 
         // ─── DEJSEngine methods ─────────────────────────────────────────
-        async jsEngineImportScript({ namespace, id, options }) {
+        async jsEngineImportScript({ path }) {
             // The imported script module contains functions (initialize,
             // onInferenceExecuted, etc.) which are not structured-cloneable
             // and therefore cannot cross the worker boundary. Callers on the
             // main thread only need to know whether the import succeeded.
-            await jsEngine.importScript("@ROOT", namespace, id, options);
+            await jsEngine.importScript("@ROOT", path);
             return { ok: true };
         },
 
@@ -348,8 +329,14 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
             return { ok: true };
         },
 
-        async jsEngineUpdateScriptPreview({ namespace, id, options }) {
-            await previewEngine.updateScriptPreview(namespace, id, { ...options, previewJSEngine: null });
+        async jsEngineUpdateScriptPreview({ path, options }) {
+            if (scriptsList) {
+                const keys = new Set(scriptsList);
+                keys.delete(path);
+                if (!options?.deleted) keys.add(options?.moved?.newPath ?? path);
+                scriptsList = [...keys];
+            }
+            await previewEngine.updateScriptPreview(path, { ...options, previewJSEngine: null });
             return { ok: true };
         },
 
@@ -380,15 +367,15 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
         },
 
         /**
-         * @param {{ namespace: string, id: string }} args
+         * @param {{ path: string }} args
          * @returns {Promise<{ srcUrl: string }>} The script URL (for error reporting)
          */
-        async getScriptSourceURL({ namespace, id }) {
-            return await resolverUrlOnly(namespace, id);
+        async getScriptSourceURL({ path }) {
+            return await resolverUrlOnly(path);
         },
 
-        async getRawScriptSource({ namespace, id }) {
-            const src = await jsEngine.getRawSource(namespace, id);
+        async getRawScriptSource({ path }) {
+            const src = await jsEngine.getRawSource(path);
             return { src };
         },
 
@@ -706,8 +693,8 @@ function workerMain({ DEngine, DEJSEngine, generateBase, generateBonds, generate
         /**
          * @returns {Promise<* | null>}
          */
-        async getWizardStateFromScript({ namespace, id }) {
-            const source = await jsEngine.getRawSource(namespace, id);
+        async getWizardStateFromScript({ path }) {
+            const source = await jsEngine.getRawSource(path);
             if (source && isScriptTypeGeneratorFile(source)) {
                 const parsed = parseScriptGeneratorFrom(source);
                 return { state: parsed.state };

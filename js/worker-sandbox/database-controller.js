@@ -12,20 +12,17 @@ export function createDatabaseController(call) {
         newDatabase() {
             return call("newDatabase", []);
         },
-        async loadSaveFile(namespace, scriptId, saveFile) {
-            validateSaveReference(namespace, scriptId, saveFile);
-            return call("loadSaveFile", [namespace, scriptId, saveFile]);
+        async loadSaveFile(savePath) {
+            return call("loadSaveFile", [savePath]);
         },
-        loadMemoryBlock(namespace, blockFile) {
-            return call("loadMemoryBlock", [namespace, blockFile]);
+        loadMemoryBlock(blockPath) {
+            return call("loadMemoryBlock", [blockPath]);
         },
-        importMemoryBlock(id, namespace, blockFile) {
-            return call("importMemoryBlock", [id, namespace, blockFile]);
+        importMemoryBlock(id, blockPath) {
+            return call("importMemoryBlock", [id, blockPath]);
         },
-        async saveDatabaseAsSaveFile(id, namespace, scriptId, saveFile, metadata) {
-            validateSaveReference(namespace, scriptId, saveFile);
-            // Use the save file as both the display name and filename.
-            await call("saveDatabaseAsSaveFile", [id, namespace, scriptId, saveFile, saveFile, metadata]);
+        async saveDatabaseAsSaveFile(id, scriptPath, saveName, metadata) {
+            await call("saveDatabaseAsSaveFile", [id, scriptPath, saveName, metadata]);
         },
         closeDatabase(id) {
             return call("closeDatabase", [id]);
@@ -47,17 +44,17 @@ export function getRawDatabaseController() {
         newDatabase() {
             return api.newDatabase();
         },
-        loadSaveFile(namespace, scriptId, saveFile) {
-            return api.loadSaveFile(namespace, scriptId, saveFile);
+        loadSaveFile(savePath) {
+            return api.loadSaveFile(savePath);
         },
-        loadMemoryBlock(namespace, blockFile) {
-            return api.loadMemoryBlock(namespace, blockFile);
+        loadMemoryBlock(blockPath) {
+            return api.loadMemoryBlock(blockPath);
         },
-        importMemoryBlock(id, namespace, blockFile) {
-            return api.importMemoryBlock(id, namespace, blockFile);
+        importMemoryBlock(id, blockPath) {
+            return api.importMemoryBlock(id, blockPath);
         },
-        saveDatabaseAsSaveFile(id, namespace, scriptId, saveFile, metadata) {
-            return api.saveDatabaseAsSaveFile(id, namespace, scriptId, saveFile, saveFile, metadata);
+        saveDatabaseAsSaveFile(id, scriptPath, saveName, metadata) {
+            return api.saveDatabaseAsSaveFile(id, scriptPath, saveName, metadata);
         },
         closeDatabase(id) {
             return api.closeDatabase(id);
@@ -68,18 +65,5 @@ export function getRawDatabaseController() {
         getEmbeddingCacheDatabaseId() {
             return api.getEmbeddingCacheDatabaseId();
         },
-    }
-}
-
-/**
- * Only namespaces may contain multiple path components.
- * @param {string} namespace
- * @param {string} scriptId
- * @param {string} saveFile
- */
-function validateSaveReference(namespace, scriptId, saveFile) {
-    const parts = [...namespace.split("/"), scriptId, saveFile];
-    if (parts.some(part => !part || part === "." || part === ".." || /[\\/]/.test(part))) {
-        throw new Error("Invalid save namespace, script ID or save file.");
     }
 }

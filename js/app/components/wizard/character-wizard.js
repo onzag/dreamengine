@@ -1,3 +1,4 @@
+import { assetFolder, assetUrl } from '../source-paths.js';
 import { getJsScriptFromGenerator, isScriptTypeGeneratorFile, parseScriptGeneratorFrom } from '../../../script-generation/base.js';
 import { playConfirmSound, playHoverSound, randomizeAmbienceGroupSrc, stopAllAmbiencesAndStartNewOne } from '../../sound.js';
 import { GeneralWizard } from './wizard.js';
@@ -52,17 +53,16 @@ export class CardTypeWizard extends GeneralWizard {
     }
 
     async initializeCard() {
-        const characterId = this.getAttribute('character-id');
-        const characterNamespace = this.getAttribute('character-namespace');
-        if (!characterId || !characterNamespace) {
-            console.error('CardTypeWizard requires character-id and character-namespace attributes');
+        const characterPath = this.getAttribute('character-path');
+        if (!characterPath) {
+            console.error('CardTypeWizard requires character-path attribute');
             return;
         }
 
         /** @type {{src: string}} */
         let scriptSource;
         try {
-            scriptSource = await window.ENGINE_WORKER_CLIENT.getRawScriptSource({ namespace: characterNamespace, id: characterId });
+            scriptSource = await window.ENGINE_WORKER_CLIENT.getRawScriptSource({ path: characterPath });
         } catch (err) {
             this.showError(err instanceof Error ? err.message : String(err));
             return;
@@ -220,11 +220,10 @@ export class CardTypeWizard extends GeneralWizard {
         const guider = this.createGuider();
         const client = window.ENGINE_WORKER_CLIENT;
 
-        const characterId = this.getAttribute('character-id');
-        const characterNamespace = this.getAttribute('character-namespace');
+        const characterPath = this.getAttribute('character-path');
 
-        if (!characterId || !characterNamespace) {
-            console.error('Character ID or namespace is missing.');
+        if (!characterPath) {
+            console.error('Character path is missing.');
             return;
         }
 
@@ -325,7 +324,7 @@ export class CardTypeWizard extends GeneralWizard {
         // If the element was removed (user clicked Go Back / cancelled), stop here
         if (!this.isConnected) return;
 
-        console.log('CardTypeWizard process complete for character:', characterId);
+        console.log('CardTypeWizard process complete for character:', characterPath);
 
         this.showDone();
     }
@@ -349,11 +348,8 @@ export class CardTypeWizard extends GeneralWizard {
      */
     getAssetPath(filename) {
         if (!filename) return '';
-        const characterId = this.getAttribute('character-id') || '';
-        const characterNamespace = this.getAttribute('character-namespace') || '';
-        const isSystemNamespace = characterNamespace.startsWith('@');
-        const cleanNamespace = isSystemNamespace ? characterNamespace.slice(1) : characterNamespace;
-        return `${isSystemNamespace ? '@' : ''}assets/${cleanNamespace}/${characterId}/${filename}`;
+        const characterPath = this.getAttribute('character-path') || '';
+        return assetFolder(characterPath) + '/' + filename;
     }
 
     /**
@@ -361,9 +357,7 @@ export class CardTypeWizard extends GeneralWizard {
      * @returns {string}
      */
     getAssetSrc(assetPath) {
-        if (!assetPath) return '';
-        const isSystemAsset = assetPath.startsWith('@');
-        return (isSystemAsset ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME : window.DREAMENGINE_HOME) + '/' + (isSystemAsset ? assetPath.slice(1) : assetPath);
+        return assetUrl(assetPath);
     }
 
     /**
@@ -491,14 +485,9 @@ export class CardTypeWizard extends GeneralWizard {
         this.saving = true;
         this.lastSavedCard = parsedCard;
         const jsContent = getJsScriptFromGenerator(parsedCard, undefined, undefined, completed ? [] : ["initialize"]);
-        const characterId = this.getAttribute('character-id') || "";
-        const characterNamespace = this.getAttribute('character-namespace') || "";
+        const characterPath = this.getAttribute('character-path') || "";
         this.showAutosaveStatus();
-        await window.API.updateScriptFile(
-            characterNamespace,
-            characterId,
-            jsContent
-        );
+        await window.API.updateScriptFile(characterPath, jsContent);
         this.hideAutosaveStatus();
         this.saving = false;
     }

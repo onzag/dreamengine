@@ -22,9 +22,7 @@ async function initializeEngine(game, start) {
 export async function initializeSavedGame(game) {
     await window.ENGINE_WORKER_CLIENT.jsEngineRecreate();
     await initializeEngine(game, () => window.ENGINE_WORKER_CLIENT.initializeFromStoredState({
-        namespace: game.getAttribute('world-namespace') || '',
-        scriptId: game.getAttribute('world-id') || '',
-        saveFile: game.getAttribute('save-file') || '',
+        savePath: game.getAttribute('save-file') || '',
     }));
 
     const userId = await window.ENGINE_WORKER_CLIENT.queryDEObject({ path: ["user"]});
@@ -47,24 +45,21 @@ export async function initializeNewGame(game) {
     const partyCharacters = JSON.parse(game.getAttribute('party-characters') || '[]');
     const isSelfInsert = game.getAttribute('is-self-insert') === 'true';
     await window.ENGINE_WORKER_CLIENT.jsEngineRecreate();
-    const world = {
-        namespace: game.getAttribute('world-namespace') || '',
-        id: game.getAttribute('world-id') || '',
-    };
+    const world = { path: game.getAttribute('world-path') || '' };
     await window.ENGINE_WORKER_CLIENT.jsEngineImportScript(world);
 
     if (partyCharacters.length > 0) {
         const characters = await loadPlayCharacters(world);
         const sources = new Map(characters.map(character => [character.scriptGivenId, character]));
         const selectedIds = new Set(partyCharacters);
-        const imported = new Set([`${world.namespace}/${world.id}`]);
+        const imported = new Set([world.path]);
         for (const scriptGivenId of selectedIds) {
             const source = sources.get(scriptGivenId);
             if (!source) throw new Error('Selected party character ' + scriptGivenId + ' is not exposed.');
-            const key = source.namespace + '/' + source.id;
+            const key = source.path;
             if (imported.has(key)) continue;
             imported.add(key);
-            await window.ENGINE_WORKER_CLIENT.jsEngineImportScript({ namespace: source.namespace, id: source.id });
+            await window.ENGINE_WORKER_CLIENT.jsEngineImportScript({ path: key });
         }
     }
 

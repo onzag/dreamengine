@@ -32,17 +32,16 @@ export class WorldWizard extends CardTypeWizard {
     }
 
     async initializeWorldWizard() {
-        const worldId = this.getAttribute('world-id');
-        const worldNamespace = this.getAttribute('world-namespace');
-        if (!worldId || !worldNamespace) {
-            console.error('WorldWizard requires world-id and world-namespace attributes');
+        const worldPath = this.getAttribute('world-path');
+        if (!worldPath) {
+            console.error('WorldWizard requires world-path attribute');
             return;
         }
 
         /** @type {{src: string}} */
         let worldSource;
         try {
-            worldSource = await window.ENGINE_WORKER_CLIENT.getRawScriptSource({ namespace: worldNamespace, id: worldId });
+            worldSource = await window.ENGINE_WORKER_CLIENT.getRawScriptSource({ path: worldPath });
         } catch (err) {
             this.showError(err instanceof Error ? err.message : String(err));
             return;
@@ -116,11 +115,10 @@ export class WorldWizard extends CardTypeWizard {
         const guider = this.createGuider();
         const client = window.ENGINE_WORKER_CLIENT;
 
-        const worldId = this.getAttribute('world-id');
-        const worldNamespace = this.getAttribute('world-namespace');
+        const worldPath = this.getAttribute('world-path');
 
-        if (!worldId || !worldNamespace) {
-            console.error('World ID or namespace is missing.');
+        if (!worldPath) {
+            console.error('World path is missing.');
             return;
         }
 
@@ -198,17 +196,13 @@ export class WorldWizard extends CardTypeWizard {
         // If the element was removed (user clicked Go Back / cancelled), stop here
         // if (!this.isConnected) return;
 
-        // console.log('WorldWizard process complete for world:', worldId);
+        // console.log('WorldWizard process complete for world:', worldPath);
 
         // lastCard.config.guidedWizardInProgress = false;
         // lastCard.config.guidedWizardCompleted = true;
         // const finalJsContent = getJsCard(lastCard);
         // try {
-        //     await window.API.updateScriptFile(
-        //         worldNamespace,
-        //         worldId,
-        //         finalJsContent,
-        //     );
+        //     await window.API.updateScriptFile(worldPath, finalJsContent);
         // } catch (err) {
         //     cleanup();
         //     this.showError(err instanceof Error ? err.message : String(err));

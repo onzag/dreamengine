@@ -1,10 +1,10 @@
 /**
  * @typedef {Object} BaseDatabaseController
  * @property {() => Promise<string>} newDatabase
- * @property {(id: string, namespace: string, blockFile: string) => Promise<DEMemoryBlock>} importMemoryBlock
- * @property {(namespace: string, blockFile: string) => Promise<string>} loadMemoryBlock
- * @property {(namespace: string, scriptId: string, saveFile: string) => Promise<string>} loadSaveFile
- * @property {(id: string, namespace: string, scriptId: string, saveFile: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
+ * @property {(id: string, blockPath: string) => Promise<DEMemoryBlock>} importMemoryBlock
+ * @property {(blockPath: string) => Promise<string>} loadMemoryBlock
+ * @property {(savePath: string) => Promise<string>} loadSaveFile
+ * @property {(id: string, scriptPath: string, saveName: string, metadata?: any) => Promise<void>} saveDatabaseAsSaveFile
  * @property {(id: string) => Promise<void>} closeDatabase
  * @property {(id: string, query: string, params?: any[]) => Promise<any[]>} runQuery
  * @property {() => Promise<string>} getEmbeddingCacheDatabaseId
@@ -61,17 +61,15 @@ export class BaseDataManager {
 
     /**
      * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ADDITIONAL INITIALIZATION
-     * @param {string} namespace
-     * @param {string} scriptId
-     * @param {string} saveFile
+     * @param {string} savePath
      */
-    async loadSaveFile(namespace, scriptId, saveFile) {
+    async loadSaveFile(savePath) {
         if (this.currentDatabaseId || this.openingDatabase) {
             throw new Error(`A database is already loaded. Close it before loading another one.`);
         }
         this.openingDatabase = true;
         try {
-            this.currentDatabaseId = await this.databaseController.loadSaveFile(namespace, scriptId, saveFile);
+            this.currentDatabaseId = await this.databaseController.loadSaveFile(savePath);
         } finally {
             this.openingDatabase = false;
         }
@@ -79,16 +77,15 @@ export class BaseDataManager {
 
     /**
      * // OVERRIDE THIS FUNCTION IN SUBCLASSES TO PROVIDE ADDITIONAL INITIALIZATION
-     * @param {string} namespace
-     * @param {string} blockFile
+     * @param {string} blockPath
      */
-    async loadMemoryBlock(namespace, blockFile) {
+    async loadMemoryBlock(blockPath) {
         if (this.currentDatabaseId || this.openingDatabase) {
             throw new Error(`A database is already loaded. Close it before loading another one.`);
         }
         this.openingDatabase = true;
         try {
-            this.currentDatabaseId = await this.databaseController.loadMemoryBlock(namespace, blockFile);
+            this.currentDatabaseId = await this.databaseController.loadMemoryBlock(blockPath);
         } finally {
             this.openingDatabase = false;
         }
@@ -98,18 +95,17 @@ export class BaseDataManager {
     pendingMemoryImports = new Map();
 
     /**
-     * @param {string} namespace
-     * @param {string} blockFile
+     * @param {string} blockPath
      * @returns {Promise<DEMemoryBlock>}
      */
-    importMemoryBlock(namespace, blockFile) {
+    importMemoryBlock(blockPath) {
         const id = this.currentDatabaseId;
         if (!id) return Promise.reject(new Error("No database is currently loaded."));
-        const key = JSON.stringify([id, namespace, blockFile]);
+        const key = JSON.stringify([id, blockPath]);
         const pending = this.pendingMemoryImports.get(key);
         if (pending) return pending;
 
-        const request = this.databaseController.importMemoryBlock(id, namespace, blockFile)
+        const request = this.databaseController.importMemoryBlock(id, blockPath)
             .finally(() => this.pendingMemoryImports.delete(key));
         this.pendingMemoryImports.set(key, request);
         return request;
@@ -124,16 +120,15 @@ export class BaseDataManager {
 
     /**
      * 
-     * @param {string} namespace
-     * @param {string} scriptId
-     * @param {string} saveFile
+     * @param {string} scriptPath
+     * @param {string} saveName
      * @param {any} [metadata] Arbitrary JSON metadata to store with the save.
      */
-    async saveCurrentDatabase(namespace, scriptId, saveFile, metadata) {
+    async saveCurrentDatabase(scriptPath, saveName, metadata) {
         if (!this.currentDatabaseId) {
             throw new Error("No database is currently loaded. Cannot save.");
         }
-        await this.databaseController.saveDatabaseAsSaveFile(this.currentDatabaseId, namespace, scriptId, saveFile, metadata);
+        await this.databaseController.saveDatabaseAsSaveFile(this.currentDatabaseId, scriptPath, saveName, metadata);
     }
 
     /**

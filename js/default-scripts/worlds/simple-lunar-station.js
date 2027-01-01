@@ -1,4 +1,4 @@
-const standardApp = await importScript("@std", "standard-app");
+const standardApp = await importScript("@std/standard-app");
 
 engine.exports = {
     type: "world",

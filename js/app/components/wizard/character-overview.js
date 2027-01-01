@@ -1958,11 +1958,9 @@ class CharacterOverview extends HTMLElement {
         const contentArea = this._contentArea;
         if (!contentArea) return;
 
-        const id = this.getAttribute('character-id');
-        const namespace = this.getAttribute('character-namespace');
-
-        const result = id && namespace ? (
-            await window.ENGINE_WORKER_CLIENT.getWizardStateFromScript({ id, namespace })
+        const path = this.getAttribute('character-path');
+        const result = path ? (
+            await window.ENGINE_WORKER_CLIENT.getWizardStateFromScript({ path })
         ) : await window.ENGINE_WORKER_CLIENT.getCardTypeWizardState();
 
         if (!result || !result.state) {

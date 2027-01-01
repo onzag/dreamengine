@@ -57,7 +57,7 @@ export async function generateBondTriggers(engine, scriptgenerator, guider) {
     );
 
     insertSpecialComment(scriptgenerator.imports, "basic-bond-questions-import");
-    scriptgenerator.imports.push(`const basicBondQuestions = await importScript("@bond-systems", "basic-bond-questions");`);
+    scriptgenerator.imports.push(`const basicBondQuestions = await importScript("@bond-systems/basic-bond-questions");`);
     initializeSection.body.push(`basicBondQuestions.addBasicBondQuestions(DE.characters[${JSON.stringify(scriptgenerator.state.name)}]);`);
 
     const generator = inferenceAdapter.runQuestioningCustomAgentOn("cardtype-gen-bond-triggers", {

@@ -1,12 +1,12 @@
+import { folderOf } from '../source-paths.js';
 import { playCancelSound, playConfirmSound, playHoverSound } from '../../sound.js';
 import '../world-image.js';
-import { escapeHTML, namespaceLabel } from './character-details.js';
+import { escapeHTML, folderLabel } from './character-details.js';
 import { loadPlayCharacters, renderCharacterCard } from './character-card.js';
 
 /**
  * @typedef {Object} PartyMember
- * @property {string} namespace Script namespace, used for importing the script.
- * @property {string} id Script ID, used for importing the script.
+ * @property {string} path Full path of the script exposing the character.
  * @property {string} scriptGivenId Stable identity of the exposed character.
  * @property {string} name Display name only.
  * @property {string} asset
@@ -17,19 +17,19 @@ import { loadPlayCharacters, renderCharacterCard } from './character-card.js';
  */
 /** @typedef {PartyMember & { exposedCount: number, disabledReason: string }} PartyOption */
 
-/** One party selector per exposed character, grouped by its script namespace. */
+/** One party selector per exposed character, grouped by its script folder. */
 export class PlayPartyStep extends HTMLElement {
     constructor() {
         super();
         this.root = this.attachShadow({ mode: 'open' });
-        /** @type {{namespace: string, id: string} | null} */
+        /** @type {{path: string} | null} */
         this.world = null;
         /** @type {PartyMember[]} */
         this.selectedPartyCharacters = [];
         /** @type {PartyOption[]} */
         this.characters = [];
         /** @type {Set<string>} */
-        this.expandedNamespaces = new Set();
+        this.expandedFolders = new Set();
         this.loadVersion = 0;
     }
 
@@ -40,7 +40,7 @@ export class PlayPartyStep extends HTMLElement {
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; text-align: inherit; }
 button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
-.party-namespace-header { width: 100%; border: 0; background: transparent; }
+.party-folder-header { width: 100%; border: 0; background: transparent; }
 .character-card { width: 100%; }
 .step-pane {
     max-width: 140vh;
@@ -166,15 +166,15 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
     transform: translateY(0);
 }
 
-/* ── Party namespace (collapsible) ── */
-.party-namespace {
+/* ── Party folder (collapsible) ── */
+.party-folder {
     border: 1px solid rgba(255, 200, 150, 0.18);
     border-radius: 1vh;
     background: rgba(0, 0, 0, 0.18);
     overflow: hidden;
 }
 
-.party-namespace-header {
+.party-folder-header {
     display: flex;
     align-items: center;
     gap: 1.5vh;
@@ -184,11 +184,11 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
     transition: background 0.2s ease, color 0.2s ease;
 }
 
-.party-namespace-header:hover {
+.party-folder-header:hover {
     background: rgba(255, 184, 122, 0.08);
 }
 
-.party-namespace-arrow {
+.party-folder-arrow {
     display: inline-block;
     font-size: 1.8vh;
     color: rgba(255, 200, 150, 0.7);
@@ -197,25 +197,25 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
     text-align: center;
 }
 
-.party-namespace.expanded .party-namespace-arrow {
+.party-folder.expanded .party-folder-arrow {
     transform: rotate(90deg);
 }
 
-.party-namespace-count {
+.party-folder-count {
     margin-left: auto;
     font-size: 1.6vh;
     color: rgba(255, 220, 180, 0.6);
     letter-spacing: 0.05em;
 }
 
-.party-namespace-body {
+.party-folder-body {
     padding: 0 2vh;
     max-height: 0;
     overflow: hidden;
     transition: max-height 0s;
 }
 
-.party-namespace.expanded .party-namespace-body {
+.party-folder.expanded .party-folder-body {
     padding: 2vh;
     max-height: none;
     border-top: 1px solid rgba(255, 200, 150, 0.18);
@@ -409,40 +409,40 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
 
     /** @param {Element} groups */
     renderGroups(groups) {
-        const namespaces = [...new Set(this.characters.map(c => c.namespace))].sort((a, b) =>
+        const folders = [...new Set(this.characters.map(c => folderOf(c.path)))].sort((a, b) =>
             Number(a.startsWith('@')) - Number(b.startsWith('@')) || a.localeCompare(b)
         );
-        if (namespaces.length === 0) {
+        if (folders.length === 0) {
             groups.innerHTML = '<div class="placeholder-pane">No characters available to add to your party.</div>';
             return;
         }
-        groups.innerHTML = namespaces.map((namespace, index) => {
-            const characters = this.characters.filter(c => c.namespace === namespace);
-            const expanded = this.expandedNamespaces.has(namespace);
+        groups.innerHTML = folders.map((folder, index) => {
+            const characters = this.characters.filter(c => folderOf(c.path) === folder);
+            const expanded = this.expandedFolders.has(folder);
             return `
-                <section class="party-namespace${expanded ? ' expanded' : ''}" data-namespace="${escapeHTML(namespace)}">
-                    <button type="button" class="party-namespace-header" aria-expanded="${expanded}" aria-controls="party-group-${index}">
-                        <span class="party-namespace-arrow">▶</span>
-                        <span class="world-group-name">${escapeHTML(namespaceLabel(namespace))}</span>
-                        ${namespace.startsWith('@') ? '<span class="world-group-tag">System</span>' : ''}
-                        <span class="party-namespace-count"></span>
+                <section class="party-folder${expanded ? ' expanded' : ''}" data-folder="${escapeHTML(folder)}">
+                    <button type="button" class="party-folder-header" aria-expanded="${expanded}" aria-controls="party-group-${index}">
+                        <span class="party-folder-arrow">▶</span>
+                        <span class="world-group-name">${escapeHTML(folderLabel(folder))}</span>
+                        ${folder.startsWith('@') ? '<span class="world-group-tag">System</span>' : ''}
+                        <span class="party-folder-count"></span>
                     </button>
-                    <div class="party-namespace-body" id="party-group-${index}" ${expanded ? '' : 'inert'}>
+                    <div class="party-folder-body" id="party-group-${index}" ${expanded ? '' : 'inert'}>
                         <div class="character-grid">${characters.map(c => this.renderCard(c)).join('')}</div>
                     </div>
                 </section>`;
         }).join('');
-        groups.querySelectorAll('.party-namespace').forEach(group => {
-            const namespace = group.getAttribute('data-namespace') || '';
-            const header = group.querySelector('.party-namespace-header');
+        groups.querySelectorAll('.party-folder').forEach(group => {
+            const folder = group.getAttribute('data-folder') || '';
+            const header = group.querySelector('.party-folder-header');
             header?.addEventListener('mouseenter', playHoverSound);
             header?.addEventListener('click', () => {
-                const expanded = !this.expandedNamespaces.has(namespace);
-                if (expanded) this.expandedNamespaces.add(namespace);
-                else this.expandedNamespaces.delete(namespace);
+                const expanded = !this.expandedFolders.has(folder);
+                if (expanded) this.expandedFolders.add(folder);
+                else this.expandedFolders.delete(folder);
                 group.classList.toggle('expanded', expanded);
                 header.setAttribute('aria-expanded', String(expanded));
-                group.querySelector('.party-namespace-body')?.toggleAttribute('inert', !expanded);
+                group.querySelector('.party-folder-body')?.toggleAttribute('inert', !expanded);
                 if (expanded) playConfirmSound();
                 else playCancelSound();
             });
@@ -480,8 +480,8 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
 
     /** @param {PartyOption} character @returns {PartyMember} */
     memberReference(character) {
-        const { namespace, id, scriptGivenId, name, asset, description, details, exposedCount, addedByWorld } = character;
-        return { namespace, id, scriptGivenId, name, asset, description, details: { ...details }, exposedCount, addedByWorld };
+        const { path, scriptGivenId, name, asset, description, details, exposedCount, addedByWorld } = character;
+        return { path, scriptGivenId, name, asset, description, details: { ...details }, exposedCount, addedByWorld };
     }
 
     updateSelection() {
@@ -493,11 +493,11 @@ button:focus-visible { outline: 2px solid #ffb87a; outline-offset: 4px; }
             card.classList.toggle('selected', selected);
             card.setAttribute('aria-pressed', String(selected));
         });
-        this.root.querySelectorAll('.party-namespace').forEach(group => {
-            const namespace = group.getAttribute('data-namespace');
-            const total = this.characters.filter(c => c.namespace === namespace).length;
-            const selected = this.selectedPartyCharacters.filter(c => c.namespace === namespace).length;
-            const label = group.querySelector('.party-namespace-count');
+        this.root.querySelectorAll('.party-folder').forEach(group => {
+            const folder = group.getAttribute('data-folder');
+            const total = this.characters.filter(c => folderOf(c.path) === folder).length;
+            const selected = this.selectedPartyCharacters.filter(c => folderOf(c.path) === folder).length;
+            const label = group.querySelector('.party-folder-count');
             if (label) label.textContent = `${total} character${total === 1 ? '' : 's'}${selected ? ` · ${selected} selected` : ''}`;
         });
     }

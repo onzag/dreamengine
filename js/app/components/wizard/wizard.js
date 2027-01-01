@@ -147,7 +147,7 @@ export class GeneralWizard extends HTMLElement {
 
     /**
      * Resolves a raw filename to the storage path used for asset questions
-     * (askImageAsset / askAudioAsset). Override to prepend a namespace or
+     * (askImageAsset / askAudioAsset). Override to prepend a folder or
      * directory prefix specific to the wizard's context.
      * @param {string} filename
      * @returns {string}

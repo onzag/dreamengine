@@ -17,7 +17,12 @@ import https from 'https';
 import { buildDreamEngineHome } from './util/build-dreamengine-home.js';
 import { watchScripts } from './util/watch-scripts.js';
 import express from 'express';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, importMemoryBlock, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase, getEmbeddingCacheDatabaseId } from './db.js';
+import { sourceFiles } from './source-files.js';
+import {
+    newDatabase, closeDatabase, runQuery, getEmbeddingCacheDatabaseId,
+    saveAsSaveFile, saveAsMemoryBlock, loadDatabase, importMemoryBlock,
+    listSaveFiles, listMemoryBlocks, getSaveInfo, getMemoryBlockInfo, deleteDatabase,
+} from './db.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -315,36 +320,9 @@ async function startWebServer(creds) {
     /** @type {Record<string, any>} */
     const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8'));
 
-    // --- Script storage ------------------------------------------------------
-    // Mirrors js/electron.js: user scripts live in <DREAMENGINE_HOME>/scripts/
-    // and default (built-in) scripts live in <__dirname>/default-scripts/.
-    // Default namespaces must start with '@', user namespaces must not.
-    const SCRIPT_FOLDER = path.join(DREAMENGINE_HOME, 'scripts');
-    const DEFAULT_SCRIPTS_DIR = path.join(__dirname, 'default-scripts');
-    if (!fs.existsSync(SCRIPT_FOLDER)) {
-        fs.mkdirSync(SCRIPT_FOLDER, { recursive: true });
-    }
-
-    /**
-     * Validate a namespace/id pair for user scripts. Throws on bad input.
-     * @param {string} namespace
-     * @param {string} id
-     */
-    const requireUserScriptIds = (namespace, id) => {
-        if (!namespace || !id) {
-            throw new Error('Namespace and ID are required');
-        }
-        if (namespace.startsWith('@')) {
-            throw new Error("Namespace cannot start with '@'");
-        }
-        // Defense-in-depth: no path traversal in either segment.
-        if (
-            namespace.includes('..') || namespace.includes('/') || namespace.includes('\\') ||
-            id.includes('..') || id.includes('/') || id.includes('\\')
-        ) {
-            throw new Error('Invalid namespace or id');
-        }
-    };
+    const SOURCES_FOLDER = path.join(DREAMENGINE_HOME, 'sources');
+    const SAVES_FOLDER = path.join(DREAMENGINE_HOME, 'saves');
+    const sources = sourceFiles(SOURCES_FOLDER);
 
     // Basic Auth middleware — browser will show a native login dialog.
     app.use((/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
@@ -412,329 +390,30 @@ async function startWebServer(creds) {
         }
     });
 
-    // --- File upload ---------------------------------------------------------
-    // Mirrors the ipcMain `uploadBytesToDEPath` handler in js/electron.js: the
-    // destination must be either "profile" or live under "assets/", must not
-    // contain "..", and must not be a .json or .js file. The raw request body
-    // is written as-is to <DREAMENGINE_HOME>/<dePath>.
+    /** @param {(req: any) => any} handler */
+    function jsonRoute(handler) {
+        return async (/** @type {any} */ req, /** @type {any} */ res) => {
+            try {
+                const result = await handler(req);
+                res.json(result === undefined ? { ok: true } : result);
+            } catch (error) {
+                res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        };
+    }
 
-    app.post(
-        '/api/upload',
+    app.post('/api/upload',
         express.raw({ type: 'application/octet-stream', limit: '100mb' }),
-        async (/** @type {any} */ req, /** @type {any} */ res) => {
-            try {
-                const dePath = String(req.query.path || '');
-                if (!dePath) {
-                    res.status(400).json({ error: 'Invalid destination path' });
-                    return;
-                }
-                if (dePath.includes('..')) {
-                    res.status(400).json({ error: 'Invalid path' });
-                    return;
-                }
-                if (dePath !== 'profile' && !dePath.startsWith('assets/') && !dePath.startsWith('narrators/')) {
-                    res.status(403).json({ error: 'Unauthorized path for upload' });
-                    return;
-                }
-                const exception = dePath.endsWith(".json") && dePath.startsWith("narrators/");
-                if ((dePath.endsWith('.json') || dePath.endsWith('.js')) && !exception) {
-                    res.status(403).json({ error: 'Uploading JSON or JS files is not allowed' });
-                    return;
-                }
-                if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
-                    res.status(400).json({ error: 'No byte data provided for upload' });
-                    return;
-                }
-
-                const destPath = path.join(DREAMENGINE_HOME, dePath);
-                // Defense-in-depth: ensure the resolved path stays inside the home dir.
-                if (!path.resolve(destPath).startsWith(path.resolve(DREAMENGINE_HOME))) {
-                    res.status(400).json({ error: 'Invalid path' });
-                    return;
-                }
-                await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
-                await fs.promises.writeFile(destPath, req.body);
-                res.json({ ok: true });
-            } catch (err) {
-                console.error('Upload failed:', err);
-                res.status(500).json({ error: String(err) });
-            }
-        },
+        jsonRoute(req => sources.uploadBytesToDEPath(req.query.path, req.body)),
     );
+    app.post('/api/delete', jsonRoute(req => sources.deleteFileFromDEPath(req.query.path)));
+    app.get('/api/narrators/list', jsonRoute(req => sources.listNarrators(req.query.language)));
 
-    // --- Script files API ----------------------------------------------------
-    // Mirrors ipcMain handlers listScriptFiles/newScriptFile/moveScriptFile/
-    // deleteScriptFile/updateScriptFile in js/electron.js.
-
-    app.get('/api/scripts/list', (/** @type {any} */ _req, /** @type {any} */ res) => {
-        try {
-            /** @type {Array<{namespace: string, id: string}>} */
-            const results = [];
-
-            // User scripts: namespaces must NOT start with '@'.
-            if (fs.existsSync(SCRIPT_FOLDER)) {
-                for (const entry of fs.readdirSync(SCRIPT_FOLDER, { withFileTypes: true })) {
-                    if (!entry.isDirectory()) continue;
-                    const namespace = entry.name;
-                    if (namespace.startsWith('@')) {
-                        console.warn(`Warning: local script namespace '${namespace}' starts with '@', skipping`);
-                        continue;
-                    }
-                    const nsPath = path.join(SCRIPT_FOLDER, namespace);
-                    for (const file of fs.readdirSync(nsPath)) {
-                        if (file.endsWith('.js')) {
-                            results.push({ id: file.replace(/\.js$/, ''), namespace });
-                        }
-                    }
-                }
-            }
-
-            // Default scripts: namespaces must start with '@'.
-            if (fs.existsSync(DEFAULT_SCRIPTS_DIR)) {
-                for (const entry of fs.readdirSync(DEFAULT_SCRIPTS_DIR, { withFileTypes: true })) {
-                    if (!entry.isDirectory()) continue;
-                    const namespace = entry.name;
-                    if (!namespace.startsWith('@')) {
-                        // console.warn(`Warning: default script namespace '${namespace}' does not start with '@', skipping`);
-                        continue;
-                    }
-                    const nsPath = path.join(DEFAULT_SCRIPTS_DIR, namespace);
-                    for (const file of fs.readdirSync(nsPath)) {
-                        if (file.endsWith('.js')) {
-                            const id = file.replace(/\.js$/, '');
-                            if (!results.some(r => r.namespace === namespace && r.id === id)) {
-                                results.push({ id, namespace });
-                            }
-                        }
-                    }
-                }
-            }
-
-            res.json(results);
-        } catch (err) {
-            console.error('listScriptFiles failed:', err);
-            res.status(500).json({ error: String(err) });
-        }
-    });
-
-    app.post('/api/scripts/new', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, id, header } = req.body || {};
-            requireUserScriptIds(namespace, id);
-            const scriptPath = path.join(SCRIPT_FOLDER, namespace, `${id}.js`);
-            if (fs.existsSync(scriptPath)) {
-                throw new Error('Script file already exists');
-            }
-            fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
-            fs.writeFileSync(scriptPath, header || '');
-            res.json({ ok: true });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.post('/api/scripts/move', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { oldNamespace, oldId, newNamespace, newId } = req.body || {};
-            if (!oldNamespace || !oldId || !newNamespace || !newId) {
-                throw new Error('Old namespace, old ID, new namespace, and new ID are required');
-            }
-            requireUserScriptIds(oldNamespace, oldId);
-            requireUserScriptIds(newNamespace, newId);
-            const oldPath = path.join(SCRIPT_FOLDER, oldNamespace, `${oldId}.js`);
-            const newPath = path.join(SCRIPT_FOLDER, newNamespace, `${newId}.js`);
-            const assetOldPath = path.join(DREAMENGINE_HOME, 'assets', oldNamespace, oldId);
-            const assetNewPath = path.join(DREAMENGINE_HOME, 'assets', newNamespace, newId);
-            if (!fs.existsSync(oldPath)) {
-                throw new Error('Original script file does not exist');
-            }
-            if (fs.existsSync(newPath)) {
-                throw new Error('New script file already exists');
-            }
-            fs.mkdirSync(path.dirname(newPath), { recursive: true });
-            fs.renameSync(oldPath, newPath);
-
-            if (fs.existsSync(assetNewPath)) {
-                // remove potentially already existing assets at the new location to avoid confusion, since the script file is the source of truth and the old assets are now orphaned
-                fs.rmSync(assetNewPath, { recursive: true, force: true });
-            }
-
-            if (fs.existsSync(assetOldPath)) {
-                // Ensure both levels of the new asset path exist (assets/<newNamespace>/<newId>)
-                // before renaming — the namespace directory may not exist yet if the namespace changed.
-                fs.mkdirSync(path.dirname(assetNewPath), { recursive: true });
-                // rename the old assets directory to match the new script location, since assets are expected to be at .dreamengine/assets/<namespace>/<id>/ and this keeps them together with the script file as the source of truth
-                fs.renameSync(assetOldPath, assetNewPath);
-            }
-
-            res.json({ ok: true });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.post('/api/scripts/delete', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, id } = req.body || {};
-            requireUserScriptIds(namespace, id);
-            const scriptPath = path.join(SCRIPT_FOLDER, namespace, `${id}.js`);
-            if (!fs.existsSync(scriptPath)) {
-                throw new Error('Script file does not exist');
-            }
-            fs.unlinkSync(scriptPath);
-            try {
-                const assetPath = path.join(DREAMENGINE_HOME, 'assets', namespace, id);
-                if (fs.existsSync(assetPath)) {
-                    fs.rmSync(assetPath, { recursive: true, force: true });
-                }
-            } catch (err) {
-                // Ignore asset deletion errors; the script file is the source of truth.
-                console.error("Failed to delete associated assets:", err);
-            }
-            res.json({ ok: true });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.post('/api/scripts/update', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, id, content } = req.body || {};
-            requireUserScriptIds(namespace, id);
-            if (typeof content !== 'string') {
-                throw new Error('Content must be a string');
-            }
-            const scriptPath = path.join(SCRIPT_FOLDER, namespace, `${id}.js`);
-            if (!fs.existsSync(scriptPath)) {
-                throw new Error('Script file does not exist');
-            }
-            fs.writeFileSync(scriptPath, content, 'utf-8');
-            res.json({ ok: true });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    // --- Delete file from DE path --------------------------------------------
-    // Mirrors the ipcMain `deleteFileFromDEPath` handler in js/electron.js.
-    // The path must not contain ".." and must be "profile", under "assets/",
-    // or under "narrators/".
-
-    app.post('/api/delete', async (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const dePath = String(req.query.path || '');
-            if (!dePath) {
-                res.status(400).json({ error: 'Invalid path' });
-                return;
-            }
-            if (dePath.includes('..')) {
-                res.status(400).json({ error: 'Invalid path' });
-                return;
-            }
-            if (dePath !== 'profile' && !dePath.startsWith('assets/') && !dePath.startsWith('narrators/')) {
-                res.status(403).json({ error: 'Unauthorized path for deletion' });
-                return;
-            }
-            const targetPath = path.join(DREAMENGINE_HOME, dePath);
-            // Defense-in-depth: ensure the resolved path stays inside the home dir.
-            if (!path.resolve(targetPath).startsWith(path.resolve(DREAMENGINE_HOME))) {
-                res.status(400).json({ error: 'Invalid path' });
-                return;
-            }
-            if (!fs.existsSync(targetPath)) {
-                res.status(404).json({ error: 'File does not exist' });
-                return;
-            }
-            await fs.promises.unlink(targetPath);
-            res.json({ ok: true });
-        } catch (err) {
-            console.error('deleteFileFromDEPath failed:', err);
-            res.status(500).json({ error: String(err) });
-        }
-    });
-
-    // --- Narrators list ------------------------------------------------------
-    // Mirrors the ipcMain `listNarrators` handler in js/electron.js.
-    // Returns validated narrator metadata matching the requested language.
-
-    app.get('/api/narrators/list', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const language = String(req.query.language || '');
-            const narratorsDir = path.join(DREAMENGINE_HOME, 'narrators');
-            const defaultNarratorsDir = path.join(__dirname, 'default-scripts', 'voices');
-
-            /** @type {CharacterVoiceEntryWithLanguage[]} */
-            const narrators = [];
-
-            /**
-             * @param {string} prefix
-             * @param {string} directory
-             * @param {string} file
-             */
-            const confirmNarratorJSON = (prefix, directory, file) => {
-                const jsonData = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf-8'));
-                if (!jsonData.asset || typeof jsonData.asset !== 'string') {
-                    console.warn(`Narrator JSON ${file} is missing 'asset' field, skipping`);
-                    return;
-                }
-                if (!jsonData.language || typeof jsonData.language !== 'string') {
-                    console.warn(`Narrator JSON ${file} is missing 'language' field, skipping`);
-                    return;
-                }
-                if (jsonData.language !== language && language !== 'all' && language !== '' && language !== "*") {
-                    return;
-                }
-                if (jsonData.transcript && typeof jsonData.transcript !== 'string') {
-                    console.warn(`Narrator JSON ${file} has invalid 'transcript' field, skipping`);
-                    return;
-                }
-                if (jsonData.transcript && jsonData.transcript.length > 1000) {
-                    console.warn(`Narrator JSON ${file} has 'transcript' field longer than 1000 characters, skipping`);
-                    return;
-                }
-                if (jsonData.tags) {
-                    // @ts-ignore
-                    if (!Array.isArray(jsonData.tags) || !jsonData.tags.every(tag => typeof tag === 'string')) {
-                        console.warn(`Narrator JSON ${file} has invalid 'tags' field, skipping`);
-                        return;
-                    }
-                }
-                narrators.push({
-                    asset: jsonData.asset,
-                    transcript: jsonData.transcript || '',
-                    tags: jsonData.tags || [],
-                    language: jsonData.language,
-                });
-            };
-
-            if (fs.existsSync(narratorsDir)) {
-                for (const file of fs.readdirSync(narratorsDir)) {
-                    const ext = path.extname(file).toLowerCase();
-                    if (ext === '.json') {
-                        confirmNarratorJSON('', narratorsDir, file);
-                    }
-                }
-            }
-
-            if (fs.existsSync(defaultNarratorsDir)) {
-                for (const file of fs.readdirSync(defaultNarratorsDir)) {
-                    const ext = path.extname(file).toLowerCase();
-                    if (ext === '.json') {
-                        confirmNarratorJSON('@voices/', defaultNarratorsDir, file);
-                    }
-                }
-            }
-
-            res.json(narrators);
-        } catch (err) {
-            console.error('listNarrators failed:', err);
-            res.status(500).json({ error: String(err) });
-        }
-    });
+    app.get('/api/scripts/list', jsonRoute(() => sources.listScriptFiles()));
+    app.post('/api/scripts/new', jsonRoute(({ body }) => sources.newScriptFile(body.path, body.header)));
+    app.post('/api/scripts/move', jsonRoute(({ body }) => sources.moveScriptFile(body.oldPath, body.newPath)));
+    app.post('/api/scripts/delete', jsonRoute(({ body }) => sources.deleteScriptFile(body.path)));
+    app.post('/api/scripts/update', jsonRoute(({ body }) => sources.updateScriptFile(body.path, body.content)));
 
     // --- Script change notifications via Server-Sent Events ------------------
     // The electron version uses win.webContents.send('scripts-changed').
@@ -760,25 +439,6 @@ async function startWebServer(creds) {
 
     // --- SQLite / sqlite-vec database API ----------------------------------
     // Mirrors the database IPC handlers in electron.js.
-    const SAVES_FOLDER = path.join(DREAMENGINE_HOME, 'saves');
-    const MEMORYBLOCKS_FOLDER = path.join(DREAMENGINE_HOME, 'memoryblocks');
-
-    /**
-     * Validate a single path segment (namespace / script id / file name).
-     * @param {any} value
-     * @param {string} label
-     * @returns {string}
-     */
-    const validateDbSegment = (value, label) => {
-        if (typeof value !== 'string' || value.length === 0) {
-            throw new Error(`Invalid ${label}`);
-        }
-        if (value.includes('..') || value.includes('/') || value.includes('\\') || value.includes('\0')) {
-            throw new Error(`Invalid ${label}`);
-        }
-        return value;
-    };
-
     /**
      * Decode params from the wire format: plain values pass through;
      * `{ __type: 'binary', data: '<base64>' }` objects become Buffers.
@@ -848,195 +508,26 @@ async function startWebServer(creds) {
         }
     });
 
-    app.post('/api/db/save/write', async (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { id, namespace, scriptId, saveName, fileName, metadata } = req.body || {};
-            if (typeof id !== 'string' || id.length === 0) {
-                throw new Error('Invalid connection id');
-            }
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(scriptId, 'script id');
-            validateDbSegment(fileName, 'file name');
-            if (typeof saveName !== 'string' || saveName.length === 0) {
-                throw new Error('Invalid save name');
-            }
-            await saveDatabase('savefile', id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
-            res.json({ ok: true });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
+    app.post('/api/db/save/write', jsonRoute(({ body }) =>
+        saveAsSaveFile(SAVES_FOLDER, body.id, body.scriptPath, body.saveName, body.metadata)));
+    app.post('/api/db/save/load', jsonRoute(async ({ body }) => ({
+        id: (await loadDatabase(SAVES_FOLDER, body.savePath)).id,
+    })));
+    app.get('/api/db/save/list', jsonRoute(({ query }) => listSaveFiles(SAVES_FOLDER, query.scriptPath)));
+    app.get('/api/db/save/info', jsonRoute(({ query }) => getSaveInfo(SAVES_FOLDER, query.savePath)));
+    app.post('/api/db/save/delete', jsonRoute(({ body }) => deleteDatabase(SAVES_FOLDER, body.savePath, 'save')));
 
-    app.post('/api/db/save/load', async (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, scriptId, fileName } = req.body || {};
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(scriptId, 'script id');
-            validateDbSegment(fileName, 'file name');
-            const { id } = await loadDatabase('savefile', SAVES_FOLDER, namespace, scriptId, fileName);
-            res.json({ id });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.get('/api/db/save/list', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, scriptId } = req.query;
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(scriptId, 'script id');
-            res.json(listDatabases('savefile', SAVES_FOLDER, namespace, scriptId));
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.get('/api/db/save/info', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, fileName, scriptId } = req.query;
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(fileName, 'file name');
-            validateDbSegment(scriptId, 'script id');
-            res.json(getDatabaseInfo(SAVES_FOLDER, namespace, fileName, scriptId));
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.post('/api/db/save/delete', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, scriptId, fileName } = req.body || {};
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(scriptId, 'script id');
-            validateDbSegment(fileName, 'file name');
-            deleteDatabase('savefile', SAVES_FOLDER, namespace, scriptId, fileName);
-            res.json({ ok: true });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.post('/api/db/memoryblock/write', async (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { id, namespace, blockName, fileName, metadata, createOnly } = req.body || {};
-            if (typeof id !== 'string' || id.length === 0) {
-                throw new Error('Invalid connection id');
-            }
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(blockName, 'block name');
-            validateDbSegment(fileName, 'file name');
-
-            let memoryBlockPath = MEMORYBLOCKS_FOLDER;
-            /**
-             * @type {"memoryblock" | "system-memoryblock"}
-             */
-            let type = "memoryblock";
-            let actualNamespace = namespace;
-            if (namespace.startsWith('@')) {
-                memoryBlockPath = path.join(__dirname, 'default-memoryblocks');
-                type = "system-memoryblock";
-                actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
-            }
-
-            await saveDatabase(type, id, memoryBlockPath, actualNamespace, null, blockName, fileName, metadata, createOnly);
-            res.json({ ok: true });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.post('/api/db/memoryblock/import', async (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { id, namespace, fileName } = req.body || {};
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(fileName, 'file name');
-
-            const defaultMemoryBlocksDir = path.join(__dirname, 'default-memoryblocks');
-            let actualNamespace = namespace;
-            let memoryBlockPath = MEMORYBLOCKS_FOLDER;
-            if (namespace.startsWith('@')) {
-                memoryBlockPath = defaultMemoryBlocksDir;
-                actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
-            }
-
-            res.json(await importMemoryBlock(id, memoryBlockPath, actualNamespace, fileName));
-        } catch (err) {
-            res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
-        }
-    });
-
-    app.post('/api/db/memoryblock/load', async (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, fileName } = req.body || {};
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(fileName, 'file name');
-
-            const defaultMemoryBlocksDir = path.join(__dirname, 'default-memoryblocks');
-            let actualNamespace = namespace;
-            let memoryBlockPath = MEMORYBLOCKS_FOLDER;
-            if (namespace.startsWith('@')) {
-                memoryBlockPath = defaultMemoryBlocksDir;
-                actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
-            }
-
-            const { id } = await loadDatabase('memoryblock', memoryBlockPath, actualNamespace, null, fileName);
-            res.json({ id });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.get('/api/db/memoryblock/list', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace } = req.query;
-            validateDbSegment(namespace, 'namespace');
-            res.json(listDatabases('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null));
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.get('/api/db/memoryblock/info', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, fileName } = req.query;
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(fileName, 'file name');
-            res.json(getDatabaseInfo(MEMORYBLOCKS_FOLDER, namespace, fileName));
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.get('/api/db/memoryblock/namespaces', (/** @type {any} */ _req, /** @type {any} */ res) => {
-        try {
-            res.json(listMemoryBlocksNamespaces(MEMORYBLOCKS_FOLDER));
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
-
-    app.post('/api/db/memoryblock/delete', (/** @type {any} */ req, /** @type {any} */ res) => {
-        try {
-            const { namespace, fileName } = req.body || {};
-            validateDbSegment(namespace, 'namespace');
-            validateDbSegment(fileName, 'file name');
-            deleteDatabase('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null, fileName);
-            res.json({ ok: true });
-        } catch (err) {
-            // @ts-ignore
-            res.status(400).json({ error: err?.message || String(err) });
-        }
-    });
+    app.post('/api/db/memoryblock/write', jsonRoute(({ body }) =>
+        saveAsMemoryBlock(SOURCES_FOLDER, body.id, body.blockPath, body.blockName, body.metadata, body.createOnly)));
+    app.post('/api/db/memoryblock/import', jsonRoute(({ body }) =>
+        importMemoryBlock(body.id, SOURCES_FOLDER, body.blockPath)));
+    app.post('/api/db/memoryblock/load', jsonRoute(async ({ body }) => ({
+        id: (await loadDatabase(SOURCES_FOLDER, body.blockPath)).id,
+    })));
+    app.get('/api/db/memoryblock/list', jsonRoute(() => listMemoryBlocks(SOURCES_FOLDER)));
+    app.get('/api/db/memoryblock/info', jsonRoute(({ query }) => getMemoryBlockInfo(SOURCES_FOLDER, query.blockPath)));
+    app.post('/api/db/memoryblock/delete', jsonRoute(({ body }) =>
+        deleteDatabase(SOURCES_FOLDER, body.blockPath, 'memoryblock')));
 
     app.get('/api/db/embeddingcache/id', async (/** @type {any} */ req, /** @type {any} */ res) => {
         try {
@@ -1047,10 +538,8 @@ async function startWebServer(creds) {
         }
     });
 
-    watchScripts(SCRIPT_FOLDER, ({ namespace, id, options }) => {
-        // Mirror the electron payload: stream the affected script's namespace/id
-        // plus its disposition (deleted/moved) as the SSE event data.
-        const payload = JSON.stringify({ namespace, id, options: options ?? null });
+    watchScripts(SOURCES_FOLDER, change => {
+        const payload = JSON.stringify(change);
         for (const client of scriptChangeClients) {
             try {
                 client.write(`event: scripts-changed\ndata: ${payload}\n\n`);

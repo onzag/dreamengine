@@ -13,7 +13,7 @@ class PlayOverlay extends HTMLElement {
     constructor() {
         super();
         this.root = this.attachShadow({ mode: 'open' });
-        /** @type {{ namespace: string, id: string } | null} */
+        /** @type {{ path: string } | null} */
         this.selectedWorld = null;
         this.currentStepIndex = 0;
         /** @type {'new' | 'load' | null} */
@@ -35,7 +35,7 @@ class PlayOverlay extends HTMLElement {
         this.lyricismAppliesTo = 'user';
         this.lyricalEffect = localStorage.getItem('playLyricalEffect') ?? '';
         /** @type {Set<string>} */
-        this.expandedPartyNamespaces = new Set();
+        this.expandedPartyFolders = new Set();
         /** @type {Map<string, string | number | boolean>} */
         this.propertyEdits = new Map();
         // Rendering and navigation use this list; adding a step needs no index branches.
@@ -95,6 +95,7 @@ class PlayOverlay extends HTMLElement {
         this.renderStep();
         this.initializeNarration();
         document.addEventListener('keydown', this.onDocumentKeydown);
+        window.addEventListener('scripts-updated', this.onScriptsUpdated);
 
         this.sky = document.querySelector('.sky');
         this.previousSkyDisplay = this.sky?.style.display || '';
@@ -161,8 +162,8 @@ class PlayOverlay extends HTMLElement {
         const step = new PlayWorldStep();
         step.selectedWorld = this.selectedWorld;
         step.addEventListener('world-select', event => {
-            const world = /** @type {CustomEvent<{namespace: string, id: string}>} */ (event).detail;
-            if (world.namespace !== this.selectedWorld?.namespace || world.id !== this.selectedWorld?.id) {
+            const world = /** @type {CustomEvent<{path: string}>} */ (event).detail;
+            if (world.path !== this.selectedWorld?.path) {
                 this.selectedMode = null;
                 this.selectedSaveFile = null;
                 this.selectedDreamStability = 'stable';
@@ -170,7 +171,7 @@ class PlayOverlay extends HTMLElement {
                 this.selectedIdentity = null;
                 this.selectedCharacter = null;
                 this.identityMode = 'instruct';
-                this.expandedPartyNamespaces.clear();
+                this.expandedPartyFolders.clear();
                 this.propertyEdits.clear();
             }
             this.selectedWorld = world;
@@ -205,7 +206,7 @@ class PlayOverlay extends HTMLElement {
         const step = new PlayPartyStep();
         step.world = this.selectedWorld;
         step.selectedPartyCharacters = this.selectedPartyCharacters.map(c => ({ ...c, details: { ...c.details } }));
-        step.expandedNamespaces = this.expandedPartyNamespaces;
+        step.expandedFolders = this.expandedPartyFolders;
         step.addEventListener('party-change', event => {
             const party = /** @type {CustomEvent<import('./play/party.js').PartyMember[]>} */ (event).detail;
             const chosenId = this.selectedIdentity?.scriptGivenId;
@@ -268,7 +269,7 @@ class PlayOverlay extends HTMLElement {
     createAdvancedStep() {
         const step = new PlayAdvancedStep();
         const world = this.selectedWorld;
-        if (world) step.imports = [`${world.namespace}/${world.id}`, ...this.selectedPartyCharacters.map(c => `${c.namespace}/${c.id}`)];
+        if (world) step.imports = [world.path, ...this.selectedPartyCharacters.map(c => c.path)];
         const id = this.selectedIdentity?.scriptGivenId ?? null;
         step.player = { id, name: (id && this.selectedCharacter?.name) || this.userSelfName, asset: (id && this.selectedCharacter?.asset) || 'profile' };
         step.edits = this.propertyEdits;
@@ -358,7 +359,31 @@ class PlayOverlay extends HTMLElement {
         }));
     }
 
+    /** Keep active selectors current without changing an already running game.
+     * @param {Event} event
+     */
+    onScriptsUpdated = async (event) => {
+        if (this.startedGame) return;
+        const { path, options } = /** @type {CustomEvent} */ (event).detail;
+        if (this.selectedWorld?.path === path) {
+            const next = options?.moved?.newPath ?? path;
+            const info = await window.ENGINE_WORKER_CLIENT.jsEngineGetInfoMapForScripts({ scripts: [next] });
+            if (!this.isConnected || this.startedGame || this.selectedWorld?.path !== path) return;
+            if (options?.deleted || options?.moved || info[next]?.type !== 'world' ||
+                info[next]?.metadata?.__placeholder || info[next]?.metadata?.__in_progress) {
+                // Saves belong to the original path. Require a fresh selection.
+                this.selectedWorld = null;
+                this.currentStepIndex = 0;
+                this.renderStep();
+                return;
+            }
+        }
+        const step = this.steps[this.currentStepIndex]?.id;
+        if (step === 'world' || step === 'party' || step === 'identity') this.renderStep();
+    };
+
     async disconnectedCallback() {
+        window.removeEventListener('scripts-updated', this.onScriptsUpdated);
         this.availabilityVersion += 1;
         document.removeEventListener('keydown', this.onDocumentKeydown);
         stopNarration();

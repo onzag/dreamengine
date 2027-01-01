@@ -1,7 +1,8 @@
+import { assetFolder, folderOf, nameOf } from '../source-paths.js';
 import { playConfirmSound, playHoverSound } from '../../sound.js';
 import '../world-image.js';
 
-/** @typedef {{ namespace: string, id: string }} WorldReference */
+/** @typedef {{ path: string }} WorldReference */
 /** @typedef {WorldReference & { type: string, language?: string, metadata?: Record<string, any> }} WorldInfo */
 
 /** World selection owns its loading, cards, and selection UI. */
@@ -88,15 +89,15 @@ app-world-image { display: block; width: 16vh; height: 16vh; }
             return;
         }
 
-        const namespaces = [...new Set(worlds.map(world => world.namespace))].sort((a, b) =>
+        const folders = [...new Set(worlds.map(world => folderOf(world.path)))].sort((a, b) =>
             Number(a.startsWith('@')) - Number(b.startsWith('@')) || a.localeCompare(b)
         );
-        for (const namespace of namespaces) {
+        for (const folder of folders) {
             const group = document.createElement('section');
             group.className = 'world-group';
             const heading = document.createElement('h3');
-            heading.textContent = namespace.startsWith('@') ? namespace.slice(1) : namespace;
-            if (namespace.startsWith('@')) {
+            heading.textContent = folder.replace(/^@/, '') || 'Root';
+            if (folder.startsWith('@')) {
                 const tag = document.createElement('span');
                 tag.className = 'system-tag';
                 tag.textContent = 'System';
@@ -104,7 +105,7 @@ app-world-image { display: block; width: 16vh; height: 16vh; }
             }
             const grid = document.createElement('div');
             grid.className = 'world-grid';
-            for (const world of worlds.filter(world => world.namespace === namespace).sort((a, b) => a.id.localeCompare(b.id))) {
+            for (const world of worlds.filter(world => folderOf(world.path) === folder).sort((a, b) => a.path.localeCompare(b.path))) {
                 grid.appendChild(this.createCard(world));
             }
             group.append(heading, grid);
@@ -117,18 +118,16 @@ app-world-image { display: block; width: 16vh; height: 16vh; }
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'world-card';
-        card.dataset.namespace = world.namespace;
-        card.dataset.id = world.id;
-        card.setAttribute('aria-pressed', String(this.selectedWorld?.namespace === world.namespace && this.selectedWorld.id === world.id));
+        card.dataset.path = world.path;
+        card.setAttribute('aria-pressed', String(this.selectedWorld?.path === world.path));
         card.setAttribute('data-de-aria-action', 'click');
 
         const image = document.createElement('app-world-image');
-        const isSystem = world.namespace.startsWith('@');
-        image.setAttribute('image-url', `${isSystem ? '@' : ''}assets/${isSystem ? world.namespace.slice(1) : world.namespace}/${world.id}/image`);
+        image.setAttribute('image-url', assetFolder(world.path) + '/image');
         image.setAttribute('aria-hidden', 'true');
         const name = document.createElement('span');
         name.className = 'world-name';
-        name.textContent = world.id;
+        name.textContent = nameOf(world.path);
         card.append(image, name);
 
         const reason = this.disabledReason(world);
@@ -142,7 +141,7 @@ app-world-image { display: block; width: 16vh; height: 16vh; }
         card.addEventListener('mouseenter', () => { if (!card.disabled) playHoverSound(); });
         card.addEventListener('click', () => {
             if (card.disabled) return;
-            this.selectedWorld = { namespace: world.namespace, id: world.id };
+            this.selectedWorld = { path: world.path };
             this.root.querySelectorAll('.world-card').forEach(other => other.setAttribute('aria-pressed', String(other === card)));
             playConfirmSound();
             this.dispatchEvent(new CustomEvent('world-select', {

@@ -5,20 +5,16 @@
 import { EngineWorkerClient } from "../worker-sandbox/client";
 
 interface DESaveFileInfo {
-  namespace: string;
-  scriptId: string;
-  /** Save ID to pass to loadSaveFile. */
-  file: string;
-  filePath: string;
+  /** Extensionless path relative to saves/. */
+  path: string;
+  scriptPath: string;
   saveName: string;
   metadata: any;
 }
 
 interface DEMemoryBlockInfo {
-  namespace: string;
-  /** Memory block ID to pass to loadMemoryBlock. */
-  file: string;
-  filePath: string;
+  /** Extensionless path relative to sources/. */
+  path: string;
   blockName: string;
   metadata: any;
 }
@@ -34,23 +30,24 @@ declare interface DEAPI {
   openInEditor(filePath: string, editorCmd?: string): Promise<void>;
   closeApp(): void;
 
-  listScriptFiles(): Promise<Array<{ id: string; namespace: string; }>>;
-  newScriptFile(namespace: string, id: string, header?: string): Promise<void>;
-  moveScriptFile(oldNamespace: string, oldId: string, newNamespace: string, newId: string): Promise<void>;
-  deleteScriptFile(namespace: string, id: string): Promise<void>;
-  updateScriptFile(namespace: string, id: string, content: string): Promise<void>;
+  /** Extensionless script paths. Bundled entries start with @. */
+  listScriptFiles(): Promise<string[]>;
+  newScriptFile(path: string, header?: string): Promise<void>;
+  moveScriptFile(oldPath: string, newPath: string): Promise<void>;
+  deleteScriptFile(path: string): Promise<void>;
+  updateScriptFile(path: string, content: string): Promise<void>;
 
   getConfigValue(key: string): Promise<any>;
   setConfigValue(key: string, value: any): Promise<void>;
   saveConfig(): Promise<void>;
 
   getDreamEnginePaths(): Promise<string[]>;
+  /** Use a home-relative destination including sources/ and the file extension. */
   uploadFileToDEPath(dePath: string, file: File | Blob): Promise<boolean>;
   deleteFileFromDEPath(dePath: string): Promise<boolean>;
   onScriptsChanged(callback: (
-    namespace: string,
-    id: string,
-    options?: { deleted?: boolean; moved?: { newNamespace: string; newId: string } }
+    path: string,
+    options?: { deleted?: boolean; moved?: { newPath: string } }
   ) => void): void;
 
   listNarrators(language: string): Promise<Array<CharacterVoiceEntryWithLanguage>>;
@@ -85,89 +82,31 @@ declare interface DEAPI {
     params?: Array<string | number | bigint | Uint8Array | null>,
   ): Promise<any[]>;
 
-  /**
-   * Persist a gzip-compressed, pristine copy of an open database into the saves
-   * folder and record it in the saves index. Overwrites any existing save at
-   * the same location. The file is stored under
-   * `saves/<namespace>/<scriptId>/<fileName>.gz`.
-   * @param id UUID of the open connection to snapshot.
-   * @param namespace Script namespace (used as a subdirectory).
-   * @param scriptId Script id (used as a subdirectory).
-   * @param saveName Human-readable name of the save.
-   * @param fileName Base file name supplied by the user (no extension).
-   * @param metadata Arbitrary JSON metadata to store with the save.
-   * @returns void.
-   */
+  /** Store saves/<scriptPath>/<saveName>.gz and its .save.json metadata. */
   saveDatabaseAsSaveFile(
     id: string,
-    namespace: string,
-    scriptId: string,
+    scriptPath: string,
     saveName: string,
-    fileName: string,
     metadata?: any,
   ): Promise<void>;
+  loadSaveFile(savePath: string): Promise<string>;
+  listSaveFiles(scriptPath?: string): Promise<DESaveFileInfo[]>;
+  getSaveInfo(savePath: string): Promise<DESaveFileInfo | null>;
+  deleteSaveFile(savePath: string): Promise<void>;
 
-  /**
-   * Decompress a stored save into the temporary directory and open it,
-   * returning a connection UUID usable with {@link runQuery} / {@link saveDatabaseAsSaveFile}.
-   * @param namespace Script namespace the save belongs to.
-   * @param scriptId Script id the save belongs to.
-   * @param fileName Base file name supplied when saving (no extension).
-   * @returns UUID that identifies the opened connection.
-   */
-  loadSaveFile(namespace: string, scriptId: string, fileName: string): Promise<string>;
-
-  /**
-   * List the saves recorded for a given script namespace/id.
-   */
-  listSaveFiles(
-    namespace: string,
-    scriptId: string,
-  ): Promise<DESaveFileInfo[]>;
-
-  /**
-   * Delete a stored save from disk and remove its entry from the saves index.
-   * @param namespace Script namespace the save belongs to.
-   * @param scriptId Script id the save belongs to.
-   * @param fileName Base file name supplied when saving (no extension).
-   */
-  deleteSaveFile(namespace: string, scriptId: string, fileName: string): Promise<void>;
-
-  /**
-   * Snapshot an open database to `memoryblocks/<namespace>/<fileName>.gz`.
-   * @returns Stored path, relative to the memoryblocks folder.
-   */
+  /** Store sources/<blockPath>.gz and its .memoryblock.json metadata. */
   saveDatabaseAsMemoryBlock(
     id: string,
-    namespace: string,
+    blockPath: string,
     blockName: string,
-    fileName: string,
     metadata?: any,
     createOnly?: boolean,
   ): Promise<void>;
-
-  /** Open a memory block by its base file name and return its connection UUID. */
-  loadMemoryBlock(namespace: string, fileName: string): Promise<string>;
-  /** Import once per database and return the block's namespace/id. */
-  importMemoryBlock(id: string, namespace: string, fileName: string): Promise<DEMemoryBlock>;
-
-  /** List the memory blocks recorded for a namespace. */
-  listMemoryBlocks(namespace: string): Promise<DEMemoryBlockInfo[]>;
-
-  /** List the distinct namespaces of stored and system memory blocks. */
-  listMemoryBlocksNamespaces(): Promise<string[]>;
-
-  /**
-   * Look up a stored database record by namespace and base file name (no extension).
-   * Supply scriptId for a save file or omit it for a memory block.
-   * @returns The matching record, or null if the path is unknown.
-   */
-  getDatabaseInfo(namespace: string, fileName: string, scriptId: string): Promise<DESaveFileInfo | null>;
-  getDatabaseInfo(namespace: string, fileName: string, scriptId?: null): Promise<DEMemoryBlockInfo | null>;
-  getDatabaseInfo(namespace: string, fileName: string, scriptId?: string | null): Promise<DESaveFileInfo | DEMemoryBlockInfo | null>;
-
-  /** Delete a memory block by its base file name and remove its index entry. */
-  deleteMemoryBlock(namespace: string, fileName: string): Promise<void>;
+  loadMemoryBlock(blockPath: string): Promise<string>;
+  importMemoryBlock(id: string, blockPath: string): Promise<DEMemoryBlock>;
+  listMemoryBlocks(): Promise<DEMemoryBlockInfo[]>;
+  getMemoryBlockInfo(blockPath: string): Promise<DEMemoryBlockInfo | null>;
+  deleteMemoryBlock(blockPath: string): Promise<void>;
 
   /** Get the embedding cache database ID. */
   getEmbeddingCacheDatabaseId(): Promise<string>;
@@ -183,9 +122,8 @@ declare global {
     DREAMENGINE_DEFAULT_SCRIPTS_HOME: string;
     ENGINE_WORKER_CLIENT: EngineWorkerClient;
     JS_ENGINE_UPDATE: (
-      namespace: string,
-      id: string,
-      options?: { deleted?: boolean; moved?: { newNamespace: string; newId: string } }
+      path: string,
+      options?: { deleted?: boolean; moved?: { newPath: string } }
     ) => Promise<void>;
   }
 }

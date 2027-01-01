@@ -1,3 +1,5 @@
+import { assetFolder } from './source-paths.js';
+import { createFile } from './manage/create-file.js';
 import { isScriptTypeGeneratorFile, parseScriptGeneratorFrom } from '../../script-generation/base.js';
 import { setAllAmbiencesVolume, playCancelSound, playConfirmSound, playHoverSound, playPauseSound, restoreAllAmbiencesVolume, setTempSoundDisable } from '../sound.js';
 import './profile-image.js';
@@ -23,8 +25,7 @@ class CharacterOverlay extends HTMLElement {
         super();
         this.root = this.attachShadow({ mode: 'open' });
 
-        this.currentCharacterId = "";
-        this.currentCharacterNamespace = "";
+        this.currentCharacterPath = "";
         this.currentSectionIndex = 0;
     }
 
@@ -33,14 +34,13 @@ class CharacterOverlay extends HTMLElement {
     }
 
     async connectedCallback() {
-        this.currentCharacterId = this.getAttribute("character-id") || "";
-        this.currentCharacterNamespace = this.getAttribute("character-namespace") || "";
+        this.currentCharacterPath = this.getAttribute("character-path") || "";
 
-        if (!this.currentCharacterId || !this.currentCharacterNamespace) {
-            await this.createNewFile();
+        if (!this.currentCharacterPath) {
+            this.currentCharacterPath = await createFile('Character', '');
         }
 
-        if (!this.currentCharacterId || !this.currentCharacterNamespace) {
+        if (!this.currentCharacterPath) {
             // User cancelled character creation, close the overlay
             this.dispatchEvent(new CustomEvent('close'));
             return;
@@ -80,86 +80,6 @@ class CharacterOverlay extends HTMLElement {
         });
     }
 
-    async createNewFile() {
-        const lastNamespace = localStorage.getItem('lastCharacterNamespace') || '';
-
-        return new Promise((resolve) => {
-            const dialog = document.createElement('app-dialog');
-            dialog.setAttribute('dialog-title', 'Create New Character Script');
-            dialog.setAttribute('confirmation', 'true');
-            dialog.setAttribute('confirm-text', 'Create');
-            dialog.setAttribute('cancel-text', 'Cancel');
-            dialog.innerHTML = `
-                <app-overlay-input
-                    id="name-input"
-                    label="Character Name"
-                    input-placeholder="e.g. my-character"
-                    aria-key="n"
-                ></app-overlay-input>
-                <app-overlay-input
-                    id="namespace-input"
-                    label="Namespace"
-                    input-placeholder="e.g. my-scripts"
-                    aria-key="s"
-                    ${lastNamespace ? `input-default-value="${lastNamespace}"` : ''}
-                ></app-overlay-input>
-            `;
-
-            const nameInput = dialog.querySelector('app-overlay-input#name-input');
-            const namespaceInput = dialog.querySelector('app-overlay-input#namespace-input');
-
-            dialog.addEventListener('confirm', async () => {
-                // @ts-ignore
-                const name = (nameInput?.getValue?.() || '').trim();
-                // @ts-ignore
-                const namespace = (namespaceInput?.getValue?.() || '').trim();
-
-                try {
-                    if (!name) {
-                        throw new Error('Please enter a character name.');
-                    }
-                    if (!namespace) {
-                        throw new Error('Please enter a namespace.');
-                    }
-                    await window.API.newScriptFile(namespace, name, "//@placeholder\n\nengine.exports = {type: \"characters\"}");
-                    await window.JS_ENGINE_UPDATE(namespace, name);
-                    localStorage.setItem('lastCharacterNamespace', namespace);
-                    this.currentCharacterId = name;
-                    this.currentCharacterNamespace = namespace;
-                    playConfirmSound();
-                } catch (err) {
-                    console.error('Failed to create script file:', err);
-                    dialog.style.display = 'none';
-                    const errorDialog = document.createElement('app-dialog');
-                    errorDialog.setAttribute('dialog-title', 'Error');
-                    // @ts-ignore
-                    errorDialog.textContent = err.message || 'Failed to create script file.';
-                    document.body.appendChild(errorDialog);
-                    const closeError = () => {
-                        document.body.removeChild(errorDialog);
-                        dialog.style.display = '';
-                    };
-                    errorDialog.addEventListener('cancel', closeError);
-                    errorDialog.addEventListener('confirm', closeError);
-                    return;
-                }
-
-                document.body.removeChild(dialog);
-                // @ts-ignore
-                resolve();
-            });
-
-            dialog.addEventListener('cancel', () => {
-                document.body.removeChild(dialog);
-                playCancelSound();
-                // @ts-ignore
-                resolve();
-            });
-
-            document.body.appendChild(dialog);
-        });
-    }
-
     async saveProfileImage() {
         const tabsContainer = this.root.querySelector('app-overlay-tabs');
         if (!tabsContainer) return;
@@ -183,13 +103,11 @@ class CharacterOverlay extends HTMLElement {
         const tabsContainer = this.root.querySelector('app-overlay-tabs');
         if (!tabsContainer) return;
 
-        const scriptSource = await window.ENGINE_WORKER_CLIENT.getRawScriptSource({ namespace: this.currentCharacterNamespace, id: this.currentCharacterId });
+        const scriptSource = await window.ENGINE_WORKER_CLIENT.getRawScriptSource({ path: this.currentCharacterPath });
         const infoMap = await window.ENGINE_WORKER_CLIENT.jsEngineGetInfoMapForScripts({
-            scripts: [
-                { namespace: this.currentCharacterNamespace, id: this.currentCharacterId },
-            ]
+            scripts: [this.currentCharacterPath]
         });
-        const thisFileInfo = infoMap[this.currentCharacterNamespace + "/" + this.currentCharacterId];
+        const thisFileInfo = infoMap[this.currentCharacterPath];
 
         const isNewFile = scriptSource.src.startsWith("//@placeholder");
         const isCardType = isScriptTypeGeneratorFile(scriptSource.src);
@@ -292,14 +210,14 @@ class CharacterOverlay extends HTMLElement {
 
             const description = thisFileInfo?.description || "No description available";
 
-            const isSystemNamespace = this.currentCharacterNamespace.startsWith('@');
-            const profileImageUrl = `${isSystemNamespace ? '@' : ''}assets/${isSystemNamespace ? this.currentCharacterNamespace.slice(1) : this.currentCharacterNamespace}/${this.currentCharacterId}/profile`;
+            const isSystem = this.currentCharacterPath.startsWith('@');
+            const profileImageUrl = assetFolder(this.currentCharacterPath) + '/profile';
 
             tabsContainer.innerHTML = `
                 <app-overlay-section section-title="Character Image">
                     <div class="character-profile-image-container-parent">
                         <div class="character-profile-image-container">
-                            <app-profile-image image-url="${escapeHTML(profileImageUrl)}"${isSystemNamespace ? '' : ' editable="true"'}></app-profile-image>
+                            <app-profile-image image-url="${escapeHTML(profileImageUrl)}"${isSystem ? '' : ' editable="true"'}></app-profile-image>
                         </div>
                     </div>
                 </app-overlay-section>
@@ -311,39 +229,35 @@ class CharacterOverlay extends HTMLElement {
 
             tabsContainer.querySelector('#guided-wizard-btn')?.addEventListener('button-click', () => {
                 const wizard = document.createElement('app-cardtype-wizard');
-                wizard.setAttribute('character-namespace', this.currentCharacterNamespace);
-                wizard.setAttribute('character-id', this.currentCharacterId);
+                wizard.setAttribute('character-path', this.currentCharacterPath);
                 wizard.setAttribute('wizard-expectation', "guided");
                 wizard.addEventListener('wizard-closed', () => this.renderSection());
                 document.body.appendChild(wizard);
             });
             tabsContainer.querySelector('#auto-wizard-btn')?.addEventListener('button-click', () => {
                 const wizard = document.createElement('app-cardtype-wizard');
-                wizard.setAttribute('character-namespace', this.currentCharacterNamespace);
-                wizard.setAttribute('character-id', this.currentCharacterId);
+                wizard.setAttribute('character-path', this.currentCharacterPath);
                 wizard.setAttribute('wizard-expectation', "automatic");
                 wizard.addEventListener('wizard-closed', () => this.renderSection());
                 document.body.appendChild(wizard);
             });
             tabsContainer.querySelector('#show-overview-btn')?.addEventListener('button-click', () => {
                 const overview = document.createElement('app-character-overview');
-                overview.setAttribute('character-namespace', this.currentCharacterNamespace);
-                overview.setAttribute('character-id', this.currentCharacterId);
+                overview.setAttribute('character-path', this.currentCharacterPath);
                 document.body.appendChild(overview);
             });
         } else if (this.currentSectionIndex === 3) {
             restoreAllAmbiencesVolume();
             tabsContainer.innerHTML = `<app-overlay-section section-title="Script Info">
                 <app-script-info
-                    script-id="${this.currentCharacterId.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}"
-                    script-namespace="${this.currentCharacterNamespace.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}"
+                    script-path="${this.currentCharacterPath.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}"
                 ></app-script-info>
             </app-overlay-section>`;
         } else if (this.currentSectionIndex === 1) {
             if (isStandard) {
                 restoreAllAmbiencesVolume();
-                const isSystemNamespace = this.currentCharacterNamespace.startsWith('@');
-                const baseUrl = `${isSystemNamespace ? '@' : ''}assets/${isSystemNamespace ? this.currentCharacterNamespace.slice(1) : this.currentCharacterNamespace}/${this.currentCharacterId}`;
+                const isSystem = this.currentCharacterPath.startsWith('@');
+                const baseUrl = assetFolder(this.currentCharacterPath);
                 tabsContainer.innerHTML = `<app-overlay-section section-title="Emotions">
                         <div class="emotions-groups">
                             ${Object.keys(emotionsGrouped).map(emotionKey => `
@@ -352,7 +266,7 @@ class CharacterOverlay extends HTMLElement {
                                     <div class="emotions-grid">
                                         ${emotionsGrouped[emotionKey].map(emotion => `
                                             <div class="emotion-item">
-                                                <app-profile-image image-url="${escapeHTML(baseUrl)}/${emotion}" fallback-url="${escapeHTML(baseUrl)}/profile"${isSystemNamespace ? '' : ' editable="true"'}></app-profile-image>
+                                                <app-profile-image image-url="${escapeHTML(baseUrl)}/${emotion}" fallback-url="${escapeHTML(baseUrl)}/profile"${isSystem ? '' : ' editable="true"'}></app-profile-image>
                                                 <span class="emotion-label">${escapeHTML(emotion)}</span>
                                             </div>
                                         `).join('')}
@@ -371,8 +285,8 @@ class CharacterOverlay extends HTMLElement {
         } else if (this.currentSectionIndex === 2) {
             if (isStandard) {
                 setAllAmbiencesVolume(0.3);
-                const isSystemNamespace = this.currentCharacterNamespace.startsWith('@');
-                const baseUrl = `${isSystemNamespace ? '@' : ''}assets/${isSystemNamespace ? this.currentCharacterNamespace.slice(1) : this.currentCharacterNamespace}/${this.currentCharacterId}`;
+                const isSystem = this.currentCharacterPath.startsWith('@');
+                const baseUrl = assetFolder(this.currentCharacterPath);
                 tabsContainer.innerHTML = `<app-overlay-section section-title="Emotional Vocal Effects">
                     <div class="emotions-groups">
                         ${Object.keys(emotionsGrouped).map(emotionKey => `
@@ -384,7 +298,7 @@ class CharacterOverlay extends HTMLElement {
                                             <app-profile-voice
                                                 voice-url="${escapeHTML(baseUrl)}/voice_${emotion}"
                                                 fallback-url="${escapeHTML(baseUrl)}/voice"
-                                                download-name="voice_${emotion}"${isSystemNamespace ? '' : ' editable="true"'}
+                                                download-name="voice_${emotion}"${isSystem ? '' : ' editable="true"'}
                                                 voice-prompt="${escapeHTML(emotionsToVoicePromptDescription[emotion] || 'No description available')}"
                                                 reference-name="voice_${emotion}"
                                             ></app-profile-voice>
@@ -412,7 +326,7 @@ class CharacterOverlay extends HTMLElement {
                 @import "./components/character.css";
             </style>
             <app-overlay
-                overlay-title="Working on: ${(this.currentCharacterNamespace.replace("@", "(System|ReadOnly) ") + " / " + this.currentCharacterId).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}"
+                overlay-title="Working on: ${(this.currentCharacterPath.replace(/^@/, "(System|ReadOnly) ")).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}"
                 confirm-text="Apply Changes"
                 cancel-text="Go Back"
             >

@@ -1,9 +1,8 @@
+import { assetUrl } from './source-paths.js';
 import { profileImageCacheVersions } from './profile-image.js';
 
 /**
- * Resolve a DreamEngine asset path (e.g. "assets/@foo/bar/image" or
- * "assets/myns/world1/image") to a fully-qualified URL, picking the right
- * base host depending on whether the asset belongs to a system namespace.
+ * Resolve a home-relative asset or a bundled asset with an @ prefix.
  *
  * Adds a cache-buster query string when the URL has been invalidated via
  * {@link import('./profile-image.js').invalidateProfileImageCache}.
@@ -13,20 +12,16 @@ import { profileImageCacheVersions } from './profile-image.js';
  */
 function resolveAssetUrl(imageUrl) {
     if (!imageUrl) return '';
-    const isSystemAsset = imageUrl.startsWith('@');
-    const base = isSystemAsset
-        ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME
-        : window.DREAMENGINE_HOME;
     const cacheVersion = profileImageCacheVersions.get(imageUrl) || 0;
     const cacheBuster = cacheVersion ? `?v=${cacheVersion}` : '';
-    return `${base}/${isSystemAsset ? imageUrl.replace("@", "") : imageUrl}${cacheBuster}`;
+    return assetUrl(imageUrl) + cacheBuster;
 }
 
 /**
  * View-only image asset element.
  *
  * Attributes:
- *  - image-url: DreamEngine asset path (e.g. `assets/@ns/id/image`).
+ *  - image-url: DreamEngine asset path (e.g. `sources/pack/world/image`).
  *  - default-image: fallback URL when the asset fails to load.
  *                   Defaults to `./images/default-world.png`.
  */

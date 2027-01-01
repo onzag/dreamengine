@@ -6732,7 +6732,7 @@ declare interface DEScript {
 }
 
 /**
- * A registry mapping script keys ("namespace/id") to their export types.
+ * A registry mapping extensionless script paths to their export types.
  * Extend this via declaration merging in your own `.d.ts` file to get automatic
  * return-type inference from `importScript` calls without any casting.
  *
@@ -6745,26 +6745,10 @@ declare interface DEScript {
  * }
  *
  * // importScript will then return the registered type automatically:
- * const script = await importScript("bond-systems", "my-custom-system");
+ * const script = await importScript("bond-systems/my-custom-system");
  * script.mySpecialMethod(DE); // fully typed!
- *
- * @remarks
- * For scripts not yet registered here, `importScript` returns `DEScript | null`.
- * You can also cast at the call site:
- *
- * const bondSystem = /** @type {DEScript & { myProp: string }} *\/ (
- *     await importScript("bond-systems", "sfw-simplified-standard")
- * );
  */
 declare interface DEScriptRegistry { }
-
-/** Extract the namespace portion from a `"namespace/id"` registry key */
-type _ScriptNS<K extends string = keyof DEScriptRegistry & string> =
-    K extends `${infer NS}/${string}` ? NS : never;
-
-/** Extract the id portion from a registry key that matches a given namespace */
-type _ScriptID<NS extends string, K extends string = keyof DEScriptRegistry & string> =
-    K extends `${NS}/${infer ID}` ? ID : never;
 
 /**
  * The per-script module object, analogous to CommonJS `module`.
@@ -6778,71 +6762,27 @@ declare interface engine {
      */
     exports: DEScript;
     /**
-     * The script's id regardless of namespace, e.g. `"sfw-simplified-standard"`. This is the last segment of the logical address.
-     */
-    scriptId: Readonly<string>;
-    /**
-     * The script's namespace, e.g. `"bond-systems"`. This is the first segment of the logical address.
-     */
-    scriptNamespace: Readonly<string>;
-    /**
-     * The script's logical address, e.g. `"bond-systems/sfw-simplified-standard"`. This is the combination of namespace and id.
+     * Full extensionless path of the running script, including @ for bundled scripts.
      */
     script: Readonly<string>;
 }
 declare var engine: engine;
 
 /**
- * Imports a script by logical address (`namespace` + `id`), not a file path.
- * At runtime the resolver maps this to a file (e.g. `default-scripts/namespace/id.js`).
- *
- * Return type is inferred from {@link DEScriptRegistry} when the `"namespace/id"` key
- * is registered there; otherwise falls back to `DEScript | null`.
- *
- * When `DEScriptRegistry` has entries, both `namespace` and `id` will autocomplete
- * with registered values while still accepting arbitrary strings for unregistered scripts.
- *
- * @param namespace - The script category / namespace (e.g. `"bond-systems"`)
- * @param id        - The script identifier within the namespace (e.g. `"sfw-simplified-standard"`)
- * @param options   - `{ optional: true }` suppresses errors when the script cannot be resolved
+ * Imports a registered script by its full path without the .js extension.
+ * Paths are relative to sources/. Prefix bundled script paths with @.
  *
  * @example
- * // Unregistered — returns DEScript, no null:
- * const sys = await importScript("bond-systems", "sfw-simplified-standard");
- *
- * // With optional: true — may return null:
- * const sys = await importScript("bond-systems", "sfw-simplified-standard", { optional: true });
- *
- * // Registered in DEScriptRegistry — fully typed, no cast needed:
- * const sys = await importScript("bond-systems", "my-registered-system");
- * sys.myMethod(); // typed!
+ * const sys = await importScript("@bond-systems/full-standard-bond-system");
  */
-declare var importScript: {
-    <NS extends _ScriptNS | (string & {}), ID extends _ScriptID<NS & string> | (string & {})>(
-        namespace: NS,
-        id: ID,
-        options: { optional: true }
-    ): Promise<
-        `${NS}/${ID}` extends keyof DEScriptRegistry
-        ? DEScriptRegistry[`${NS}/${ID}`] | null
-        : DEScript | null
-    >;
-    <NS extends _ScriptNS | (string & {}), ID extends _ScriptID<NS & string> | (string & {})>(
-        namespace: NS,
-        id: ID,
-        options?: { optional?: false }
-    ): Promise<
-        `${NS}/${ID}` extends keyof DEScriptRegistry
-        ? DEScriptRegistry[`${NS}/${ID}`]
-        : DEScript
-    >;
-};
+declare var importScript: <Path extends keyof DEScriptRegistry & string>(
+    scriptPath: Path
+) => Promise<DEScriptRegistry[Path]>;
 
 /**
- * Imports a memory block by logical address (`namespace` + `blockFile`), not a file path.
- * At runtime the resolver maps this to a file (e.g. `default-memoryblocks/namespace/blockFile.gz`).
+ * Import a memory block by its extensionless path relative to sources/.
  */
 declare var importMemoryBlock: {
-    (namespace: string, blockFile: string, options: { optional: true }): Promise<DEMemoryBlock | null>;
-    (namespace: string, blockFile: string, options?: { optional?: false }): Promise<DEMemoryBlock>;
+    (blockFilePath: string, options: { optional: true }): Promise<DEMemoryBlock | null>;
+    (blockFilePath: string, options?: { optional?: false }): Promise<DEMemoryBlock>;
 };

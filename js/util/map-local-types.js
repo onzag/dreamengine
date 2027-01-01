@@ -21,29 +21,23 @@ const BASE_DESCRIPT_MEMBERS = new Set([
 ]);
 
 /**
- * Scans a directory recursively for `.js` files and returns an array of
- * `{ namespace, id, filePath }` for each script found.
- * @param {string} baseDir
- * @returns {Promise<Array<{namespace: string, id: string, filePath: string}>>}
+ * Collect extensionless import paths relative to a script root.
+ * @param {string} dir
+ * @param {string} prefix
+ * @param {Map<string, string>} scripts
  */
-async function discoverScripts(baseDir) {
-    /** @type {Array<{namespace: string, id: string, filePath: string}>} */
-    const results = [];
-    if (!fs.existsSync(baseDir)) return results;
-
-    const namespaces = await fsPromises.readdir(baseDir, { withFileTypes: true });
-    for (const entry of namespaces) {
-        if (!entry.isDirectory()) continue;
-        const namespace = entry.name;
-        const nsDir = path.join(baseDir, namespace);
-        const files = await fsPromises.readdir(nsDir, { withFileTypes: true });
-        for (const file of files) {
-            if (!file.isFile() || !file.name.endsWith('.js')) continue;
-            const id = file.name.slice(0, -3);
-            results.push({ namespace, id, filePath: path.join(nsDir, file.name) });
+async function discoverScripts(dir, prefix, scripts) {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of await fsPromises.readdir(dir, { withFileTypes: true })) {
+        const filePath = path.join(dir, entry.name);
+        const key = prefix + entry.name;
+        if (entry.isDirectory()) {
+            if (entry.name === '.git' || entry.name === 'node_modules' || entry.name.startsWith(".")) continue;
+            await discoverScripts(filePath, key + '/', scripts);
+        } else if (entry.isFile() && entry.name.endsWith('.js')) {
+            scripts.set(key.slice(0, -3), filePath);
         }
     }
-    return results;
 }
 
 /**
@@ -174,13 +168,13 @@ function extractExportsMembers(sourceFile, checker) {
 /**
  * Creates a TypeScript Program for the given script + type files and
  * extracts typedef declarations and engine.exports member types.
- * @param {Array<{key: string, namespace: string, id: string, filePath: string}>} scripts
+ * @param {Map<string, string>} scripts
  * @param {string[]} typeFiles
  * @returns {Map<string, {typedefs: string[], members: string[], hasExports: boolean}>}
  */
 function analyzeScripts(scripts, typeFiles) {
     const program = ts.createProgram(
-        [...scripts.map(s => s.filePath), ...typeFiles],
+        [...scripts.values(), ...typeFiles],
         {
             allowJs: true,
             checkJs: true,
@@ -196,7 +190,7 @@ function analyzeScripts(scripts, typeFiles) {
     /** @type {Map<string, {typedefs: string[], members: string[], hasExports: boolean}>} */
     const results = new Map();
 
-    for (const { key, filePath } of scripts) {
+    for (const [key, filePath] of scripts) {
         const sourceFile = program.getSourceFile(filePath);
         if (!sourceFile) continue;
 
@@ -214,26 +208,20 @@ function analyzeScripts(scripts, typeFiles) {
  *
  * @param {{ localOnly?: boolean }} [options]
  *   - `localOnly` (default `true`): only scan `js/default-scripts` in this repo.
- *   - `localOnly: false`: also scan `~/.dreamengine/scripts`
+ *   - `localOnly: false`: also scan `~/.dreamengine/sources`
  *
  * @returns {Promise<string>} The generated `.d.ts` file content
  */
 export async function generateScriptRegistryContent(options) {
     const localOnly = options?.localOnly ?? true;
 
-    /** @type {Map<string, {namespace: string, id: string, filePath: string}>} */
-    const scriptMap = new Map();
-
-    const defaultScripts = await discoverScripts(defaultScriptsDir);
-    for (const s of defaultScripts) scriptMap.set(`@${s.namespace}/${s.id}`, s);
-
+    /** @type {Map<string, string>} */
+    const scripts = new Map();
+    await discoverScripts(defaultScriptsDir, '@', scripts);
     if (!localOnly) {
-        const localDEScriptsDir = path.join(localDEPathAtHomeDir, 'scripts');
-        const localDEScripts = await discoverScripts(localDEScriptsDir);
-        for (const s of localDEScripts) scriptMap.set(`${s.namespace}/${s.id}`, s);
+        await discoverScripts(path.join(localDEPathAtHomeDir, 'sources'), '', scripts);
     }
 
-    const scripts = [...scriptMap.entries()].map(([key, s]) => ({ ...s, key }));
     const typeFiles = await collectTypeFiles(typesDir);
 
     const analysisResults = analyzeScripts(scripts, typeFiles);
@@ -244,9 +232,8 @@ export async function generateScriptRegistryContent(options) {
     /** @type {string[]} */
     const entries = [];
 
-    for (const [key] of scriptMap) {
-        const result = analysisResults.get(key);
-        if (!result || !result.hasExports) continue;
+    for (const [key, result] of analysisResults) {
+        if (!result.hasExports) continue;
 
         for (const td of result.typedefs) {
             const match = td.match(/^type (\w+)/);
@@ -254,10 +241,10 @@ export async function generateScriptRegistryContent(options) {
         }
 
         if (result.members.length === 0) {
-            entries.push(`    "${key}": DEScript;`);
+            entries.push(`    ${JSON.stringify(key)}: DEScript;`);
         } else {
             const memberLines = result.members.map(m => `        ${m};`).join('\n');
-            entries.push(`    "${key}": DEScript & {\n${memberLines}\n    };`);
+            entries.push(`    ${JSON.stringify(key)}: DEScript & {\n${memberLines}\n    };`);
         }
     }
 

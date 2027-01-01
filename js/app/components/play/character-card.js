@@ -1,11 +1,12 @@
+import { assetFolder } from '../source-paths.js';
 import { escapeHTML, formatName, renderCharacterDetails } from './character-details.js';
 
 /** @typedef {import('./party.js').PartyMember & {exposedCount: number, disabledReason: string, metadata?: DEScriptExposeCharacter['metadata']}} CharacterOption */
 
-/** @param {{namespace: string, id: string}} world @returns {Promise<CharacterOption[]>} */
+/** @param {{path: string}} world @returns {Promise<CharacterOption[]>} */
 export async function loadPlayCharacters(world) {
     const { exposedCharactersAlready, exposeCharacters } = await window.ENGINE_WORKER_CLIENT.jsEngineGetRealExposeCharacters({
-        expectedToImport: [`${world.namespace}/${world.id}`],
+        expectedToImport: [world.path],
     });
     return collectPlayCharacters(exposedCharactersAlready, exposeCharacters);
 }
@@ -22,11 +23,7 @@ export function collectPlayCharacters(exposedCharactersAlready, exposeCharacters
     const seen = new Set();
     for (const script of scripts) {
         const exposed = Object.entries(script.exposeCharacters || {});
-        const separator = script.scriptKey.indexOf('/');
-        const namespace = script.scriptKey.slice(0, separator);
-        const id = script.scriptKey.slice(separator + 1);
-        const system = namespace.startsWith('@');
-        const fallback = `${system ? '@' : ''}assets/${system ? namespace.slice(1) : namespace}/${id}/profile`;
+        const fallback = assetFolder(script.scriptKey) + '/profile';
         const language = script.language || 'en';
         const engineLanguage = window.DREAMENGINE_LANGUAGE || 'en';
         const disabledReason = script.metadata?.__placeholder ? 'Not ready — no content in the file.'
@@ -38,7 +35,7 @@ export function collectPlayCharacters(exposedCharactersAlready, exposeCharacters
             if (typeof scriptGivenId !== 'string' || !scriptGivenId.trim() || seen.has(scriptGivenId)) continue;
             seen.add(scriptGivenId);
             characters.push({
-                namespace, id, scriptGivenId, name, addedByWorld: script.addedByWorld,
+                path: script.scriptKey, scriptGivenId, name, addedByWorld: script.addedByWorld,
                 metadata: definition.metadata,
                 asset: definition.asset || fallback, description: definition.description || '',
                 details: definition.details || {}, exposedCount: exposed.length, disabledReason,

@@ -6,7 +6,12 @@ import { execFile, spawn } from 'child_process';
 import { buildDreamEngineHomeSync } from './util/build-dreamengine-home.js';
 import buildTypes from './util/build-types.js';
 import { watchScripts } from './util/watch-scripts.js';
-import { newDatabase, closeDatabase, runQuery, saveDatabase, loadDatabase, importMemoryBlock, listDatabases, getDatabaseInfo, listMemoryBlocksNamespaces, deleteDatabase, getEmbeddingCacheDatabaseId } from './db.js';
+import { sourceFiles } from './source-files.js';
+import {
+    newDatabase, closeDatabase, runQuery, getEmbeddingCacheDatabaseId,
+    saveAsSaveFile, saveAsMemoryBlock, loadDatabase, importMemoryBlock,
+    listSaveFiles, listMemoryBlocks, getSaveInfo, getMemoryBlockInfo, deleteDatabase,
+} from './db.js';
 
 // @ts-ignore
 const __filename = fileURLToPath(import.meta.url);
@@ -296,181 +301,22 @@ ipcMain.on('closeApp', () => {
     app.quit();
 });
 
-const SCRIPT_FOLDER = path.join(DREAMENGINE_HOME, 'scripts');
-if (!fs.existsSync(SCRIPT_FOLDER)) {
-    fs.mkdirSync(SCRIPT_FOLDER, { recursive: true });
-}
-
+const SOURCES_FOLDER = path.join(DREAMENGINE_HOME, 'sources');
 const SAVES_FOLDER = path.join(DREAMENGINE_HOME, 'saves');
-if (!fs.existsSync(SAVES_FOLDER)) {
-    fs.mkdirSync(SAVES_FOLDER, { recursive: true });
-}
+const sources = sourceFiles(SOURCES_FOLDER);
+fs.mkdirSync(SAVES_FOLDER, { recursive: true });
 
-const MEMORYBLOCKS_FOLDER = path.join(DREAMENGINE_HOME, 'memoryblocks');
-if (!fs.existsSync(MEMORYBLOCKS_FOLDER)) {
-    fs.mkdirSync(MEMORYBLOCKS_FOLDER, { recursive: true });
-}
-
-// Watch the scripts folder for changes and notify the renderer. The change
-// payload describes the affected script (namespace/id) and whether it was
-// deleted or moved, so renderers can make targeted decisions.
-watchScripts(SCRIPT_FOLDER, ({ namespace, id, options }) => {
-    const wins = BrowserWindow.getAllWindows();
-    for (const win of wins) {
-        win.webContents.send('scripts-changed', namespace, id, options);
+watchScripts(SOURCES_FOLDER, ({ path, options }) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.send('scripts-changed', path, options);
     }
 });
 
-ipcMain.handle('listScriptFiles', async (event) => {
-    // Scripts are organized as scripts/<namespace>/<id>.js
-    // Default scripts must have namespaces starting with @, user scripts must not.
-    /**
-     * @type {Array<{namespace: string, id: string}>}
-     */
-    const results = [];
-
-    // List user scripts (namespaces must NOT start with @)
-    if (fs.existsSync(SCRIPT_FOLDER)) {
-        for (const entry of fs.readdirSync(SCRIPT_FOLDER, { withFileTypes: true })) {
-            if (entry.isDirectory()) {
-                const namespace = entry.name;
-                if (namespace.startsWith('@')) {
-                    console.warn(`Warning: local script namespace '${namespace}' starts with '@', skipping`);
-                    continue;
-                }
-                const nsPath = path.join(SCRIPT_FOLDER, namespace);
-                for (const file of fs.readdirSync(nsPath)) {
-                    if (file.endsWith('.js')) {
-                        const id = file.replace(/\.js$/, '');
-                        results.push({ id, namespace });
-                    }
-                }
-            }
-        }
-    }
-
-    // List default scripts (namespaces must start with @)
-    const defaultScriptsDir = path.join(__dirname, 'default-scripts');
-    if (fs.existsSync(defaultScriptsDir)) {
-        for (const entry of fs.readdirSync(defaultScriptsDir, { withFileTypes: true })) {
-            if (entry.isDirectory()) {
-                const namespace = entry.name;
-                if (namespace === "assets" || namespace === "voices") {
-                    continue;
-                }
-                const nsPath = path.join(defaultScriptsDir, namespace);
-                for (const file of fs.readdirSync(nsPath)) {
-                    if (file.endsWith('.js')) {
-                        const id = file.replace(/\.js$/, '');
-                        if (!results.some(r => r.namespace === namespace && r.id === id)) {
-                            results.push({ id, namespace: "@" + namespace });
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    return results;
-});
-
-ipcMain.handle('newScriptFile', async (event, namespace, id, header) => {
-    if (!namespace || !id) {
-        throw new Error("Namespace and ID are required");
-    }
-
-    if (namespace.startsWith('@')) {
-        throw new Error("Namespace cannot start with '@'");
-    }
-
-    const scriptPath = path.join(SCRIPT_FOLDER, namespace, `${id}.js`);
-    if (fs.existsSync(scriptPath)) {
-        throw new Error("Script file already exists");
-    }
-
-    fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
-    fs.writeFileSync(scriptPath, header || ""); // create script with header or empty
-});
-
-ipcMain.handle('moveScriptFile', async (event, oldNamespace, oldId, newNamespace, newId) => {
-    if (!oldNamespace || !oldId || !newNamespace || !newId) {
-        throw new Error("Old namespace, old ID, new namespace, and new ID are required");
-    }
-
-    if (oldNamespace.startsWith('@') || newNamespace.startsWith('@')) {
-        throw new Error("Namespace cannot start with '@'");
-    }
-
-    const oldPath = path.join(SCRIPT_FOLDER, oldNamespace, `${oldId}.js`);
-    const newPath = path.join(SCRIPT_FOLDER, newNamespace, `${newId}.js`);
-    const assetOldPath = path.join(DREAMENGINE_HOME, 'assets', oldNamespace, oldId);
-    const assetNewPath = path.join(DREAMENGINE_HOME, 'assets', newNamespace, newId);
-    if (!fs.existsSync(oldPath)) {
-        throw new Error("Original script file does not exist");
-    }
-    if (fs.existsSync(newPath)) {
-        throw new Error("New script file already exists");
-    }
-
-    fs.mkdirSync(path.dirname(newPath), { recursive: true });
-    fs.renameSync(oldPath, newPath);
-
-    if (fs.existsSync(assetNewPath)) {
-        // remove potentially already existing assets at the new location to avoid confusion, since the script file is the source of truth and the old assets are now orphaned
-        fs.rmSync(assetNewPath, { recursive: true, force: true });
-    }
-
-    if (fs.existsSync(assetOldPath)) {
-        // Ensure both levels of the new asset path exist (assets/<newNamespace>/<newId>)
-        // before renaming — the namespace directory may not exist yet if the namespace changed.
-        fs.mkdirSync(path.dirname(assetNewPath), { recursive: true });
-        // rename the old assets directory to match the new script location, since assets are expected to be at .dreamengine/assets/<namespace>/<id>/ and this keeps them together with the script file as the source of truth
-        fs.renameSync(assetOldPath, assetNewPath);
-    }
-});
-
-ipcMain.handle('deleteScriptFile', async (event, namespace, id) => {
-    if (!namespace || !id) {
-        throw new Error("Namespace and ID are required");
-    }
-
-    if (namespace.startsWith('@')) {
-        throw new Error("Namespace cannot start with '@'");
-    }
-
-    const scriptPath = path.join(SCRIPT_FOLDER, namespace, `${id}.js`);
-    if (!fs.existsSync(scriptPath)) {
-        throw new Error("Script file does not exist");
-    }
-
-    fs.unlinkSync(scriptPath);
-
-    try {
-        const assetsPath = path.join(DREAMENGINE_HOME, 'assets', namespace, id);
-        if (fs.existsSync(assetsPath)) {
-            // delete associated assets folder if it exists
-            fs.rmSync(assetsPath, { recursive: true, force: true });
-        }
-    } catch (err) {
-        console.error("Failed to delete associated assets:", err);
-    }
-});
-
-ipcMain.handle('updateScriptFile', async (event, namespace, id, content) => {
-    if (!namespace || !id) {
-        throw new Error("Namespace and ID are required");
-    }
-
-    if (namespace.startsWith('@')) {
-        throw new Error("Namespace cannot start with '@'");
-    }
-
-    const scriptPath = path.join(SCRIPT_FOLDER, namespace, `${id}.js`);
-    if (!fs.existsSync(scriptPath)) {
-        throw new Error("Script file does not exist");
-    }
-    fs.writeFileSync(scriptPath, content, 'utf-8');
-});
+ipcMain.handle('listScriptFiles', () => sources.listScriptFiles());
+ipcMain.handle('newScriptFile', (_, path, header) => sources.newScriptFile(path, header));
+ipcMain.handle('moveScriptFile', (_, oldPath, newPath) => sources.moveScriptFile(oldPath, newPath));
+ipcMain.handle('deleteScriptFile', (_, path) => sources.deleteScriptFile(path));
+ipcMain.handle('updateScriptFile', (_, path, content) => sources.updateScriptFile(path, content));
 
 ipcMain.handle('getConfigValue', async (event, key) => {
     const keys = key.split('.');
@@ -505,69 +351,10 @@ ipcMain.handle('getDreamEnginePaths', () => {
     ];
 });
 
-ipcMain.handle('uploadFileToDEPath', async (event, dePath, file) => {
-    if (!file) {
-        throw new Error("No file provided for upload");
-    }
-    // ensure no directory traversal
-    if (dePath.includes('..')) {
-        throw new Error("Invalid path");
-    }
-    const destPath = path.join(DREAMENGINE_HOME, dePath);
-    await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
-    const arrayBuffer = await file.arrayBuffer();
-    await fs.promises.writeFile(destPath, Buffer.from(arrayBuffer));
-    return true;
-});
-
-ipcMain.handle('uploadBytesToDEPath', async (event, dePath, bytes) => {
-    if (!bytes) {
-        throw new Error('No byte data provided for upload');
-    }
-    if (typeof dePath !== 'string' || dePath.length === 0) {
-        throw new Error('Invalid destination path');
-    }
-    if (dePath.includes('..')) {
-        throw new Error('Invalid path');
-    }
-    if (dePath !== "profile" && !dePath.startsWith("assets/") && !dePath.startsWith("narrators/")) {
-        throw new Error('Unauthorized path for upload');
-    }
-    const exception = dePath.endsWith(".json") && dePath.startsWith("narrators/");
-    if ((dePath.endsWith(".json") || dePath.endsWith(".js")) && !exception) {
-        throw new Error('Uploading JSON or JS files is not allowed');
-    }
-    const destPath = path.join(DREAMENGINE_HOME, dePath);
-    let buffer;
-    if (bytes instanceof Uint8Array) {
-        buffer = Buffer.from(bytes);
-    } else if (bytes instanceof ArrayBuffer) {
-        buffer = Buffer.from(new Uint8Array(bytes));
-    } else {
-        throw new Error('Unsupported byte payload type');
-    }
-    await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
-    await fs.promises.writeFile(destPath, buffer);
-    return true;
-});
-
-ipcMain.handle('deleteFileFromDEPath', async (event, dePath) => {
-    if (typeof dePath !== 'string' || dePath.length === 0) {
-        throw new Error('Invalid path');
-    }
-    if (dePath.includes('..')) {
-        throw new Error('Invalid path');
-    }
-    if (dePath !== "profile" && !dePath.startsWith("assets/") && !dePath.startsWith("narrators/")) {
-        throw new Error('Unauthorized path for deletion');
-    }
-    const targetPath = path.join(DREAMENGINE_HOME, dePath);
-    if (!fs.existsSync(targetPath)) {
-        throw new Error('File does not exist');
-    }
-    await fs.promises.unlink(targetPath);
-    return true;
-});
+ipcMain.handle('uploadFileToDEPath', async (_, dePath, file) =>
+    sources.uploadBytesToDEPath(dePath, await file.arrayBuffer()));
+ipcMain.handle('uploadBytesToDEPath', (_, dePath, bytes) => sources.uploadBytesToDEPath(dePath, bytes));
+ipcMain.handle('deleteFileFromDEPath', (_, dePath) => sources.deleteFileFromDEPath(dePath));
 
 ipcMain.handle('detectEditors', async () => {
     const { shell } = await import('electron');
@@ -616,9 +403,9 @@ ipcMain.handle('openInEditor', async (event, filePath, editorCmd) => {
 
     // Validate the file is within allowed directories
     const normalizedPath = path.resolve(filePath);
-    const inScripts = normalizedPath.startsWith(path.resolve(SCRIPT_FOLDER));
-    const inDefaults = normalizedPath.startsWith(path.resolve(path.join(__dirname, 'default-scripts')));
-    if (!inScripts && !inDefaults) {
+    const inSources = normalizedPath.startsWith(path.resolve(SOURCES_FOLDER) + path.sep);
+    const inDefaults = normalizedPath.startsWith(path.resolve(__dirname, 'default-scripts') + path.sep);
+    if (!inSources && !inDefaults) {
         throw new Error('File is outside allowed directories');
     }
 
@@ -632,98 +419,7 @@ ipcMain.handle('openInEditor', async (event, filePath, editorCmd) => {
     }
 });
 
-ipcMain.handle('listNarrators', async (event, language) => {
-    const narratorsDir = path.join(DREAMENGINE_HOME, 'narrators');
-    const defaultNarratorsDir = path.join(__dirname, 'default-scripts', "voices");
-
-    /**
-     * @type {CharacterVoiceEntryWithLanguage[]}
-     */
-    const narrators = [];
-
-    /**
-     * @param {string} prefix
-     * @param {string} narratorsDir 
-     * @param {string} file 
-     */
-    const confirmNarratorJSON = (prefix, narratorsDir, file) => {
-        const jsonData = JSON.parse(fs.readFileSync(path.join(narratorsDir, file), 'utf-8'));
-        // check that JSON data has the required fields, asset
-        if (!jsonData.asset || typeof jsonData.asset !== 'string') {
-            console.warn(`Narrator JSON ${file} is missing 'asset' field, skipping`);
-            return;
-        }
-        if (!jsonData.language || typeof jsonData.language !== 'string') {
-            console.warn(`Narrator JSON ${file} is missing 'language' field, skipping`);
-            return;
-        }
-        if (jsonData.language !== language && language !== 'all' && language !== '' && language !== "*") {
-            return;
-        }
-        if (jsonData.transcript && typeof jsonData.transcript !== 'string') {
-            console.warn(`Narrator JSON ${file} has invalid 'transcript' field, skipping`);
-            return;
-        }
-        if (jsonData.transcript && jsonData.transcript.length > 1000) {
-            console.warn(`Narrator JSON ${file} has 'transcript' field longer than 1000 characters, skipping`);
-            return;
-        }
-        if (jsonData.tags) {
-            // @ts-ignore
-            if (!Array.isArray(jsonData.tags) || !jsonData.tags.every(tag => typeof tag === 'string')) {
-                console.warn(`Narrator JSON ${file} has invalid 'tags' field, skipping`);
-                return;
-            }
-        }
-        narrators.push({
-            asset: jsonData.asset,
-            transcript: jsonData.transcript || "",
-            tags: jsonData.tags || [],
-            language: jsonData.language,
-        });
-    }
-
-
-    if (fs.existsSync(narratorsDir)) {
-        // read all files, show only the .wav, .mp3, .ogg, .flac files without extension
-        const files = fs.readdirSync(narratorsDir);
-        for (const file of files) {
-            const ext = path.extname(file).toLowerCase();
-            if (['.json'].includes(ext)) {
-                confirmNarratorJSON("", narratorsDir, file);
-            }
-        }
-    }
-
-    if (fs.existsSync(defaultNarratorsDir)) {
-        const files = fs.readdirSync(defaultNarratorsDir);
-        for (const file of files) {
-            const ext = path.extname(file).toLowerCase();
-            if (['.json'].includes(ext)) {
-                confirmNarratorJSON("@voices/", defaultNarratorsDir, file);
-            }
-        }
-    }
-    return narrators;
-});
-
-/**
- * Validate a single path segment (namespace / script id / file name) supplied
- * by the renderer. Rejects empty values and anything that could escape the
- * intended directory.
- * @param {any} value
- * @param {string} label
- * @returns {string}
- */
-function validateDbSegment(value, label) {
-    if (typeof value !== 'string' || value.length === 0) {
-        throw new Error(`Invalid ${label}`);
-    }
-    if (value.includes('..') || value.includes('/') || value.includes('\\') || value.includes('\0')) {
-        throw new Error(`Invalid ${label}`);
-    }
-    return value;
-}
+ipcMain.handle('listNarrators', (_, language) => sources.listNarrators(language));
 
 /**
  * Convert any Uint8Array / typed-array elements in a params list to Buffer so
@@ -776,116 +472,21 @@ ipcMain.handle('db:query', (_event, id, sql, params) => {
     return runQuery(id, sql, safeParams).map(normaliseRow);
 });
 
-ipcMain.handle('db:saveAsSaveFile', async (_event, id, namespace, scriptId, saveName, fileName, metadata) => {
-    if (typeof id !== 'string' || id.length === 0) {
-        throw new Error('Invalid connection id');
-    }
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(scriptId, 'script id');
-    validateDbSegment(fileName, 'file name');
-    if (typeof saveName !== 'string' || saveName.length === 0) {
-        throw new Error('Invalid save name');
-    }
-    await saveDatabase('savefile', id, SAVES_FOLDER, namespace, scriptId, saveName, fileName, metadata);
-    return;
-});
+ipcMain.handle('db:saveAsSaveFile', (_, id, scriptPath, saveName, metadata) =>
+    saveAsSaveFile(SAVES_FOLDER, id, scriptPath, saveName, metadata));
+ipcMain.handle('db:saveAsMemoryBlock', (_, id, blockPath, blockName, metadata, createOnly) =>
+    saveAsMemoryBlock(SOURCES_FOLDER, id, blockPath, blockName, metadata, createOnly));
 
-ipcMain.handle('db:saveAsMemoryBlock', async (_event, id, namespace, blockName, fileName, metadata, createOnly) => {
-    if (typeof id !== 'string' || id.length === 0) {
-        throw new Error('Invalid connection id');
-    }
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(blockName, 'block name');
-    validateDbSegment(fileName, 'file name');
+ipcMain.handle('db:loadSaveFile', async (_, savePath) => (await loadDatabase(SAVES_FOLDER, savePath)).id);
+ipcMain.handle('db:loadMemoryBlock', async (_, blockPath) => (await loadDatabase(SOURCES_FOLDER, blockPath)).id);
+ipcMain.handle('db:importMemoryBlock', (_, id, blockPath) => importMemoryBlock(id, SOURCES_FOLDER, blockPath));
 
-    let memoryBlockPath = MEMORYBLOCKS_FOLDER;
-    /**
-     * @type {"memoryblock" | "system-memoryblock"}
-     */
-    let type = "memoryblock";
-    let actualNamespace = namespace;
-    if (namespace.startsWith('@')) {
-        memoryBlockPath = path.join(__dirname, 'default-memoryblocks');
-        type = "system-memoryblock";
-        actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
-    }
-
-    await saveDatabase(type, id, memoryBlockPath, actualNamespace, null, blockName, fileName, metadata, createOnly);
-    return;
-});
-
-ipcMain.handle('db:loadSaveFile', async (_event, namespace, scriptId, fileName) => {
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(scriptId, 'script id');
-    validateDbSegment(fileName, 'file name');
-    const { id } = await loadDatabase("savefile", SAVES_FOLDER, namespace, scriptId, fileName);
-    return id;
-});
-
-ipcMain.handle('db:importMemoryBlock', async (_event, id, namespace, fileName) => {
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(fileName, 'file name');
-    const defaultMemoryBlocksDir = path.join(__dirname, 'default-memoryblocks');
-    let actualNamespace = namespace;
-    let memoryBlockPath = MEMORYBLOCKS_FOLDER;
-    if (namespace.startsWith('@')) {
-        memoryBlockPath = defaultMemoryBlocksDir;
-        actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
-    }
-    return importMemoryBlock(id, memoryBlockPath, actualNamespace, fileName);
-});
-
-ipcMain.handle('db:loadMemoryBlock', async (_event, namespace, fileName) => {
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(fileName, 'file name');
-    const defaultMemoryBlocksDir = path.join(__dirname, 'default-memoryblocks');
-    let actualNamespace = namespace;
-    let memoryBlockPath = MEMORYBLOCKS_FOLDER;
-    if (namespace.startsWith('@')) {
-        memoryBlockPath = defaultMemoryBlocksDir;
-        actualNamespace = namespace.slice(1); // remove '@' prefix for default memory blocks
-    }
-    const { id } = await loadDatabase("memoryblock", memoryBlockPath, actualNamespace, null, fileName);
-    return id;
-});
-
-ipcMain.handle('db:listSaveFiles', (_event, namespace, scriptId) => {
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(scriptId, 'script id');
-    return listDatabases('savefile', SAVES_FOLDER, namespace, scriptId);
-});
-
-ipcMain.handle('db:listMemoryBlocks', (_event, namespace) => {
-    validateDbSegment(namespace, 'namespace');
-    return listDatabases('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null);
-});
-
-ipcMain.handle('db:listMemoryBlocksNamespaces', () => {
-    return listMemoryBlocksNamespaces(MEMORYBLOCKS_FOLDER);
-});
-
-ipcMain.handle('db:getDatabaseInfo', (_event, namespace, fileName, scriptId) => {
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(fileName, 'file name');
-    if (scriptId != null) {
-        validateDbSegment(scriptId, 'script id');
-        return getDatabaseInfo(SAVES_FOLDER, namespace, fileName, scriptId);
-    }
-    return getDatabaseInfo(MEMORYBLOCKS_FOLDER, namespace, fileName);
-});
-
-ipcMain.handle('db:deleteSaveFile', (_event, namespace, scriptId, fileName) => {
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(scriptId, 'script id');
-    validateDbSegment(fileName, 'file name');
-    deleteDatabase('savefile', SAVES_FOLDER, namespace, scriptId, fileName);
-});
-
-ipcMain.handle('db:deleteMemoryBlock', (_event, namespace, fileName) => {
-    validateDbSegment(namespace, 'namespace');
-    validateDbSegment(fileName, 'file name');
-    deleteDatabase('memoryblock', MEMORYBLOCKS_FOLDER, namespace, null, fileName);
-});
+ipcMain.handle('db:listSaveFiles', (_, scriptPath) => listSaveFiles(SAVES_FOLDER, scriptPath));
+ipcMain.handle('db:listMemoryBlocks', () => listMemoryBlocks(SOURCES_FOLDER));
+ipcMain.handle('db:getSaveInfo', (_, savePath) => getSaveInfo(SAVES_FOLDER, savePath));
+ipcMain.handle('db:getMemoryBlockInfo', (_, blockPath) => getMemoryBlockInfo(SOURCES_FOLDER, blockPath));
+ipcMain.handle('db:deleteSaveFile', (_, savePath) => deleteDatabase(SAVES_FOLDER, savePath, 'save'));
+ipcMain.handle('db:deleteMemoryBlock', (_, blockPath) => deleteDatabase(SOURCES_FOLDER, blockPath, 'memoryblock'));
 
 ipcMain.handle('db:getEmbeddingCacheDatabaseId', async () => {
     const id = await getEmbeddingCacheDatabaseId(DREAMENGINE_HOME);

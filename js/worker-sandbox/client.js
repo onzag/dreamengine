@@ -168,16 +168,16 @@ export class EngineWorkerClient extends EventTarget {
                     result = await window.API.newDatabase();
                     break;
                 case "loadSaveFile":
-                    result = await window.API.loadSaveFile(args[0], args[1], args[2]);
+                    result = await window.API.loadSaveFile(args[0]);
                     break;
                 case "loadMemoryBlock":
-                    result = await window.API.loadMemoryBlock(args[0], args[1]);
+                    result = await window.API.loadMemoryBlock(args[0]);
                     break;
                 case "importMemoryBlock":
-                    result = await window.API.importMemoryBlock(args[0], args[1], args[2]);
+                    result = await window.API.importMemoryBlock(args[0], args[1]);
                     break;
                 case "saveDatabaseAsSaveFile":
-                    result = await window.API.saveDatabaseAsSaveFile(args[0], args[1], args[2], args[3], args[4], args[5]);
+                    result = await window.API.saveDatabaseAsSaveFile(args[0], args[1], args[2], args[3]);
                     break;
                 case "closeDatabase":
                     result = await window.API.closeDatabase(args[0]);
@@ -221,11 +221,11 @@ export class EngineWorkerClient extends EventTarget {
 
     /**
      * Provide the full list of available scripts (file:// can't list directories).
-     * @param {{ scripts: Array<{namespace: string, id: string}> }} args
+     * @param {{ scripts: string[] }} args
      */
     setScriptList(args) { return this.#call("setScriptList", args); }
 
-    /** @param {{ namespace: string, scriptId: string, saveFile: string, metadata?: any }} args */
+    /** @param {{ scriptPath: string, saveName: string, metadata?: any }} args */
     saveCurrentState(args) { return this.#call("saveCurrentState", args); }
 
     /** @param {{ disabled: boolean }} args */
@@ -246,7 +246,7 @@ export class EngineWorkerClient extends EventTarget {
      * @param {{ charScriptGivenId: string }} args
      */
     addCharacterToPartyByScriptGivenId(args) { return this.#call("addCharacterToPartyByScriptGivenId", args); }
-    /** @param {{ namespace: string, scriptId: string, saveFile: string }} args */
+    /** @param {{ savePath: string }} args */
     initializeFromStoredState(args) { return this.#call("initializeFromStoredState", args); }
     /** @param {{ commandText: string }} args */
     executeCommand(args) { return this.#call("executeCommand", args); }
@@ -256,43 +256,34 @@ export class EngineWorkerClient extends EventTarget {
 
     // ── DEJSEngine methods ──────────────────────────────────────────
 
-    /** @param {{ namespace: string, id: string, options?: any }} args */
+    /** @param {{ path: string }} args */
     jsEngineImportScript(args) { return this.#call("jsEngineImportScript", args); }
-    /** @param {{ scripts: Array<{namespace: string, id: string}> }} args */
+    /** @param {{ scripts: string[] }} args */
     jsEngineImportScripts(args) { return this.#call("jsEngineImportScripts", args); }
     jsEngineLoadScriptPreviews() { return this.#call("jsEngineLoadScriptPreviews"); }
     jsEngineRecreate() { return this.#call("jsEngineRecreate"); }
     /**
-     * @param {string} namespace 
-     * @param {string} id 
-     * @param {{ deleted?: boolean, moved?: { newNamespace: string, newId: string } }} options 
+     * @param {string} path
+     * @param {{ deleted?: boolean, moved?: { newPath: string } }} options
      * @returns {Promise<{ok: true}>}
      */
-    jsEngineUpdateScriptPreview(namespace, id, options = {}) { return this.#call("jsEngineUpdateScriptPreview", { namespace, id, options }); }
+    jsEngineUpdateScriptPreview(path, options = {}) { return this.#call("jsEngineUpdateScriptPreview", { path, options }); }
     jsEngineInitialize() { return this.#call("jsEngineInitialize"); }
     jsEngineUnload() { return this.#call("jsEngineUnload"); }
     /** @param {{ characterName: string }} args */
     jsEngineOnInferenceExecuted(args) { return this.#call("jsEngineOnInferenceExecuted", args); }
     /**
-     * @param {{ namespace: string, id: string }} args
+     * @param {{ path: string }} args
      * @returns {Promise<{ srcUrl: string }>} The script source URL
      */
     getScriptSourceURL(args) { return this.#call("getScriptSourceURL", args); }
     /**
-     * @param {{ namespace: string, id: string }} args
+     * @param {{ path: string }} args
      * @returns {Promise<{ src: string }>} The raw script source
      */
     getRawScriptSource(args) { return this.#call("getRawScriptSource", args); }
     /**
-     * @returns {Promise<Record<string, {
-     *   id: string,
-     *   namespace: string,
-     *   description: string,
-     *   type: string,
-     *   exposeProperties: DEScriptExposeProperties,
-     *   exposeCharacters: DEScriptExposeCharacters,
-     *   metadata?: Record<string, boolean | string | number | null>
-     * }>>} An object mapping script keys to their description, type, and exposeProperties/Characters, used for UI display and other purposes
+     * @returns {Promise<import('../jsengine/index.js').DEJSEngine['scriptPreviews']>}
      */
     jsEngineGetInfoMap() {
         return this.#call("jsEngineGetInfoMap");
@@ -314,8 +305,8 @@ export class EngineWorkerClient extends EventTarget {
         return this.#call("applyExposedProperties", values);
     }
     /**
-     * @param {{ scripts: Array<{namespace: string, id: string}> }} args
-     * @returns {Promise<Record<string, { id: string, namespace: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any> }>>} An object mapping script keys to their description, type, and exposeProperties/Characters, used for UI display and other purposes
+     * @param {{ scripts: string[] }} args
+     * @returns {Promise<import('../jsengine/index.js').DEJSEngine['scriptPreviews']>}
      */
     jsEngineGetInfoMapForScripts(args) {
         return this.#call("jsEngineGetInfoMapForScripts", args);
@@ -474,7 +465,7 @@ export class EngineWorkerClient extends EventTarget {
 
     /**
      * 
-     * @param {{ namespace: string, id: string }} args
+     * @param {{ path: string }} args
      * @returns {Promise<* | null>}
      */
     getWizardStateFromScript(args) { return this.#call("getWizardStateFromScript", args); }

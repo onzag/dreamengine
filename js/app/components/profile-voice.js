@@ -1,3 +1,4 @@
+import { assetUrl } from './source-paths.js';
 import { VOICE_ADAPTERS } from "../../engine/voice/all.js";
 import { playHoverSound } from "../sound.js";
 
@@ -83,11 +84,7 @@ class ProfileVoice extends HTMLElement {
      * @returns {string}
      */
     resolveAssetUrl(url) {
-        if (!url) return url;
-        if (/^(https?:|blob:|data:|\.\/)/.test(url)) return url;
-        const isSystemAsset = url.startsWith('@');
-        const base = isSystemAsset ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME : window.DREAMENGINE_HOME;
-        return base + "/" + (isSystemAsset ? url.slice(1) : url);
+        return assetUrl(url);
     }
 
     async connectedCallback() {

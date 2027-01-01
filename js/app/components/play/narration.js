@@ -1,3 +1,4 @@
+import { assetUrl } from '../source-paths.js';
 import { playConfirmSound, playHoverSound, playNarration, stopNarration } from '../../sound.js';
 import { escapeHTML } from './character-details.js';
 
@@ -191,9 +192,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
 
     /** @param {string} asset */
     preview(asset) {
-        const system = asset.startsWith('@');
-        const base = system ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME : window.DREAMENGINE_HOME;
-        playNarration(`${base}/${system ? asset.slice(1) : asset}`);
+        playNarration(assetUrl(asset));
     }
 
     notifyChange() {

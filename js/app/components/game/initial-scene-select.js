@@ -1,3 +1,4 @@
+import { assetFolder, nameOf } from '../source-paths.js';
 import { playConfirmSound, playHoverSound } from '../../sound.js';
 import { GameIntro } from './intro.js';
 import '../world-image.js';
@@ -406,12 +407,10 @@ export class InitialSceneSelect extends HTMLElement {
                 </div>
             </div>
             <div class="light-fade"></div>`;
-        const namespace = this.getAttribute('world-namespace') || '';
-        const id = this.getAttribute('world-id') || '';
+        const path = this.getAttribute('world-path') || '';
         const subtitle = this.root.querySelector('.game-background-message-subtitle');
-        if (subtitle) subtitle.textContent = id;
-        this.root.querySelector('app-asset-image')?.setAttribute('image-url',
-            `${namespace.startsWith('@') ? '@' : ''}assets/${namespace.replace(/^@/, '')}/${id}/image`);
+        if (subtitle) subtitle.textContent = nameOf(path);
+        this.root.querySelector('app-asset-image')?.setAttribute('image-url', assetFolder(path) + '/image');
     }
 }
 

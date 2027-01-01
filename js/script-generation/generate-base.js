@@ -55,8 +55,8 @@ export async function generateBase(engine, scriptgenerator, guider, language) {
     }
 
     insertSpecialComment(scriptgenerator.imports, "base-imports");
-    scriptgenerator.imports.push(`const fss = await importScript("@bond-systems", "full-standard-bond-system");`);
-    scriptgenerator.imports.push(`await importScript("@bond-systems", "deteriorating-bonds");`);
+    scriptgenerator.imports.push(`const fss = await importScript("@bond-systems/full-standard-bond-system");`);
+    scriptgenerator.imports.push(`await importScript("@bond-systems/deteriorating-bonds");`);
 
     const metadataSection = insertSection(scriptgenerator.head, "metadata", (s) => {
         s.head.push(`/** @type {{[key: string]: string | number | boolean}} */`);

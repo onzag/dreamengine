@@ -1,3 +1,4 @@
+import { folderOf, nameOf, sourcePath } from '../source-paths.js';
 import { playConfirmSound } from "../../sound.js";
 
 class ScriptInfo extends HTMLElement {
@@ -6,16 +7,13 @@ class ScriptInfo extends HTMLElement {
         this.root = this.attachShadow({ mode: 'open' });
 
         /** @type {string} */
-        this.scriptId = "";
-        /** @type {string} */
-        this.scriptNamespace = "";
-        /** @type {Record<string, { id: string, namespace: string, description: string, type: string, exposeProperties: object, exposeCharacters: object, metadata?: Record<string, any> }> | null} */
+        this.scriptPath = "";
+        /** @type {import('../../../jsengine/index.js').DEJSEngine['scriptPreviews'] | null} */
         this.infoMap = null;
     }
 
     connectedCallback() {
-        this.scriptId = this.getAttribute("script-id") || "";
-        this.scriptNamespace = this.getAttribute("script-namespace") || "";
+        this.scriptPath = this.getAttribute('script-path') || '';
         this.renderLoading();
         this.refresh(true);
     }
@@ -28,13 +26,10 @@ class ScriptInfo extends HTMLElement {
             if (!initial) {
                 // If this is a refresh (not the initial load), we want to update the JS engine
                 // so that any changes to the script file are reflected in the info we fetch.
-                await window.JS_ENGINE_UPDATE(
-                    this.scriptNamespace,
-                    this.scriptId,
-                );
+                await window.JS_ENGINE_UPDATE(this.scriptPath);
             }
             this.infoMap = await window.ENGINE_WORKER_CLIENT.jsEngineGetInfoMapForScripts({
-                scripts: [{ namespace: this.scriptNamespace, id: this.scriptId }]
+                scripts: [this.scriptPath]
             });
         } catch (err) {
             console.error("Failed to fetch script info:", err);
@@ -51,16 +46,13 @@ class ScriptInfo extends HTMLElement {
     }
 
     render() {
-        const key = `${this.scriptNamespace}/${this.scriptId}`;
+        const key = this.scriptPath;
         const info = this.infoMap?.[key];
 
-        const isSystemScript = this.scriptNamespace.startsWith("@");
+        const isSystemScript = this.scriptPath.startsWith("@");
         const isReadOnly = isSystemScript;
 
-        // Everything in the map that isn't the target script is a dependency
-        const dependencies = this.infoMap
-            ? Object.values(this.infoMap).filter(entry => `${entry.namespace}/${entry.id}` !== key)
-            : [];
+        const dependencies = info?.imports ?? [];
 
         this.root.innerHTML = `
             <style>${ScriptInfo.styles}</style>
@@ -74,12 +66,8 @@ class ScriptInfo extends HTMLElement {
                 </div>
                 ${info ? `
                     <div class="section" data-de-aria-text="true" tabindex="0">
-                        <div class="label">ID</div>
-                        <div class="value">${this.#esc(info.id)}</div>
-                    </div>
-                    <div class="section" data-de-aria-text="true" tabindex="0">
-                        <div class="label">Namespace</div>
-                        <div class="value">${this.#esc(info.namespace.replace("@", "(System) "))}</div>
+                        <div class="label">Script path</div>
+                        <div class="value">${this.#esc(info.path)}</div>
                     </div>
                     <div class="section" data-de-aria-text="true" tabindex="0">
                         <div class="label">Type</div>
@@ -122,7 +110,7 @@ class ScriptInfo extends HTMLElement {
                             <div class="label" data-de-aria-text="true" tabindex="0">Dependencies (${dependencies.length})</div>
                             <div class="deps-list">
                                 ${dependencies.map(dep => `
-                                    <div class="dep-item" data-de-aria-text="true" tabindex="0">${this.#esc(dep.namespace.replace("@", "(System) "))}/${this.#esc(dep.id)}</div>
+                                    <div class="dep-item" data-de-aria-text="true" tabindex="0">${this.#esc(dep)}</div>
                                 `).join('')}
                             </div>
                         </div>
@@ -142,11 +130,11 @@ class ScriptInfo extends HTMLElement {
 
 
         this.root.getElementById('open-btn')?.addEventListener('button-click', async () => {
-            const isSystem = this.scriptNamespace.startsWith('@');
+            const isSystem = this.scriptPath.startsWith('@');
             const basePath = isSystem
                 ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME
-                : window.DREAMENGINE_HOME + "/scripts";
-            const filePath = basePath + "/" + this.scriptNamespace + "/" + this.scriptId + ".js";
+                : window.DREAMENGINE_HOME + "/sources";
+            const filePath = basePath + "/" + this.scriptPath.replace(/^@/, '') + ".js";
 
             try {
                 const editorCmd = await this.#pickEditor();
@@ -160,7 +148,7 @@ class ScriptInfo extends HTMLElement {
 
         this.root.getElementById('view-btn')?.addEventListener('button-click', async () => {
             try {
-                const { srcUrl } = await window.ENGINE_WORKER_CLIENT.getScriptSourceURL({ namespace: this.scriptNamespace, id: this.scriptId });
+                const { srcUrl } = await window.ENGINE_WORKER_CLIENT.getScriptSourceURL({ path: this.scriptPath });
                 await window.API.viewSource(srcUrl);
             } catch (err) {
                 console.error('Failed to view source:', err);
@@ -182,7 +170,7 @@ class ScriptInfo extends HTMLElement {
      * app-character / app-world) and removes it so the parent list refreshes.
      */
     #confirmAndDelete() {
-        const key = `${this.scriptNamespace}/${this.scriptId}`;
+        const key = this.scriptPath;
         const info = this.infoMap?.[key];
         const type = info?.type || 'script';
 
@@ -193,7 +181,7 @@ class ScriptInfo extends HTMLElement {
         dialog.setAttribute('cancel-text', 'Cancel');
         dialog.innerHTML = `
             <p>Are you sure you want to permanently delete
-            <strong>${this.#esc(this.scriptNamespace)}/${this.#esc(this.scriptId)}</strong>?</p>
+            <strong>${this.#esc(this.scriptPath)}</strong>?</p>
             <br>
             <p>This will remove the underlying file from disk.
             Any ${this.#esc(type)} or other scripts that depend on it may stop working.</p>
@@ -210,8 +198,8 @@ class ScriptInfo extends HTMLElement {
             dialog.removeEventListener('confirm', onConfirm);
             dialog.removeEventListener('cancel', onCancel);
             try {
-                await window.API.deleteScriptFile(this.scriptNamespace, this.scriptId);
-                await window.JS_ENGINE_UPDATE(this.scriptNamespace, this.scriptId, {deleted: true});
+                await window.API.deleteScriptFile(this.scriptPath);
+                await window.JS_ENGINE_UPDATE(this.scriptPath, {deleted: true});
             } catch (err) {
                 console.error('Failed to delete script file:', err);
                 document.body.removeChild(dialog);
@@ -247,7 +235,7 @@ class ScriptInfo extends HTMLElement {
     }
 
     /**
-     * Show a dialog letting the user pick a new namespace and id for the script,
+     * Choose a destination folder and script name,
      * then call `moveScriptFile`. On success, close the enclosing overlay so the
      * parent list reloads at the new location.
      */
@@ -258,28 +246,25 @@ class ScriptInfo extends HTMLElement {
         dialog.setAttribute('confirm-text', 'Move');
         dialog.setAttribute('cancel-text', 'Cancel');
         dialog.innerHTML = `
-            <p>Choose a new namespace and id for
-            <strong>${this.#esc(this.scriptNamespace)}/${this.#esc(this.scriptId)}</strong>.</p>
-            <br>
-            <p>Namespaces and ids cannot start with "@" (reserved for system scripts).
-            Anything that imports this script by its old path will break.</p>
+            <p>Move <strong>${this.#esc(this.scriptPath)}</strong> to a new location.</p>
+            <p>Update imports that refer to the old path. Assets stay in their current folder.</p>
             <br>
             <app-overlay-input
-                label="New Namespace"
-                input-placeholder="e.g. my-scripts"
-                id="new-namespace-input"
-                input-default-value="${this.#esc(this.scriptNamespace)}"
+                label="Folder path (optional)"
+                input-placeholder="e.g. my-world/scripts"
+                id="new-folder-input"
+                input-default-value="${this.#esc(folderOf(this.scriptPath))}"
             ></app-overlay-input>
             <app-overlay-input
                 label="New Script Name"
                 input-placeholder="e.g. my-script"
                 id="new-name-input"
-                input-default-value="${this.#esc(this.scriptId)}"
+                input-default-value="${this.#esc(nameOf(this.scriptPath))}"
             ></app-overlay-input>
             <div class="error-msg" style="color:#FF6B6B; margin-top:1vh; min-height:2.5vh;"></div>
         `;
 
-        const namespaceInput = dialog.querySelector('app-overlay-input#new-namespace-input');
+        const folderInput = dialog.querySelector('app-overlay-input#new-folder-input');
         const nameInput = dialog.querySelector('app-overlay-input#new-name-input');
 
         const showError = (/** @type {string} */ msg) => {
@@ -293,24 +278,18 @@ class ScriptInfo extends HTMLElement {
 
         const onConfirm = async () => {
             // @ts-ignore
-            const newNamespace = (namespaceInput?.getValue?.() || '').trim();
+            const newFolder = (folderInput?.getValue?.() || '').trim();
             // @ts-ignore
-            const newId = (nameInput?.getValue?.() || '').trim();
+            const newName = (nameInput?.getValue?.() || '').trim();
 
-            if (!newNamespace || !newId) {
-                showError('Namespace and name are required.');
+            let newPath;
+            try {
+                newPath = sourcePath(newFolder, newName);
+            } catch (error) {
+                showError(error instanceof Error ? error.message : String(error));
                 return;
             }
-            if (newNamespace.startsWith('@') || newId.startsWith('@')) {
-                showError('Namespace and name cannot start with "@".');
-                return;
-            }
-            // Disallow path separators / weird characters that would break on disk.
-            if (/[\\\/]/.test(newNamespace) || /[\\\/]/.test(newId)) {
-                showError('Namespace and name cannot contain slashes.');
-                return;
-            }
-            if (newNamespace === this.scriptNamespace && newId === this.scriptId) {
+            if (newPath === this.scriptPath) {
                 showError('New location is the same as the current one.');
                 return;
             }
@@ -320,12 +299,7 @@ class ScriptInfo extends HTMLElement {
             dialog.removeEventListener('cancel', onCancel);
 
             try {
-                await window.API.moveScriptFile(this.scriptNamespace, this.scriptId, newNamespace, newId);
-                await window.JS_ENGINE_UPDATE(
-                    this.scriptNamespace,
-                    this.scriptId,
-                    { moved: { newNamespace, newId } }
-                );
+                await window.API.moveScriptFile(this.scriptPath, newPath);
             } catch (err) {
                 console.error('Failed to move script file:', err);
                 // Re-arm listeners so the user can correct and retry.
@@ -336,16 +310,18 @@ class ScriptInfo extends HTMLElement {
                 return;
             }
 
+            // A broken import can prevent previewing the destination even
+            // though the move succeeded. Retrying would use a stale source.
+            await window.JS_ENGINE_UPDATE(this.scriptPath, { moved: { newPath } })
+                .catch(error => console.warn('Cannot preview moved script', newPath, error));
             document.body.removeChild(dialog);
             playConfirmSound();
 
-            // Close the enclosing overlay so the parent list view can reload
-            // and reflect the move. The user can reopen at the new location.
             const root = this.getRootNode();
             // @ts-ignore - ShadowRoot exposes `host`
             const host = root && root.host ? root.host : null;
             if (host) {
-                host.dispatchEvent(new CustomEvent('close'));
+                host.dispatchEvent(new CustomEvent('close', { detail: { newPath } }));
                 host.remove();
             }
         };

@@ -132,8 +132,7 @@ playBtn?.addEventListener('click', async () => {
         game.setAttribute('character-script-given-id', detail.identity?.scriptGivenId || '');
         game.setAttribute('play-mode', detail.identity?.mode || 'instruct');
         if (detail.narratorVoice !== undefined) game.setAttribute('narrator-voice', detail.narratorVoice);
-        game.setAttribute('world-namespace', world.namespace || '');
-        game.setAttribute('world-id', world.id || '');
+        game.setAttribute('world-path', world.path || '');
         game.setAttribute('mode', detail.mode || '');
         game.setAttribute('save-file', detail.saveFile || '');
         game.setAttribute('party-characters', JSON.stringify(detail.partyCharacters || []));
@@ -541,7 +540,7 @@ client.ready.then(async () => {
         {
             // @ts-ignore
             defaultScriptsPath: window.DREAMENGINE_DEFAULT_SCRIPTS_HOME,
-            userScriptsPath: window.DREAMENGINE_HOME + "/scripts",
+            userScriptsPath: window.DREAMENGINE_HOME + "/sources",
         },
     );
     await client.setScriptList({
@@ -582,14 +581,19 @@ client.ready.then(async () => {
 // Expose client on window
 window.ENGINE_WORKER_CLIENT = client;
 
-window.JS_ENGINE_UPDATE = async (namespace, id, options) => {
-    await client.jsEngineUpdateScriptPreview(namespace, id, options || {});
+window.JS_ENGINE_UPDATE = async (path, options) => {
+    try {
+        await client.jsEngineUpdateScriptPreview(path, options || {});
+    } finally {
+        // Even a script with a syntax error must be visible in the explorer.
+        window.dispatchEvent(new CustomEvent("scripts-updated", { detail: { path, options } }));
+    }
 };
 
 // Auto-reload scripts when files change on disk
-window.API.onScriptsChanged((namespace, id, options) => {
-    console.log(`Script changed on disk: ${namespace}/${id}`, options);
-    window.JS_ENGINE_UPDATE(namespace, id, options).catch((err) => {
+window.API.onScriptsChanged((path, options) => {
+    console.log(`Script changed on disk: ${path}`, options);
+    window.JS_ENGINE_UPDATE(path, options).catch((err) => {
         console.error("Failed to update JS engine:", err);
     });
 });

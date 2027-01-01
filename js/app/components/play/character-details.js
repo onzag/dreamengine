@@ -10,11 +10,11 @@ export function escapeHTML(str) {
 }
 
 /**
- * @param {string} namespace
+ * @param {string} folder
  */
-export function namespaceLabel(namespace) {
-    if (!namespace) return '';
-    return namespace.startsWith('@') ? namespace.slice(1) : namespace;
+export function folderLabel(folder) {
+    if (!folder) return 'Root';
+    return folder.startsWith('@') ? folder.slice(1) : folder;
 }
 
 /**

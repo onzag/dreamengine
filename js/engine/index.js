@@ -404,12 +404,10 @@ export class DEngine {
     }
 
     /**
-     * @param {string} namespace
-     * @param {string} scriptId
-     * @param {string} saveFile
+     * @param {string} savePath
      * @returns {Promise<void>}
      */
-    initializeFromStoredState(namespace, scriptId, saveFile) {
+    initializeFromStoredState(savePath) {
         return this.startInitialization(async (signal) => {
             if (this.initialized) {
                 throw new Error("DEngine already initialized");
@@ -417,7 +415,7 @@ export class DEngine {
                 throw new Error("Data manager not set, cannot initialize from stored state");
             }
 
-            await this.dataManager.loadSaveFile(namespace, scriptId, saveFile);
+            await this.dataManager.loadSaveFile(savePath);
             const deObjectJSON = await this.dataManager.getDEObject();
             this.deObject = deObjectJSON;
             if (!this.deObject) {
@@ -430,7 +428,7 @@ export class DEngine {
             const scriptOrder = await this.dataManager.getScriptOrder();
 
             for (const script of scriptOrder || []) {
-                await this.jsEngine.importScript("@ROOT", script.split("/")[0] || '', script.split("/")[1] || '');
+                await this.jsEngine.importScript("@ROOT", script);
             }
 
             await this.runInitializationScripts(false, signal);
@@ -438,13 +436,12 @@ export class DEngine {
     }
 
     /**
-     * @param {string} namespace
-     * @param {string} scriptId
-     * @param {string} saveFile
+     * @param {string} scriptPath
+     * @param {string} saveName
      * @param {any} [metadata] 
      * @returns {Promise<void>}
      */
-    async saveCurrentState(namespace, scriptId, saveFile, metadata) {
+    async saveCurrentState(scriptPath, saveName, metadata) {
         if (!this.dataManager) {
             throw new Error("Data manager not set, cannot save current state");
         } else if (!this.jsEngine) {
@@ -467,7 +464,7 @@ export class DEngine {
 
         await this.dataManager.setDEObject(lastSafe);
         await this.dataManager.setScriptOrder(scriptOrder);
-        return this.dataManager.saveCurrentDatabase(namespace, scriptId, saveFile, metadata);
+        return this.dataManager.saveCurrentDatabase(scriptPath, saveName, metadata);
     }
 
     getDirtyReason() {

@@ -1,3 +1,4 @@
+import { assetUrl } from './source-paths.js';
 import { InitialSceneSelect } from './game/initial-scene-select.js';
 import { initializeNewGame, initializeSavedGame } from './game/initialize.js';
 import './game/view.js';
@@ -195,9 +196,7 @@ export class GameOverlay extends HTMLElement {
                 selector.setLoadingMessage(info.textContent || '');
             }
         });
-        for (const name of ['world-namespace', 'world-id']) {
-            selector.setAttribute(name, this.getAttribute(name) || '');
-        }
+        selector.setAttribute('world-path', this.getAttribute('world-path') || '');
         const setup = /** @type {HTMLElement} */ (this.root.querySelector('.game-setup'));
         setup.appendChild(selector);
         try {
@@ -247,11 +246,10 @@ export class GameOverlay extends HTMLElement {
     }
 
     async getIntroMessages() {
-        const namespace = this.getAttribute('world-namespace') || '';
-        const id = this.getAttribute('world-id') || '';
+        const path = this.getAttribute('world-path') || '';
         try {
-            const info = await window.ENGINE_WORKER_CLIENT.jsEngineGetInfoMapForScripts({ scripts: [{ namespace, id }] });
-            const intro = info?.[`${namespace}/${id}`]?.metadata?.__intro;
+            const info = await window.ENGINE_WORKER_CLIENT.jsEngineGetInfoMapForScripts({ scripts: [path] });
+            const intro = info?.[path]?.metadata?.__intro;
             return Array.isArray(intro) ? intro : [];
         } catch (error) {
             console.error('Failed to load world introduction:', error);
@@ -268,9 +266,7 @@ export class GameOverlay extends HTMLElement {
             if (!theme?.asset) return;
             await revealStarted;
             if (!this.isConnected) return;
-            const isSystemAsset = theme.asset.startsWith('@');
-            const base = isSystemAsset ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME : window.DREAMENGINE_HOME;
-            const src = `${base}/${isSystemAsset ? theme.asset.slice(1) : theme.asset}`;
+            const src = assetUrl(theme.asset);
             await stopAllAmbiencesAndStartNewOne([
                 { id: src, srcs: [{ src, fadeDurationMs: 1000, volume: theme.volume ?? 1 }] },
             ], 1000);

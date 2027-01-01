@@ -22,15 +22,13 @@ export class DEJSEngine {
      */
     engine;
     /**
-     * A resolver function that resolves a script to its contents
-     * the resolver function takes a namespace and an id and returns a promise that resolves to the script contents
-     * @type {(namespace: string, id: string) => Promise<{src: string, srcUrl: string}>}
+     * Resolve an extensionless script path to its source and URL.
+     * @type {(path: string) => Promise<{src: string, srcUrl: string}>}
      */
     resolver;
     /**
-     * A resolver function that lists all available scripts
-     * the listResolver function returns a promise that resolves to an array of objects with namespace and id properties
-     * @type {() => Promise<Array<{namespace: string, id: string}>>}
+     * List the available extensionless script paths.
+     * @type {() => Promise<string[]>}
      */
     listResolver;
 
@@ -38,16 +36,18 @@ export class DEJSEngine {
      * A cache for resolved scripts to avoid resolving the same script multiple times
      * @type {Record<string, DEScript>}
      */
-    scriptCache = {};
+    scriptCache = Object.create(null);
     /**
-     * @type {Record<string, Promise<DEScript | null>>} A cache for scripts that are currently being imported, to avoid importing the same script multiple times concurrently
+     * @type {Record<string, Promise<DEScript> | undefined>} A cache for scripts that are currently being imported, to avoid importing the same script multiple times concurrently
      */
-    scriptImportsInProgress = {};
+    scriptImportsInProgress = Object.create(null);
     /**
      * Previews of scripts, used for UI display and other purposes
-     * @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any>, imports: string[], memoryBlocks: string[] }>}
+     * @type {Record<string, { path: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any>, imports: string[], memoryBlocks: string[] }>}
      */
-    scriptPreviews = {};
+    scriptPreviews = Object.create(null);
+    /** @type {Map<string, Promise<DEScript>>} Only the latest read can publish a preview. */
+    pendingPreviews = new Map();
     /**
      * @type {string[]} An array of script keys in the order they were added, used to maintain execution order when needed
      */
@@ -57,11 +57,11 @@ export class DEJSEngine {
      * A graph representing script dependencies, used to determine execution order and detect circular dependencies.
      * @type {Record<string, { dependencies: Set<string>, memoryBlocks: Set<string> }>}
      */
-    dependencyGraph = {};
+    dependencyGraph = Object.create(null);
 
     /**
      * @param {DEngine} engine
-     * @param {{ resolver: (namespace: string, id: string) => Promise<{src: string, srcUrl: string}>, listResolver: () => Promise<Array<{namespace: string, id: string}>>, previewMode?: boolean }} options
+     * @param {{ resolver: (path: string) => Promise<{src: string, srcUrl: string}>, listResolver: () => Promise<string[]>, previewMode?: boolean }} options
      */
     constructor(engine, { resolver, listResolver, previewMode }) {
         this.engine = engine;
@@ -76,31 +76,8 @@ export class DEJSEngine {
         }
     }
 
-    /**
-     * @overload
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace
-     * @param {string} id
-     * @param {{ optional: true }} options
-     * @returns {Promise<DEScript | null>}
-     */
-    /**
-     * @overload
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace
-     * @param {string} id
-     * @param {{ optional?: false }} [options]
-     * @returns {Promise<DEScript>}
-     */
-    /**
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace 
-     * @param {string} id
-     * @param {{ optional?: boolean }} [options]
-     * @returns {Promise<DEScript | null>}
-     */
-    async importScript(importer, namespace, id, options) {
-        const key = `${namespace}/${id}`;
+    /** @param {string} importer @param {string} key @returns {Promise<DEScript>} */
+    async importScript(importer, key) {
 
         this.dependencyGraph[importer] = this.dependencyGraph[importer] || { dependencies: new Set(), memoryBlocks: new Set() };
         this.dependencyGraph[importer].dependencies.add(key);
@@ -113,55 +90,26 @@ export class DEJSEngine {
             return this.scriptCache[key];
         }
 
-        // @ts-ignore typescript is wrong
-        if (this.scriptImportsInProgress[key]) {
-            console.log(`Waiting for script import to finish: ${key}, by importer: ${importer}`);
-            const result = await this.scriptImportsInProgress[key];
-            if (result === null && !options?.optional) {
-                throw new Error(`Script ${key} failed to import, but was not marked as optional.`);
-            }
-            return result;
+        const pending = this.scriptImportsInProgress[key];
+        if (pending) return pending;
+        try {
+            const request = this._importScript(key);
+            this.scriptImportsInProgress[key] = request;
+            return await request;
+        } finally {
+            delete this.scriptImportsInProgress[key];
         }
-
-        // @ts-ignore typescript is wrong
-        this.scriptImportsInProgress[key] = this._importScript(importer, namespace, id, options);
-        const result = await this.scriptImportsInProgress[key];
-        delete this.scriptImportsInProgress[key];
-        return result;
     }
 
-    /**
-     * @overload
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace
-     * @param {string} blockFile
-     * @param {{ optional: true }} options
-     * @returns {Promise<DEMemoryBlock | null>}
-     */
-    /**
-     * @overload
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace
-     * @param {string} blockFile
-     * @param {{ optional?: false }} [options]
-     * @returns {Promise<DEMemoryBlock>}
-     */
-    /**
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace 
-     * @param {string} blockFile
-     * @param {{ optional?: boolean }} [options]
-     * @returns {Promise<DEMemoryBlock | null>}
-     */
-    async importMemoryBlock(importer, namespace, blockFile, options) {
-        const key = `${namespace}/${blockFile}`;
+    /** @param {string} importer @param {string} key @param {{optional?: boolean}} [options] */
+    async importMemoryBlock(importer, key, options) {
 
         this.dependencyGraph[importer] = this.dependencyGraph[importer] || { dependencies: new Set(), memoryBlocks: new Set() };
         this.dependencyGraph[importer].memoryBlocks.add(key);
 
         if (this.previewMode) {
             return {
-                id: namespace + "/" + blockFile,
+                id: key,
             }
         } else {
             if (!this.engine?.dataManager) {
@@ -172,11 +120,11 @@ export class DEJSEngine {
             // the memory blocks are persistant in the data manager, so it even checks when loading
             // save files and whatnot, so we don't need to worry about that here either
             try {
-                const result = await this.engine.dataManager.importMemoryBlock(namespace, blockFile);
+                const result = await this.engine.dataManager.importMemoryBlock(key);
                 return result;
             } catch (error) {
                 if (options?.optional) {
-                    console.warn(`Optional memory block ${namespace}/${blockFile} failed to import:`, error);
+                    console.warn(`Optional memory block ${key} failed to import:`, error);
                     return null;
                 } else {
                     throw error;
@@ -185,47 +133,9 @@ export class DEJSEngine {
         }
     }
 
-    /**
-     * @overload
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace
-     * @param {string} id
-     * @param {{ optional: true }} options
-     * @returns {Promise<DEScript | null>}
-     */
-    /**
-     * @overload
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace
-     * @param {string} id
-     * @param {{ optional?: false }} [options]
-     * @returns {Promise<DEScript>}
-     */
-    /**
-     * @param {string} importer - The namespace of the script that is importing this script, used for dependency tracking
-     * @param {string} namespace 
-     * @param {string} id
-     * @param {{ optional?: boolean }} [options]
-     * @returns {Promise<DEScript | null>}
-     */
-    async _importScript(importer, namespace, id, options) {
-        const key = `${namespace}/${id}`;
-        console.log(`Importing script: ${key}, by importer: ${importer}, previewMode: ${this.previewMode}`);
-
-        /**
-         * @type {{src: string, srcUrl: string}}
-         */
-        let file;
-        try {
-            file = await this.resolver(namespace, id);
-        } catch (error) {
-            if (options?.optional) {
-                console.warn(`Optional script ${namespace}/${id} failed to resolve:`, error);
-                return null;
-            } else {
-                throw error;
-            }
-        }
+    /** @param {string} key @returns {Promise<DEScript>} */
+    async _importScript(key) {
+        const file = await this.resolver(key);
 
         // this function should only be executed inside a secure context, if not it is insecure
         const insecureFn = loadFunctionInsecure("importScript, importMemoryBlock, engine", file.src, file.srcUrl);
@@ -233,37 +143,18 @@ export class DEJSEngine {
         /**
          * @type {{
          *   exports: any,
-         *   scriptNamespace: Readonly<string>,
-         *   scriptId: Readonly<string>,
          *   script: Readonly<string>,
          * }} The module object that the script will populate
          */
         const engine = {
             exports: undefined,
-            scriptNamespace: namespace,
-            scriptId: id,
             script: key,
         };
 
-        /**
-         * @param {string} ns - The namespace of the script being imported
-         * @param {string} scriptId - The ID of the script being imported
-         * @param {*} [opts] - Import options
-         */
-        const importScriptOverride = async (ns, scriptId, opts) => {
-            const result = await this.importScript(key, ns, scriptId, opts);
-            return result;
-        };
-
-        /**
-         * @param {string} ns - The namespace of the memory block being imported
-         * @param {string} blockFile - The ID of the memory block being imported
-         * @param {*} [opts] - Import options
-         */
-        const importMemoryBlockOverride = async (ns, blockFile, opts) => {
-            const result = await this.importMemoryBlock(key, ns, blockFile, opts);
-            return result;
-        };
+        /** @param {string} path */
+        const importScriptOverride = (path) => this.importScript(key, path);
+        /** @param {string} path @param {{optional?: boolean}} [options] */
+        const importMemoryBlockOverride = (path, options) => this.importMemoryBlock(key, path, options);
 
         await insecureFn(importScriptOverride, importMemoryBlockOverride, engine);
 
@@ -322,111 +213,88 @@ export class DEJSEngine {
     }
 
     /**
-     * @param {Array<{namespace: string, id: string}>} scripts 
+     * @param {string[]} scripts
      */
     async importScripts(scripts) {
-        for (const { namespace, id } of scripts) {
-            await this.importScript("@ROOT", namespace, id);
+        for (const key of scripts) {
+            await this.importScript("@ROOT", key);
         }
     }
 
     /**
      * 
-     * @param {string} namespace 
-     * @param {string} id 
+     * @param {string} key
      * @returns {Promise<string>} The raw source code of the script
      */
-    async getRawSource(namespace, id) {
-        const resolved = await this.resolver(namespace, id);
+    async getRawSource(key) {
+        const resolved = await this.resolver(key);
         return resolved.src;
     }
 
     async recreate() {
         console.log("Recreating JS engine...");
-        this.scriptCache = {};
+        this.dependencyGraph = Object.create(null);
+        this.scriptCache = Object.create(null);
         this.scriptOrder = [];
-        this.scriptImportsInProgress = {};
+        this.scriptImportsInProgress = Object.create(null);
     }
 
     /**
-     * @param {string} namespace 
-     * @param {string} id 
+     * @param {string} key
      * @param {{
      *  deleted?: boolean;
-     *  moved?: { newNamespace: string, newId: string };
+     *  moved?: { newPath: string };
      *  previewJSEngine: DEJSEngine | null;
      * }} options 
      */
-    async updateScriptPreview(namespace, id, options) {
-        console.log(`Updating script ${namespace}/${id}...`, options);
-        const key = `${namespace}/${id}`;
-
-        if (options?.deleted) {
-            if (!this.scriptPreviews[key]) {
-                return;
-            }
-            console.log(`Script ${key} was deleted. Removing from preview`);
+    async updateScriptPreview(key, options) {
+        // Re-import a moved file at its destination. Its exports may use engine.script.
+        if (options.deleted || options.moved) {
+            this.pendingPreviews.delete(key);
             delete this.scriptPreviews[key];
-            return;
-        } else if (options?.moved) {
-            if (!this.scriptPreviews[key]) {
-                return;
-            }
-            const newKey = `${options.moved.newNamespace}/${options.moved.newId}`;
-            console.log(`Script ${key} was moved to ${newKey}. Updating cache and execution order.`);
-            if (this.scriptPreviews[key]) {
-                this.scriptPreviews[newKey] = this.scriptPreviews[key];
-                delete this.scriptPreviews[key];
-            }
-            if (this.scriptPreviews[key]) {
-                this.scriptPreviews[newKey] = this.scriptPreviews[key];
-                delete this.scriptPreviews[key];
-            }
-            this.scriptOrder = this.scriptOrder.map(k => (k === key ? newKey : k));
-        } else {
-            // new or updated script, it must be re-imported
         }
+        if (options.deleted) return;
+        if (options.moved) key = options.moved.newPath;
 
-        if (options?.deleted || options?.moved) {
-            if (options?.deleted) {
-                console.log(`Script ${key} was deleted. Removing from preview.`);
-                delete this.scriptPreviews[key];
-            }
-        } else {
-            // Re-import scripts that depend on this script, since they may have changed
-            const previewEngine = options.previewJSEngine || new DEJSEngine(this.engine, { resolver: this.resolver, listResolver: this.listResolver, previewMode: true });
-            const imported = await previewEngine.importScript("@ROOT", namespace, id);
-            this.scriptPreviews[key] = {
-                id,
-                namespace,
-                description: imported.description || "No description available.",
-                type: imported.type || "No type specified.",
-                exposeCharacters: imported.exposeCharacters || {},
-                exposeProperties: imported.exposeProperties || {},
-                language: imported.language || "en",
-                metadata: imported.metadata || {},
-                imports: Array.from(previewEngine.dependencyGraph[key]?.dependencies || []),
-                memoryBlocks: Array.from(previewEngine.dependencyGraph[key]?.memoryBlocks || []),
-            }
+        const previewEngine = options.previewJSEngine || new DEJSEngine(this.engine, {
+            resolver: this.resolver, listResolver: this.listResolver, previewMode: true,
+        });
+        const request = previewEngine.importScript("@ROOT", key);
+        this.pendingPreviews.set(key, request);
+        let imported;
+        try {
+            imported = await request;
+            if (this.pendingPreviews.get(key) !== request) return;
+        } catch (error) {
+            if (this.pendingPreviews.get(key) === request) delete this.scriptPreviews[key];
+            throw error;
+        } finally {
+            if (this.pendingPreviews.get(key) === request) this.pendingPreviews.delete(key);
         }
+        this.scriptPreviews[key] = {
+            path: key,
+            description: imported.description || "No description available.",
+            type: imported.type || "No type specified.",
+            exposeCharacters: imported.exposeCharacters || {},
+            exposeProperties: imported.exposeProperties || {},
+            language: imported.language || "en",
+            metadata: imported.metadata || {},
+            imports: Array.from(previewEngine.dependencyGraph[key]?.dependencies || []),
+            memoryBlocks: Array.from(previewEngine.dependencyGraph[key]?.memoryBlocks || []),
+        };
     }
 
     async loadScriptPreviews() {
         console.log("Loading script previews...");
         const scripts = await this.listResolver();
         const previewEngine = new DEJSEngine(this.engine, { resolver: this.resolver, listResolver: this.listResolver, previewMode: true });
-        for (const { namespace, id } of scripts) {
+        for (const key of scripts) {
             try {
-                await this.updateScriptPreview(namespace, id, { previewJSEngine: previewEngine });
+                await this.updateScriptPreview(key, { previewJSEngine: previewEngine });
             } catch (error) {
-                console.warn(`Failed to generate preview for script ${namespace}/${id}:`, error);
+                console.warn(`Failed to generate preview for script ${key}:`, error);
             }
         }
-
-        // should be automatically garbage collected, but just in case
-        previewEngine.scriptCache = {};
-        previewEngine.scriptImportsInProgress = {};
-        previewEngine.scriptOrder = [];
     }
 
     /**
@@ -441,7 +309,7 @@ export class DEJSEngine {
         }
         if (visited.has(importer)) return false;
         visited.add(importer);
-        const dependencies = this.scriptPreviews[importer]?.imports ?? Array.from(this.dependencyGraph[importer].dependencies || []);
+        const dependencies = this.scriptPreviews[importer]?.imports ?? Array.from(this.dependencyGraph[importer]?.dependencies || []);
         return dependencies.some(dep => this.isImportedBy(dep, imported, visited));
     }
 
@@ -513,31 +381,13 @@ export class DEJSEngine {
     }
 
     /**
-     * @param {Array<{namespace: string, id: string}>} scripts 
-     * @returns {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, boolean | string | number> }>}
+     * @param {string[]} scripts
+     * @returns {DEJSEngine['scriptPreviews']}
      */
     getInfoMapForScripts(scripts) {
-        /**
-         * @type {Set<string>}
-         */
-        const keys = new Set();
-
-        /**
-         * 
-         * @param {string} key 
-         * @returns 
-         */
-        const collect = (key) => {
-            if (keys.has(key)) return;
-            keys.add(key);
-        };
-
-        for (const { namespace, id } of scripts) {
-            collect(`${namespace}/${id}`);
-        }
-
-        /** @type {Record<string, { id: string, namespace: string, language: string, description: string, type: string, exposeProperties: DEScriptExposeProperties, exposeCharacters: DEScriptExposeCharacters, metadata?: Record<string, any> }>} */
-        const infoMap = {};
+        const keys = new Set(scripts);
+        /** @type {DEJSEngine['scriptPreviews']} */
+        const infoMap = Object.create(null);
         for (const key of keys) {
             const script = this.scriptPreviews[key];
             if (!script) continue;

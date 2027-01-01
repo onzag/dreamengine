@@ -86,9 +86,9 @@ function eventDateTimestamp(date, clock) {
     return Number.isFinite(new Date(milliseconds).getTime()) ? millisecondsToTime(milliseconds).time : undefined;
 }
 
-/** @param {string} namespace */
-export function getMemoryWizardMode(namespace) {
-    if (!namespace.startsWith('@')) {
+/** @param {string} blockPath */
+export function getMemoryWizardMode(blockPath) {
+    if (!blockPath.startsWith('@')) {
         return { readOnly: false, title: 'Memory Builder' };
     }
     if (window.API?.isDevelopment === true) {
@@ -185,9 +185,8 @@ class MemoryWizard extends HTMLElement {
     /** @type {AbortController | null} */
     build = null;
 
-    get namespace() { return this.getAttribute('block-namespace') || ''; }
-    get file() { return this.getAttribute('block-file') || ''; }
-    get mode() { return getMemoryWizardMode(this.namespace); }
+    get blockPath() { return this.getAttribute('block-path') || ''; }
+    get mode() { return getMemoryWizardMode(this.blockPath); }
     get readOnly() { return this.mode.readOnly; }
 
     /** @param {string} id */
@@ -233,7 +232,7 @@ class MemoryWizard extends HTMLElement {
                     <section id="results" aria-label="Collective memories" data-de-aria-role="scroller">Opening memory block…</section>
                 </main>
             </app-overlay>`;
-        this.element('block').textContent = this.namespace + ' / ' + this.file;
+        this.element('block').textContent = this.blockPath;
         this.root.querySelector('app-overlay')?.addEventListener('cancel', () => {
             if (this.busy) {
                 this.build?.abort();
@@ -277,7 +276,7 @@ class MemoryWizard extends HTMLElement {
         ] }], 1000);
 
         try {
-            await this.bridge.loadMemoryBlock(this.namespace, this.file);
+            await this.bridge.loadMemoryBlock(this.blockPath);
             if (!this.isConnected) return this.bridge.closeCurrentDatabase();
             this.search.disabled = false;
             this.setBusy(false);
@@ -366,9 +365,9 @@ class MemoryWizard extends HTMLElement {
         this.element('status').textContent = 'Saving memory block…';
         try {
             const id = this.bridge.currentDatabaseId;
-            const info = await window.API.getDatabaseInfo(this.namespace, this.file);
+            const info = await window.API.getMemoryBlockInfo(this.blockPath);
             if (!id || !info) throw new Error('Memory block unavailable.');
-            await window.API.saveDatabaseAsMemoryBlock(id, this.namespace, info.blockName, this.file, info.metadata);
+            await window.API.saveDatabaseAsMemoryBlock(id, this.blockPath, info.blockName, info.metadata);
             this.unsaved = false;
             this.element('status').textContent = 'Memory block saved.';
         } catch (error) {

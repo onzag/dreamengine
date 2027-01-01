@@ -1,5 +1,5 @@
-const fss = await importScript("@bond-systems", "full-standard-bond-system");
-const stdapp = await importScript("@std", "standard-app");
+const fss = await importScript("@bond-systems/full-standard-bond-system");
+const stdapp = await importScript("@std/standard-app");
 
 engine.exports = {
     type: "characters",

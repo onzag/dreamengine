@@ -11,7 +11,7 @@ export class PlayIdentityStep extends HTMLElement {
     constructor() {
         super();
         this.root = this.attachShadow({ mode: 'open' });
-        /** @type {{namespace: string, id: string} | null} */
+        /** @type {{path: string} | null} */
         this.world = null;
         /** @type {import('./party.js').PartyMember[]} */
         this.partyCharacters = [];
@@ -345,7 +345,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
         const sections = this.root.querySelector('.character-sections');
         if (!sections) return;
         const self = {
-            namespace: '', id: '', scriptGivenId: '', name: this.selfName,
+            path: '', scriptGivenId: '', name: this.selfName,
             asset: 'profile', description: 'A self-insert: play as yourself.', details: {},
         };
         const categories = [
@@ -415,7 +415,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffb87a; outline-
             ? this.availableCharacters().find(c => c.scriptGivenId === this.selection?.scriptGivenId) : null;
         const character = !this.selection ? null : this.selection.scriptGivenId === null
             ? { name: this.selfName, asset: 'profile' }
-            : selected ? { name: selected.name, asset: selected.asset, scriptKey: `${selected.namespace}/${selected.id}` } : null;
+            : selected ? { name: selected.name, asset: selected.asset, scriptKey: selected.path } : null;
         this.dispatchEvent(new CustomEvent('identity-change', {
             detail: { mode: this.playMode, selection: this.selection ? { ...this.selection } : null, character },
             bubbles: true, composed: true,

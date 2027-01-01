@@ -1,3 +1,4 @@
+import { assetUrl } from '../../source-paths.js';
 export class Background extends HTMLElement {
     constructor() {
         super();
@@ -37,9 +38,7 @@ img[hidden] { display: none; }
         const asset = slot?.slotMetadata.asset || perspective.ownLocation.locationMetadata.asset;
         let src = this.defaultBackground;
         if (typeof asset === 'string' && asset) {
-            const system = asset.startsWith('@');
-            const base = system ? window.DREAMENGINE_DEFAULT_SCRIPTS_HOME : window.DREAMENGINE_HOME;
-            src = `${base}/${system ? asset.slice(1) : asset}`;
+            src = assetUrl(asset);
         }
         if (image.getAttribute('src') !== src) image.src = src;
     }
