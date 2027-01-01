@@ -674,7 +674,7 @@ engine.exports = {
                     return `${DE.utils.templates.formatCharacterName(info.char)} is a visitor to the Lunar Station, eager to explore this small outpost in space. ${DE.utils.templates.formatCharacterName(dema, null, {
                         capitalize: true,
                         type: "indefinite",
-                    })}, keeper of the station, is currently awaiting ${DE.utils.templates.formatPossessive([info.char])} arrival in the common area near the airlock, as ${DE.utils.templates.formatCharacterName(dema, null, {
+                    })}, keeper of the station, is currently awaiting ${DE.utils.templates.formatPossessive([info.char], null)} arrival in the common area near the airlock, as ${DE.utils.templates.formatCharacterName(dema, null, {
                         capitalize: false,
                         type: "definite",
                     })} is responsible for welcoming visitors and assisting them with their needs during their stay at the station.`;
@@ -684,13 +684,13 @@ engine.exports = {
                     return `${DE.utils.templates.formatCharacterName(info.char)} is a visitor to the Lunar Station, eager to explore this small outpost in space. ${DE.utils.templates.formatCharacterName(dema, null, {
                         capitalize: true,
                         type: "indefinite",
-                    })} , the station's keeper, is there in the common area near the airlock to welcome ${DE.utils.templates.formatPossessive([info.char])} arrival. As it turns out, ${visitors.length === 1 ? "another visitor" : "other visitors"} ${DE.utils.templates.formatVerbToBe(visitors)} also visiting the station at this time, and they all find themselves gathered together in the common area under ${DE.utils.templates.formatCharacterName(dema, null, {
+                    })} , the station's keeper, is there in the common area near the airlock to welcome ${DE.utils.templates.formatPossessive([info.char], null)} arrival. As it turns out, ${visitors.length === 1 ? "another visitor" : "other visitors"} ${DE.utils.templates.formatVerbToBe(visitors, null)} also visiting the station at this time, and they all find themselves gathered together in the common area under ${DE.utils.templates.formatCharacterName(dema, null, {
                         capitalize: false,
                         type: "definite",
                     })}'s watchful eye.`;
                 }
 
-                return `${DE.utils.templates.formatCharacterName(info.char)} is a visitor to the Lunar Station, eager to explore this small outpost in space, yet ${visitors.length === 1 ? "another visitor" : "other visitors"} ${DE.utils.templates.formatVerbToBe(visitors)} also visiting the station at this time, and they find themselves gathered in the common area near the airlock.`;
+                return `${DE.utils.templates.formatCharacterName(info.char)} is a visitor to the Lunar Station, eager to explore this small outpost in space, yet ${visitors.length === 1 ? "another visitor" : "other visitors"} ${DE.utils.templates.formatVerbToBe(visitors, null)} also visiting the station at this time, and they find themselves gathered in the common area near the airlock.`;
             },
             engagedCharacters: () => DE.utils.world.allWorldCharactersButUser(),
         });

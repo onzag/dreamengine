@@ -1013,58 +1013,150 @@ async function buildPerspectiveCharacter(
     }
 
     if (perception.canTellSpecies) {
-        const knowsSpecies = await DE.database.searchIndividualMemory(targetId, {
+        const { count: speciesBeliefCount } = await DE.database.searchIndividualMemoryCountOnly(observerId, {
+            type: "species-belief",
+        });
+
+        const knowsSpecies = await DE.database.searchIndividualMemory(observerId, {
             type: "species-contact",
             mustHaveAllConceptTags: [target.species],
             limit: observer.memorySystem.interactions.speciesBecomesCommonAfterNInteractions,
             offset: 0,
         });
 
-        const knowsSpeciesName = await DE.database.searchIndividualMemoryCountOnly(targetId, {
-            type: "belief",
-            mustHaveAnyConceptTag: [`species:${target.species}`, target.species],
+        const { count: matchingBeliefCount } = await DE.database.searchIndividualMemoryCountOnly(observerId, {
+            type: "species-belief",
+            mustHaveAnyConceptTag: [target.species],
         });
 
-        let count = 0;
+        const knowsSpeciesName = matchingBeliefCount > 0;
+        let contactCount = 0;
         for (const memory of knowsSpecies.results) {
-            count += Number(memory.content) ?? 1;
+            contactCount += Number(memory.content);
         }
 
-        const keepInMindTheyDontKnowSpeciesName = knowsSpeciesName.count === 0 ? `. Keep in mind that ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} doesn't know even the word: "${target.species}".` : ".";
+        const keepInMindAboutSpeciesName = !knowsSpeciesName ? `. Keep in mind that ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} doesn't know even the word: "${target.species}". ` :
+        `. ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} knows the species name "${target.species}". `;
         const otherRelationship = bond.relationshipNameOverride || (observer.bondSystem.relationshipName ? await observer.bondSystem.relationshipName(bond.bondValue, observer, target) : null);
+        const isSameSpeciesAsTarget = observer.species === target.species;
 
-        if (count === 0 || count === 1) {
-            const behaviourlike = typeof target.memorySystem.interactions.speciesFirstContact === "string" ? target.memorySystem.interactions.speciesFirstContact : (
-                await target.memorySystem.interactions.speciesFirstContact({
-                    char: target,
-                    other: observer,
+        const curiosityTemplateToUse = !knowsSpeciesName ?
+            (
+                isSameSpeciesAsTarget ? (
+                    target.id === observer.id ? observer.memorySystem.interactions.selfSpeciesUnknownNameCuriosityResponse : observer.memorySystem.interactions.sameSpeciesUnknownNameCuriosityResponse
+                ) :
+                observer.memorySystem.interactions.speciesUnknownNameCuriosityResponse
+            ) :
+            (
+                isSameSpeciesAsTarget ? (
+                    target.id === observer.id ? observer.memorySystem.interactions.selfSpeciesKnownNameCuriosityResponse : observer.memorySystem.interactions.sameSpeciesKnownNameCuriosityResponse
+                ) :
+                observer.memorySystem.interactions.speciesKnownNameCuriosityResponse
+            );
+
+        const curiosityBehaviourlike = typeof curiosityTemplateToUse === "string" ? curiosityTemplateToUse : (
+            await curiosityTemplateToUse({
+                char: observer,
+                other: target,
+                otherFamilyRelation: bond.seesAsFamilyRelation,
+                otherRelationship,
+            })
+        );
+
+        /**
+         * Joins sentences by ensuring they are separated by ". " at the end
+         * @param {string[]} sentences
+         */
+        const joinSentences = (sentences) => {
+            let result = "";
+            for (const sentence of sentences) {
+                const trimmed = sentence.trim();
+                if (!trimmed) continue;
+                if (!result.endsWith('.')) {
+                    result += '.';
+                }
+                result += ` ${trimmed}`;
+            }
+            if (!result.endsWith('.') && result.trim()) {
+                result += '.';
+            }
+            return result.trim();
+        }
+
+        if (contactCount === 0 || contactCount === 1) {
+            const templateToUse = speciesBeliefCount === 0 && target.id !== observer.id ?
+                observer.memorySystem.interactions.anySpeciesFirstContact :
+                (target.id === observer.id) ? observer.memorySystem.interactions.selfSpeciesFirstContact : observer.memorySystem.interactions.speciesFirstContact;
+            const behaviourlike = typeof templateToUse === "string" ? templateToUse : (
+                await templateToUse({
+                    char: observer,
+                    other: target,
                     otherFamilyRelation: bond.seesAsFamilyRelation,
                     otherRelationship,
                 })
             );
-            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has never seen such creature before${keepInMindTheyDontKnowSpeciesName}${behaviourlike}`);
-        } else if (count <= observer.memorySystem.interactions.speciesBecomesCommonAfterNInteractions * 0.25) {
-            const behaviourlike = typeof target.memorySystem.interactions.speciesSubsequentEarlyContact === "string" ? target.memorySystem.interactions.speciesSubsequentEarlyContact : (
-                await target.memorySystem.interactions.speciesSubsequentEarlyContact({
-                    char: target,
-                    other: observer,
+            const keepInMindAboutSpeciesName2 = !knowsSpeciesName ? keepInMindAboutSpeciesName : `. Yet somehow ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} knows the species name "${target.species}". `;
+            if (target.id === observer.id) {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${DE.utils.templates.formatPronoun([target], observer)} doesn't even know what that is${keepInMindAboutSpeciesName2}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            } else if (isSameSpeciesAsTarget) {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} has never seen such creature before despite them being the same exact species, ${keepInMindAboutSpeciesName2}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            } else {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} has never seen such creature before${keepInMindAboutSpeciesName2}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            }
+        } else if (contactCount <= observer.memorySystem.interactions.speciesBecomesCommonAfterNInteractions * 0.25) {
+            const templateToUse = target.id === observer.id ? observer.memorySystem.interactions.selfSpeciesSubsequentEarlyContact : observer.memorySystem.interactions.speciesSubsequentEarlyContact;
+            const behaviourlike = typeof templateToUse === "string" ? templateToUse : (
+                await templateToUse({
+                    char: observer,
+                    other: target,
                     otherFamilyRelation: bond.seesAsFamilyRelation,
                     otherRelationship,
                 })
             );
-            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around ${count} times before, but not enough to be familiar with them${keepInMindTheyDontKnowSpeciesName}${behaviourlike}`);
-        } else if (count < observer.memorySystem.interactions.speciesBecomesCommonAfterNInteractions) {
-            const behaviourlike = typeof target.memorySystem.interactions.speciesSubsequentLaterContact === "string" ? target.memorySystem.interactions.speciesSubsequentLaterContact : (
-                await target.memorySystem.interactions.speciesSubsequentLaterContact({
-                    char: target,
-                    other: observer,
+            if (target.id === observer.id) {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${DE.utils.templates.formatPronoun([target], observer)} only has a faint idea what that is after seeing others like ${DE.utils.templates.formatObjectPronoun([target], observer)} ${contactCount} ${DE.utils.templates.formatPluralOrSingular(contactCount, "times", "time")}, as ${DE.utils.templates.formatPronoun([target], observer)} is also a ${target.species}${keepInMindAboutSpeciesName}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            } else if (isSameSpeciesAsTarget) {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} has seen such creatures around ${contactCount} ${DE.utils.templates.formatPluralOrSingular(contactCount, "times", "time")} before, despite them being the same exact species, ${keepInMindAboutSpeciesName}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            } else {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} has seen such creatures around ${contactCount} ${DE.utils.templates.formatPluralOrSingular(contactCount, "times", "time")} before, but not enough to be familiar with them${keepInMindAboutSpeciesName}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            }
+        } else if (contactCount < observer.memorySystem.interactions.speciesBecomesCommonAfterNInteractions) {
+            const templateToUse = target.id === observer.id ? observer.memorySystem.interactions.selfSpeciesSubsequentLaterContact : observer.memorySystem.interactions.speciesSubsequentLaterContact;
+            const behaviourlike = typeof templateToUse === "string" ? templateToUse : (
+                await templateToUse({
+                    char: observer,
+                    other: target,
                     otherFamilyRelation: bond.seesAsFamilyRelation,
                     otherRelationship,
                 })
             );
-            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around ${count} times before, but not enough to be familiar with them${keepInMindTheyDontKnowSpeciesName}${behaviourlike}`);
-        } else if (knowsSpeciesName.count === 0) {
-            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, target, target)} has seen such creatures around plenty of times before, but somehow they still don't know their species name: "${target.species}"`);
+            if (target.id === observer.id) {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${DE.utils.templates.formatPronoun([target], observer)} is only slowly getting accustomed to that reality after seeing others like ${DE.utils.templates.formatObjectPronoun([target], observer)} ${contactCount} ${DE.utils.templates.formatPluralOrSingular(contactCount, "times", "time")}, as ${DE.utils.templates.formatPronoun([target], observer)} is also a ${target.species}${keepInMindAboutSpeciesName}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            } else if (isSameSpeciesAsTarget) {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, but ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} has seen such creatures around ${contactCount} times before, despite them being the same exact species, ${keepInMindAboutSpeciesName}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            } else {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} has seen such creatures around ${contactCount} times before, but not enough to be familiar with them${keepInMindAboutSpeciesName}${joinSentences([behaviourlike, curiosityBehaviourlike])}`);
+            }
+        } else if (!knowsSpeciesName) {
+            const curiosityAdded = curiosityBehaviourlike ? `. ${curiosityBehaviourlike}` : '.';
+            if (target.id === observer.id) {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, yet somehow ${DE.utils.templates.formatPronoun([target], observer)} still doesn't know their species name: "${target.species}"${curiosityAdded}`);
+            } else if (isSameSpeciesAsTarget) {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, yet somehow ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} still doesn't know their species name: "${target.species}" despite them also being the same exact species${curiosityAdded}`);
+            } else {
+                outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} is a${target.species.startsWith('a') ? 'n' : ''} ${target.species}, and ${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, observer)} has seen such creatures around plenty of times before, but somehow they still don't know their species name: "${target.species}"${curiosityAdded}`);
+            }
+        }
+    }
+
+    if (target.id === observer.id) {
+        // check if we know our own name
+        if (!DE.stateFor[targetId].believedOwnName) {
+            const curiosityTemplateValue = typeof observer.memorySystem.interactions.missingOwnNameCuriosityResponse === "string" ? observer.memorySystem.interactions.missingOwnNameCuriosityResponse : await observer.memorySystem.interactions.missingOwnNameCuriosityResponse({
+                char: observer,
+            });
+            const valueToUse = curiosityTemplateValue.trim() ? `. ${curiosityTemplateValue.trim()}` : ".";
+            outstandingInfo.push(`${getNameIdentificationForOneCharacterTowardsAnother(DE, observer, target)} doesn't know or has a name that they are aware of${valueToUse}`);
         }
     }
 

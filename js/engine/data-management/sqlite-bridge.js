@@ -209,7 +209,7 @@ function itemDocument(item) {
 
 const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory (
     memory_id INTEGER PRIMARY KEY,
-    memory_type TEXT NOT NULL CHECK (memory_type IN ('belief', 'event', 'biography', 'recap', 'species-contact', 'item-contact')),
+    memory_type TEXT NOT NULL CHECK (memory_type IN ('belief', 'species-belief', 'event', 'biography', 'recap', 'species-contact', 'item-contact')),
     content_raw TEXT NOT NULL,
     embedding BLOB,
     embedding_model TEXT,
@@ -228,7 +228,7 @@ const collectiveMemoryStatement = `CREATE TABLE IF NOT EXISTS collective_memory 
     CHECK ((memory_type IN ('species-contact', 'item-contact')) = (intelligence IS NULL)),
     CHECK (happened_time IS NULL OR relative_happened_time IS NULL),
     CHECK (CASE
-        WHEN memory_type = 'belief' THEN 1
+        WHEN memory_type IN ('belief', 'species-belief') THEN 1
         WHEN memory_type IN ('species-contact', 'item-contact') THEN json_array_length(concept_tags) = 1
             AND json_type(concept_tags, '$[0]') = 'text' AND length(trim(json_extract(concept_tags, '$[0]'))) > 0
         ELSE json_array_length(concept_tags) = 0 END),

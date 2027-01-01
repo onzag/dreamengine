@@ -4,7 +4,7 @@
 
 ### collective_memory table
  - memory_id (unique identifier for the memory, can be a simple number)
- - memory_type (`belief`, `event`, `biography`, `recap`, `species-contact`, or `item-contact`)
+ - memory_type (`belief`, `species-belief`, `event`, `biography`, `recap`, `species-contact`, or `item-contact`)
  - content_raw (memory text with optional {{char}} references, or a numeric encounter count for contacts)
  - concept_tags (belief concepts, exactly one species or item name for a contact, or an empty array for other types)
  - tags (Array of strings, tags for the memory, e.g. "apple", "cat", "dog", etc.)
@@ -17,6 +17,8 @@
  - relative_happened_time (optional event, contact or recap offset in whole seconds, exposed as `relativeHappenedTime`. Zero means simulation start, and negative values mean before the start. Events and contacts can have either time field or neither.)
 
 A contact records how many times a character encountered the species or item named in its single concept tag. Item contacts use the exact item name across copies. A belief tagged with that name or `item:<name>` indicates the character knows the name. Store the count as a numeric string in `content`. Blank or invalid values count as one encounter. Tags, involved characters, location ID, location slot ID and location name can describe the circumstances. The fraction of characters who experienced these encounters is `1 - rareness`.
+
+A `species-belief` uses the same fields as a `belief` and records knowledge about other characters' species. A concept tag matching the exact species name indicates that the character knows that name.
 
 Events, biographies and recaps support dynamic character generation. An event describes a character's experience in the world at a given time. A biography describes origins or backstory and can branch as a shared biography is updated for individual characters. A recap describes a specific past memory held by a character or group and requires one absolute or relative time. Biographies have no timing. Both biographies and recaps omit locations and use an empty array for involved characters.
 

@@ -65,9 +65,10 @@ export function getToolsForPerspective(DE, perspective) {
                 },
                 "type": {
                     type: "string",
-                    description: "The type of memory to search for, e.g., ",
+                    description: "Use species-belief for knowledge about other characters' species and belief for general knowledge.",
                     enum: [
                         "belief",
+                        "species-belief",
                         "event",
                         "promise",
                     ],

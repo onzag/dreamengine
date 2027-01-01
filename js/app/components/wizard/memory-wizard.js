@@ -6,9 +6,10 @@ import { playCancelSound, playConfirmSound, playHoverSound, stopAllAmbiencesAndS
 
 const gregorian = gregorianClockSystem();
 const pageSize = 20;
-const memoryTypes = /** @type {const} */ (['belief', 'event', 'biography', 'recap', 'species-contact', 'item-contact']);
+const memoryTypes = /** @type {const} */ (['belief', 'species-belief', 'event', 'biography', 'recap', 'species-contact', 'item-contact']);
 const memoryLabels = {
     belief: 'Knowledge and Beliefs',
+    'species-belief': 'Species beliefs',
     event: 'Events',
     biography: 'Biographies',
     recap: 'Recaps',
@@ -17,6 +18,7 @@ const memoryLabels = {
 };
 const memoryPurposes = {
     belief: '',
+    'species-belief': 'Record what characters believe about other characters’ species. Include the exact species name in Concepts.',
     event: 'Events describe what a character experienced in the world at a given time.',
     biography: 'A biography describes a character’s origins or backstory. Characters can share a biography. As the story progresses, updates can branch it into individual histories.',
     recap: 'A recap describes a specific memory of the past held by a character or group of characters.',
@@ -25,6 +27,7 @@ const memoryPurposes = {
 };
 const populationLabels = {
     belief: 'People who know this',
+    'species-belief': 'People who know this',
     event: '% of characters experienced this',
     biography: '% of characters receive this biography',
     recap: '% of characters receive this recap',
@@ -55,6 +58,11 @@ const eventOffsetUnits = [
     { unit: 'second', seconds: 1n },
 ];
 const eventOffsetOptions = [...eventOffsetUnits].reverse();
+
+/** @param {DECollectiveMemory['memoryType']} type */
+function isBelief(type) {
+    return type === 'belief' || type === 'species-belief';
+}
 
 /** @param {number} intelligence */
 function intelligenceLevel(intelligence) {
@@ -130,7 +138,7 @@ function memoryCard(memory, term) {
     const details = document.createElement('footer');
     const population = document.createElement('div');
     const coverage = populationPercent.format(1 - memory.rareness);
-    population.textContent = memory.memoryType === 'belief' ? coverage + ' of people know this'
+    population.textContent = isBelief(memory.memoryType) ? coverage + ' of people know this'
         : populationLabels[memory.memoryType].replace('%', coverage);
     details.append(population);
     if (memory.memoryType !== 'event' && memory.intelligence !== undefined) {
@@ -242,8 +250,8 @@ class MemoryWizard extends HTMLElement {
             playConfirmSound();
             this.type = memoryTypes[/** @type {CustomEvent} */ (event).detail.newIndex];
             const purpose = this.element('purpose');
-            purpose.hidden = this.type === 'belief';
-            purpose.textContent = memoryPurposes[this.type] + ' Events, biographies and recaps are used for dynamic character generation.';
+            purpose.hidden = !memoryPurposes[this.type];
+            purpose.textContent = memoryPurposes[this.type];
             if (!this.search.disabled) this.showSearchResults(0);
         });
         this.search.oninput = () => {
@@ -398,7 +406,7 @@ class MemoryWizard extends HTMLElement {
         const timeChoices = timingOptions.filter(option => !isRecap || option.value !== 'none');
         const defaultRareness = isEvent || isContact ? 1 : 0;
         const dialog = document.createElement('app-dialog');
-        dialog.setAttribute('dialog-title', (memory ? 'Edit ' : 'New ') + memoryType);
+        dialog.setAttribute('dialog-title', (memory ? 'Edit ' : 'New ') + memoryType.replace('-', ' '));
         dialog.setAttribute('confirmation', 'true');
         dialog.setAttribute('confirm-text', memory ? 'Save' : 'Create');
         dialog.setAttribute('cancel-text', 'Cancel');
@@ -408,7 +416,7 @@ class MemoryWizard extends HTMLElement {
                     <app-overlay-input id="concepts" label="${isItemContact ? 'Item name' : 'Species'}" aria-key="o" input-placeholder="${isItemContact ? 'Exact item name' : 'One species'}"></app-overlay-input>
                     <app-overlay-input label="Encounter count" aria-key="m" input-placeholder="Blank or invalid numbers count as 1"></app-overlay-input>
                 ` : '<app-overlay-input label="Content" aria-key="m" multiline="true" input-placeholder="Write the memory here. Use {{char}} to refer to the character who receives it."></app-overlay-input>'}
-                ${memoryType === 'belief' ? '<app-overlay-input id="concepts" label="Concepts" aria-key="o" input-placeholder="Comma-separated titles"></app-overlay-input>' : ''}
+                ${isBelief(memoryType) ? '<app-overlay-input id="concepts" label="Concepts" aria-key="o" input-placeholder="Comma-separated titles"></app-overlay-input>' : ''}
                 <app-overlay-input label="Tags" aria-key="t" input-placeholder="Comma-separated tags"></app-overlay-input>
                 <app-overlay-input id="population" label="${populationLabels[memoryType]}"
                     aria-key="r" input-type="number" input-is-percentage="true"

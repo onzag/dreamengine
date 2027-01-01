@@ -1152,18 +1152,36 @@ declare interface DECharacterMemorySystem {
         /**
          * A curiosity response to specify how the character behaves when they don't know the
          * name of the species even, in this case, their own
+         * these stop after speciesBecomesCommonAfterNInteractions holds true
          */
         selfSpeciesUnknownNameCuriosityResponse: DEStringTemplateCharOnly;
         /**
          * A curiosity response to specify how the character behaves when they don't know the
          * name of the species even, in this case, their own reflected in another character
+         * these stop after speciesBecomesCommonAfterNInteractions holds true
          */
         sameSpeciesUnknownNameCuriosityResponse: DEStringTemplateCharAndOther;
         /**
          * A curiosity response to how the character behaves when they don't know the name
          * of the species
+         * these stop after speciesBecomesCommonAfterNInteractions holds true
          */
         speciesUnknownNameCuriosityResponse: DEStringTemplateCharAndOther;
+        /**
+         * A curiosity response to know more about the species, in this case, their own species, when they know the name of the species
+         * these stop after speciesBecomesCommonAfterNInteractions holds true
+         */
+        selfSpeciesKnownNameCuriosityResponse: DEStringTemplateCharOnly;
+        /**
+         * A curiosity response to know more about the species, in this case, their own species reflected in another character, when they know the name of the species
+         * these stop after speciesBecomesCommonAfterNInteractions holds true
+         */
+        sameSpeciesKnownNameCuriosityResponse: DEStringTemplateCharAndOther;
+        /**
+         * A curiosity response to know more about the species, when they know the name of the species
+         * these stop after speciesBecomesCommonAfterNInteractions holds true
+         */
+        speciesKnownNameCuriosityResponse: DEStringTemplateCharAndOther;
 
         /**
          * First contact with any creature ever, first thing ever saw
@@ -5738,37 +5756,37 @@ declare interface DEUtils {
          * Formats the object pronoun for a list of characters or a single character
          * @returns eg. are, is
          */
-        formatVerbToBe(chars: Array<DECompleteCharacterReference | string>): string;
+        formatVerbToBe(chars: Array<DECompleteCharacterReference | string>, inPerspectiveOf?: DECompleteCharacterReference | string | null): string;
         /**
-         * Formats the plural or singular form based on the list of characters or a single character
+         * Formats the plural or singular form based on the list of characters or a single character or a number
          * @returns eg. sword, swords
          */
-        formatPluralOrSingular(chars: Array<DECompleteCharacterReference | string>, plural: string, singular: string): string;
+        formatPluralOrSingular(charsOrNumber: Array<DECompleteCharacterReference | string> | number, plural: string, singular: string): string;
         /**
          * Formats the object pronoun for a list of characters or a single character
          * @returns eg. him, her, them
          */
-        formatObjectPronoun(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justObjectPronoun?: boolean }): string;
+        formatObjectPronoun(chars: Array<DECompleteCharacterReference | string>, inPerspectiveOf?: DECompleteCharacterReference | string | null, options?: { capitalize?: boolean, justObjectPronoun?: boolean }): string;
         /**
          * Formats the possessive pronoun for a list of characters or a single character
          * @returns eg. his, her, their
          */
-        formatPossessive(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justPossessive?: boolean }): string;
+        formatPossessive(chars: Array<DECompleteCharacterReference | string>, inPerspectiveOf?: DECompleteCharacterReference | string | null, options?: { capitalize?: boolean, justPossessive?: boolean }): string;
         /**
          * Formats the reflexive pronoun for a list of characters or a single character
          * @returns eg. himself, herself, themself
          */
-        formatReflexive(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justReflexive?: boolean }): string;
+        formatReflexive(chars: Array<DECompleteCharacterReference | string>, inPerspectiveOf?: DECompleteCharacterReference | string | null, options?: { capitalize?: boolean, justReflexive?: boolean }): string;
         /**
          * Formats the pronoun for a list of characters or a single character
          * @returns eg. he, she, they
          */
-        formatPronoun(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justPronoun?: boolean }): string;
+        formatPronoun(chars: Array<DECompleteCharacterReference | string>, inPerspectiveOf?: DECompleteCharacterReference | string | null, options?: { capitalize?: boolean, justPronoun?: boolean }): string;
         /**
          * Formats the ownership pronoun for a list of characters or a single character
          * @returns eg. his, hers, theirs
          */
-        formatOwnershipPronoun(chars: Array<DECompleteCharacterReference | string>, options?: { capitalize?: boolean, justPronoun?: boolean }): string;
+        formatOwnershipPronoun(chars: Array<DECompleteCharacterReference | string>, inPerspectiveOf?: DECompleteCharacterReference | string | null, options?: { capitalize?: boolean, justPronoun?: boolean }): string;
         /**
          * Formats the name of a character
          * @param char The character whose name is to be formatted
@@ -6402,8 +6420,10 @@ declare type DECollectiveMemoryInput = DECollectiveMemoryDetails & ({
      * A biography describes a character's origins or backstory. Characters can share
      * a biography, which can branch as their stories progress and it is updated.
      * A recap records a specific past memory of a character or group of characters.
+     * A species-belief records knowledge about other characters' species.
+     * Include the exact species name in conceptTags when the character knows it.
      */
-    memoryType: "belief" | "event" | "biography" | "recap";
+    memoryType: "belief" | "species-belief" | "event" | "biography" | "recap";
     /** Use {{char}} to refer to the character who receives this memory. */
     content: string;
     /** Belief concepts. Use an empty array for events, biographies and recaps. */

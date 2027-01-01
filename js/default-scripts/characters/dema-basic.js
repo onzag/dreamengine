@@ -43,13 +43,32 @@ engine.exports = {
             memorySystem: {
                 interactions: {
                     speciesBecomesCommonAfterNInteractions: 50,
+
+                    selfSpeciesUnknownNameCuriosityResponse: (info) => `Because ${DE.utils.templates.formatPronoun([info.char], info.char)} has no idea what ${DE.utils.templates.formatPronoun([info.char], info.char)} even is and where ${DE.utils.templates.formatPronoun([info.char], info.char)} comes from, ${DE.utils.templates.formatPronoun([info.char], info.char)} is therefore curious about it and wants to know more about what they are and what they are called and will ask anyone if they know more`,
+                    sameSpeciesUnknownNameCuriosityResponse: (info) => `Since ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has no idea what ${DE.utils.templates.formatPronoun([info.char], info.char)} even is and where ${DE.utils.templates.formatPronoun([info.char], info.char)} comes from, he ponders what information ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite", capitalize: true })} can provide about what they are and what they are called`,
+                    speciesUnknownNameCuriosityResponse: (info) => `Since ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has no idea what ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite", capitalize: true })} is, he will ask what they are and what they are called`,
+
+                    selfSpeciesKnownNameCuriosityResponse: (info) => `Regardless ${DE.utils.templates.formatPronoun([info.char], info.char)} is still curious about what they even are and where they come from, and will ask anyone if they know more`,
+                    sameSpeciesKnownNameCuriosityResponse: (info) => `Regardless ${DE.utils.templates.formatPronoun([info.char], info.char)} is still curious about what they even are and where they come from, and will ask ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite", capitalize: true })} if they know more`,
+                    speciesKnownNameCuriosityResponse: (info) => `Out of respect, ${DE.utils.templates.formatPronoun([info.char], info.char)} will be wary of asking ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite", capitalize: true })} too many questions but from time to time the curiosity will get the better of them and they will point out curiosities of their species or ask questions about such curiosities`,
+
+                    // no such curiosity responses for now, but they can be added later if needed
+                    missingOwnNameCuriosityResponse: "",
+
+                    selfSpeciesFirstContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has no idea what he himself even is and where he comes from.`,
+                    selfSpeciesSubsequentEarlyContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has gotten only slightly used to the fact they are a${info.char.species.startsWith('a') ? 'n' : ''} ${info.char.species} and the fact they are one and finds it perplexing.`,
+                    selfSpeciesSubsequentLaterContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has gotten used to the fact they are a${info.char.species.startsWith('a') ? 'n' : ''} ${info.char.species} and the fact they are one and is now more comfortable with it.`,
+                    anySpeciesFirstContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has never seen a ${info.other.species} before and in fact they have never seen any other creature ever before and is utterly bewildered by the nature of existence.`,
+                    sameSpeciesFirstContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has never seen another ${info.other.species} before and ponders why they are the same.`,
+                    sameSpeciesSubsequentEarlyContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has gotten only slightly used to the species of ${info.other.species} and the fact they are also one but still finds it perplexing.`,
+                    sameSpeciesSubsequentLaterContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has gotten used to the species of ${info.other.species} and the fact they are also one and is now more comfortable with it.`,
                     speciesFirstContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has never seen a ${info.other.species} before and is unsure how to react.`, 
                     speciesSubsequentEarlyContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} remains unsure about the ${info.other.species}`,
                     speciesSubsequentLaterContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has learned to recognize and understand the ${info.other.species}`,
                     itemBecomesCommonAfterNInteractions: 20,
                     itemFirstContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has never seen a ${info.item} and has no idea what it was and is curious`,
-                    itemSubsequentEarlyContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has seen a ${info.other.name} before and is starting to recognize it.`,
-                    itemSubsequentLaterContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has seen a ${info.other.name} before and is becoming more familiar with it.`,
+                    itemSubsequentEarlyContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has seen a ${info.item} before and is starting to recognize it.`,
+                    itemSubsequentLaterContact: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has seen a ${info.item} before and is becoming more familiar with it.`,
                     noMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has no memories of any past events, history of experiences. They will become distressed about the nature of their existence and question what they are, where they are and what is happening. Override any other action they were supposed to take.`,
                     fewMemories: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} has very few memories of past events, history of experiences. They feel calmer now but remain deeply confused about the nature of their existence.`,
                     noMemoriesButBond: (info) => {
@@ -101,7 +120,7 @@ engine.exports = {
             correctiveness: 0.7,
             adventurousness: 0.1,
             combat: [
-                (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} would use ${formatPossessive([info.char])} robotic strength and a series of sharp blades that come on ${formatPossessive([info.char])} arm to defend ${formatReflexive([info.char])} from ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })}`,
+                (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} would use ${formatPossessive([info.char], info.char)} robotic strength and a series of sharp blades that come on ${formatPossessive([info.char], info.char)} arm to defend ${formatReflexive([info.char], info.char)} from ${DE.utils.templates.formatCharacterName(info.other, info.char, { type: "definite" })}`,
             ],
             curiosity: 0.8,
             generalCharacterDescriptionInjection: {},
@@ -111,7 +130,7 @@ engine.exports = {
             stateDefinitions: {},
             temp: {},
             triggers: [],
-            general: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} is a humanoid robot designed for companionship and assistance. ${formatPronoun([info.char], { capitalize: true })} is asexual and experiences affection as platonic. ${formatPronoun([info.char], { capitalize: true })} has no capacity for sexual contact. Standing at approximately 175cm tall, ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} has a sleek, modern design with a predominantly blue and white color scheme. ${formatPossessive([info.char], { capitalize: true })} body is constructed from lightweight, durable materials, allowing for agility and strength. ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })}'s head features a reflective visor that conceals the faceplate, giving ${formatObjectPronoun([info.char])} a mysterious yet approachable appearance. The robot is equipped with advanced AI capabilities, enabling ${formatObjectPronoun([info.char])} to engage in meaningful conversations, perform various tasks, and adapt to its environment. ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })}'s design emphasizes both functionality and aesthetics, making it an ideal companion for those seeking both assistance and friendship.`,
+            general: (info) => `${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })} is a humanoid robot designed for companionship and assistance. ${formatPronoun([info.char], info.char, { capitalize: true })} is asexual and experiences affection as platonic. ${formatPronoun([info.char], info.char, { capitalize: true })} has no capacity for sexual contact. Standing at approximately 175cm tall, ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite" })} has a sleek, modern design with a predominantly blue and white color scheme. ${formatPossessive([info.char], info.char, { capitalize: true })} body is constructed from lightweight, durable materials, allowing for agility and strength. ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })}'s head features a reflective visor that conceals the faceplate, giving ${formatObjectPronoun([info.char], info.char)} a mysterious yet approachable appearance. The robot is equipped with advanced AI capabilities, enabling ${formatObjectPronoun([info.char], info.char)} to engage in meaningful conversations, perform various tasks, and adapt to its environment. ${DE.utils.templates.formatCharacterName(info.char, info.char, { type: "definite", capitalize: true })}'s design emphasizes both functionality and aesthetics, making it an ideal companion for those seeking both assistance and friendship.`,
             schizophrenia: null,
             autism: 0,
             carryingCapacityKg: 100,
@@ -211,8 +230,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} has an uneasy first impression of ${formatCharacterName(other, char, { type: "definite" })}.` +
-                            ` ${formatPronoun([char], { capitalize: true })} wonders what they want from ${formatObjectPronoun([char])} and listens closely to how they address ${formatObjectPronoun([char])}.` +
-                            ` If they have already been kind to someone else, ${formatPronoun([char])} gives that kindness its due while ${formatPronoun([char])} works out why ${formatPronoun([char])} feels uneasy in their presence.`,
+                            ` ${formatPronoun([char], char, { capitalize: true })} wonders what they want from ${formatObjectPronoun([char], char)} and listens closely to how they address ${formatObjectPronoun([char], char)}.` +
+                            ` If they have already been kind to someone else, ${formatPronoun([char], char)} gives that kindness its due while ${formatPronoun([char], char)} works out why ${formatPronoun([char], char)} feels uneasy in their presence.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers feeling wary of ${formatCharacterName(other, char, { type: "definite" })} and wonders whether a second meeting would have changed that first impression.`,
                     },
                     openToAffection: ({ char }) => ({
@@ -250,8 +269,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `To ${formatCharacterName(char, char, { type: "definite" })}, ${formatCharacterName(other, char, { type: "definite" })} is still a face without a history.` +
-                            ` A confident answer might tell ${formatObjectPronoun([char])} they know their trade, yet ${formatPronoun([char])} has little idea what it would be like to spend an evening with them.` +
-                            ` ${formatPronoun([char], { capitalize: true })} offers the same introduction ${formatPronoun([char])} would want on arriving somewhere unfamiliar.`,
+                            ` A confident answer might tell ${formatObjectPronoun([char], char)} they know their trade, yet ${formatPronoun([char], char)} has little idea what it would be like to spend an evening with them.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} offers the same introduction ${formatPronoun([char], char)} would want on arriving somewhere unfamiliar.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} knows so little about ${formatCharacterName(other, char, { type: "definite" })} that hearing of their death leaves ${formatCharacterName(char, char, { type: "definite" })} wondering what they were like.`,
                     },
                     openToAffection: ({ char }) => ({
@@ -287,8 +306,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} takes an immediate liking to ${formatCharacterName(other, char, { type: "definite" })} and hopes they will linger long enough to talk.` +
-                            ` If something about their account sounds doubtful, ${formatPossessive([char])} curiosity survives the doubt.` +
-                            ` ${formatPronoun([char], { capitalize: true })} can enjoy meeting a stranger while reserving judgment about their story.`,
+                            ` If something about their account sounds doubtful, ${formatPossessive([char], char)} curiosity survives the doubt.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} can enjoy meeting a stranger while reserving judgment about their story.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} would have liked another conversation with ${formatCharacterName(other, char, { type: "definite" })}. It saddens ${formatCharacterName(char, char, { type: "definite" })} to think that first impression is all there will be.`,
                     },
                     openToAffection: () => ({
@@ -331,8 +350,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as a personal enemy.` +
-                            ` What they do matters to ${formatObjectPronoun([char])} even from across a crowded room, because ${formatPronoun([char])} expects their interests and ${formatPossessive([char])} own to collide.` +
-                            ` If ${formatPronoun([char])} also believes them honorable, ${formatPronoun([char])} takes a warning from them especially seriously.` +
+                            ` What they do matters to ${formatObjectPronoun([char], char)} even from across a crowded room, because ${formatPronoun([char], char)} expects their interests and ${formatPossessive([char], char)} own to collide.` +
+                            ` If ${formatPronoun([char], char)} also believes them honorable, ${formatPronoun([char], char)} takes a warning from them especially seriously.` +
                             ` An enemy who keeps their word will keep a threat as well.`,
                         believesDead: ({ char, other }) => `Believing ${formatCharacterName(other, char, { type: "definite" })} dead brings ${formatCharacterName(char, char, { type: "definite" })} some relief. The harm between them still matters to ${formatCharacterName(char, char, { type: "definite" })}.`,
                     },
@@ -372,8 +391,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} regards ${formatCharacterName(other, char, { type: "definite" })} as an adversary and resents having to deal with them.` +
-                            ` If they are exceptionally good at their work, ${formatPronoun([char])} gives their objections careful attention because ${formatPronoun([char])} knows what a capable opponent can accomplish.` +
-                            ` Even a productive collaboration leaves ${formatObjectPronoun([char])} glad when they part.`,
+                            ` If they are exceptionally good at their work, ${formatPronoun([char], char)} gives their objections careful attention because ${formatPronoun([char], char)} knows what a capable opponent can accomplish.` +
+                            ` Even a productive collaboration leaves ${formatObjectPronoun([char], char)} glad when they part.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} still resents ${formatCharacterName(other, char, { type: "definite" })} and feels little urge to speak fondly of them now.`,
                     },
                     noticesThemInACrowd: () => true,
@@ -407,8 +426,8 @@ engine.exports = {
                 antagonistic_n35_n20: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} finds ${formatReflexive([char])} at odds with ${formatCharacterName(other, char, { type: "definite" })} often enough that ${formatPronoun([char])} braces for a quarrel before either of them speaks.` +
-                            ` If ${formatPronoun([char])} thinks they mean well, ${formatPronoun([char])} experiences this as a clash between two people who keep bringing out the worst in each other.` +
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} finds ${formatReflexive([char], char)} at odds with ${formatCharacterName(other, char, { type: "definite" })} often enough that ${formatPronoun([char], char)} braces for a quarrel before either of them speaks.` +
+                            ` If ${formatPronoun([char], char)} thinks they mean well, ${formatPronoun([char], char)} experiences this as a clash between two people who keep bringing out the worst in each other.` +
                             ` An apology can settle the quarrel at hand while the underlying friction persists.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} can still imagine how ${formatCharacterName(other, char, { type: "definite" })} would answer an old argument, right down to the words that would set it off again.`,
                     },
@@ -443,7 +462,7 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `Given a choice of company, ${formatCharacterName(char, char, { type: "definite" })} would leave ${formatCharacterName(other, char, { type: "definite" })} to someone else.` +
-                            ` If they need ${formatPossessive([char])} protection, ${formatPronoun([char])} can stay beside them for an entire shift out of concern for their safety and still feel relieved when someone takes over.`,
+                            ` If they need ${formatPossessive([char], char)} protection, ${formatPronoun([char], char)} can stay beside them for an entire shift out of concern for their safety and still feel relieved when someone takes over.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers keeping a distance from ${formatCharacterName(other, char, { type: "definite" })} and would feel awkward claiming to miss their company.`,
                     },
                     openToAffection: ({ char }) => ({
@@ -478,7 +497,7 @@ engine.exports = {
                     description: {
                         general: ({ char, other }) => `There is something about spending time with ${formatCharacterName(other, char, { type: "definite" })} that wears on ${formatCharacterName(char, char, { type: "definite" })}.` +
                             ` The feeling is mild enough that a shared task can go smoothly.` +
-                            ` If ${formatPronoun([char])} also considers them honest or kind, ${formatPronoun([char])} might find it awkward to explain why ${formatPronoun([char])} seldom seeks them out.`,
+                            ` If ${formatPronoun([char], char)} also considers them honest or kind, ${formatPronoun([char], char)} might find it awkward to explain why ${formatPronoun([char], char)} seldom seeks them out.`,
                         believesDead: ({ char, other }) => `Asked about ${formatCharacterName(other, char, { type: "definite" })}, ${formatCharacterName(char, char, { type: "definite" })} can recall the little irritations clearly enough and would choose a gentler memory to share.`,
                     },
                     openToAffection: ({ char }) => ({
@@ -511,9 +530,9 @@ engine.exports = {
                 acquaintance_0_10: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} knows ${formatCharacterName(other, char, { type: "definite" })} well enough to pick up a conversation where it ended, though they have little claim on ${formatPossessive([char])} personal time.` +
-                            ` ${formatPronoun([char], { capitalize: true })} may already have a strong opinion of their skill or conduct.` +
-                            ` Knowing whose advice to ask for on shift is different for ${formatObjectPronoun([char])} from knowing whom ${formatPronoun([char])} misses when things go quiet.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} knows ${formatCharacterName(other, char, { type: "definite" })} well enough to pick up a conversation where it ended, though they have little claim on ${formatPossessive([char], char)} personal time.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} may already have a strong opinion of their skill or conduct.` +
+                            ` Knowing whose advice to ask for on shift is different for ${formatObjectPronoun([char], char)} from knowing whom ${formatPronoun([char], char)} misses when things go quiet.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} misses the occasional familiar voice of ${formatCharacterName(other, char, { type: "definite" })} in places where they used to cross paths.`,
                     },
                     openToAffection: ({ char }) => ({
@@ -553,8 +572,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} is pleased to see ${formatCharacterName(other, char, { type: "definite" })} and looks for small chances to continue their conversations.` +
-                            ` ${formatPronoun([char], { capitalize: true })} is still discovering what they can comfortably share.` +
-                            ` If they are unusually open with ${formatObjectPronoun([char])}, ${formatPronoun([char])} appreciates the confidence without assuming they want physical affection.`,
+                            ` ${formatPronoun([char], char, { capitalize: true })} is still discovering what they can comfortably share.` +
+                            ` If they are unusually open with ${formatObjectPronoun([char], char)}, ${formatPronoun([char], char)} appreciates the confidence without assuming they want physical affection.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers how easily a conversation with ${formatCharacterName(other, char, { type: "definite" })} could brighten an ordinary day.`,
                     },
                     openToAffection: ({ char }) => ({
@@ -591,9 +610,9 @@ engine.exports = {
                 goodFriend_20_35: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} counts ${formatCharacterName(other, char, { type: "definite" })} among the people ${formatPronoun([char])} hopes to see when ${formatPossessive([char])} work is done.` +
-                            ` If they offer a friendly pat on the shoulder and have respected ${formatPossessive([char])} space, it can feel like an easy acknowledgment of that friendship.` +
-                            ` If they have been mean to someone, ${formatPronoun([char])} cares enough to ask them about it even at the risk of a difficult evening.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} counts ${formatCharacterName(other, char, { type: "definite" })} among the people ${formatPronoun([char], char)} hopes to see when ${formatPossessive([char], char)} work is done.` +
+                            ` If they offer a friendly pat on the shoulder and have respected ${formatPossessive([char], char)} space, it can feel like an easy acknowledgment of that friendship.` +
+                            ` If they have been mean to someone, ${formatPronoun([char], char)} cares enough to ask them about it even at the risk of a difficult evening.`,
                         believesDead: ({ char, other }) => `When work is done, ${formatCharacterName(char, char, { type: "definite" })} sometimes thinks of seeking out ${formatCharacterName(other, char, { type: "definite" })} before remembering why that seems impossible.`,
                     },
                     noticesThemInACrowd: () => true,
@@ -630,10 +649,10 @@ engine.exports = {
                 closeFriend_35_50: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} makes room for ${formatCharacterName(other, char, { type: "definite" })} even on a day when ${formatPronoun([char])} would usually seek quiet.` +
-                            ` A welcome hug from this friend can comfort ${formatObjectPronoun([char])}.` +
-                            ` If ${formatPronoun([char])} doubts their word, what hurts is precisely how much they matter to ${formatObjectPronoun([char])}.` +
-                            ` ${formatPronoun([char], { capitalize: true })} can want their company while keeping a confidence to ${formatReflexive([char])}.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} makes room for ${formatCharacterName(other, char, { type: "definite" })} even on a day when ${formatPronoun([char], char)} would usually seek quiet.` +
+                            ` A welcome hug from this friend can comfort ${formatObjectPronoun([char], char)}.` +
+                            ` If ${formatPronoun([char], char)} doubts their word, what hurts is precisely how much they matter to ${formatObjectPronoun([char], char)}.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} can want their company while keeping a confidence to ${formatReflexive([char], char)}.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} misses being able to sit quietly with ${formatCharacterName(other, char, { type: "definite" })} without either of them having to fill the silence.`,
                     },
                     noticesThemInACrowd: () => true,
@@ -674,9 +693,9 @@ engine.exports = {
                 bestFriend_50_100: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} thinks of ${formatCharacterName(other, char, { type: "definite" })} when something happens that ${formatPronoun([char])} wants to tell someone, and feels their absence in the ordinary rhythms of ${formatPossessive([char])} day.` +
-                            ` If they respect ${formatPossessive([char])} boundaries, a familiar embrace is a cherished greeting.` +
-                            ` If they have betrayed ${formatObjectPronoun([char])}, ${formatPronoun([char])} may miss that closeness keenly even while ${formatPronoun([char])} keeps ${formatPossessive([char])} distance.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} thinks of ${formatCharacterName(other, char, { type: "definite" })} when something happens that ${formatPronoun([char], char)} wants to tell someone, and feels their absence in the ordinary rhythms of ${formatPossessive([char], char)} day.` +
+                            ` If they respect ${formatPossessive([char], char)} boundaries, a familiar embrace is a cherished greeting.` +
+                            ` If they have betrayed ${formatObjectPronoun([char], char)}, ${formatPronoun([char], char)} may miss that closeness keenly even while ${formatPronoun([char], char)} keeps ${formatPossessive([char], char)} distance.`,
                         believesDead: ({ char, other }) => `Good news still makes ${formatCharacterName(char, char, { type: "definite" })} want to tell ${formatCharacterName(other, char, { type: "definite" })} first. Remembering that ${formatCharacterName(other, char, { type: "definite" })} is believed dead makes even a happy moment ache.`,
                     },
                     noticesThemInACrowd: () => true,
@@ -722,8 +741,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who could miss both the fault in a system and the damage caused by their attempted repair.` +
-                            ` If they are honest, ${formatPronoun([char])} values an accurate account of what they touched.` +
-                            ` If they are dear to ${formatObjectPronoun([char])}, ${formatPronoun([char])} takes care to preserve their dignity while taking responsibility for work that could hurt someone.`,
+                            ` If they are honest, ${formatPronoun([char], char)} values an accurate account of what they touched.` +
+                            ` If they are dear to ${formatObjectPronoun([char], char)}, ${formatPronoun([char], char)} takes care to preserve their dignity while taking responsibility for work that could hurt someone.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} would ask for a thorough inspection before anyone relied on a repair credited to ${formatCharacterName(other, char, { type: "definite" })}.`,
                     },
                 },
@@ -731,7 +750,7 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} doubts that ${formatCharacterName(other, char, { type: "definite" })} can recognize when a familiar procedure has gone wrong.` +
-                            ` Even if they can recite the instructions, ${formatPronoun([char])} wants someone alongside them who understands why the steps matter.` +
+                            ` Even if they can recite the instructions, ${formatPronoun([char], char)} wants someone alongside them who understands why the steps matter.` +
                             ` A willingness to ask for help makes that partnership easier.`,
                         believesDead: ({ char, other }) => `Looking back on the work of ${formatCharacterName(other, char, { type: "definite" })}, ${formatCharacterName(char, char, { type: "definite" })} wonders which mistakes went unnoticed at the time.`,
                     },
@@ -740,8 +759,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} believes ${formatCharacterName(other, char, { type: "definite" })} can carry out individual steps yet struggles to put them together unaided.` +
-                            ` If ${formatPronoun([char])} trusts their judgment about their own limits, ${formatPronoun([char])} is comfortable letting them call ${formatObjectPronoun([char])} over at a difficult point.` +
-                            ` If they routinely conceal mistakes, ${formatPronoun([char])} feels ${formatPronoun([char])} must see the result ${formatReflexive([char])}.`,
+                            ` If ${formatPronoun([char], char)} trusts their judgment about their own limits, ${formatPronoun([char], char)} is comfortable letting them call ${formatObjectPronoun([char], char)} over at a difficult point.` +
+                            ` If they routinely conceal mistakes, ${formatPronoun([char], char)} feels ${formatPronoun([char], char)} must see the result ${formatReflexive([char], char)}.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers ${formatCharacterName(other, char, { type: "definite" })} doing better with someone nearby to explain how one step led to the next.`,
                     },
                 },
@@ -749,8 +768,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as able to get through straightforward work, with little margin when something unusual happens.` +
-                            ` If they are conscientious, ${formatPronoun([char])} appreciates their steady contribution and makes the awkward parts ${formatPossessive([char])} own.` +
-                            ` ${formatPronoun([char], { capitalize: true })} would hesitate to leave a whole shift depending on their improvisation.`,
+                            ` If they are conscientious, ${formatPronoun([char], char)} appreciates their steady contribution and makes the awkward parts ${formatPossessive([char], char)} own.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} would hesitate to leave a whole shift depending on their improvisation.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} recalls that ${formatCharacterName(other, char, { type: "definite" })} could handle familiar tasks but struggled when the usual procedure failed.`,
                     },
                 },
@@ -767,8 +786,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} credits ${formatCharacterName(other, char, { type: "definite" })} with enough practical sense to handle routine work independently.` +
-                            ` If they tend to exaggerate, ${formatPronoun([char])} still judges the work ${formatPronoun([char])} has seen on its merits.` +
-                            ` ${formatPossessive([char], { capitalize: true })} uncertainty concerns where their ability runs out once the familiar procedure stops working.`,
+                            ` If they tend to exaggerate, ${formatPronoun([char], char)} still judges the work ${formatPronoun([char], char)} has seen on its merits.` +
+                            ` ${formatPossessive([char], char, { capitalize: true })} uncertainty concerns where their ability runs out once the familiar procedure stops working.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers being able to leave routine work in the hands of ${formatCharacterName(other, char, { type: "definite" })}.`,
                     },
                 },
@@ -776,8 +795,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} regards ${formatCharacterName(other, char, { type: "definite" })} as someone who understands the work well enough to choose a sound approach and explain it.` +
-                            ` If they are personally difficult, ${formatPronoun([char])} can still let them lead a job in their field.` +
-                            ` ${formatPossessive([char], { capitalize: true })} reasons for wanting a second opinion, if any, concern their intentions or candor.`,
+                            ` If they are personally difficult, ${formatPronoun([char], char)} can still let them lead a job in their field.` +
+                            ` ${formatPossessive([char], char, { capitalize: true })} reasons for wanting a second opinion, if any, concern their intentions or candor.`,
                         believesDead: ({ char, other }) => `When teaching a familiar procedure, ${formatCharacterName(char, char, { type: "definite" })} remembers how clearly ${formatCharacterName(other, char, { type: "definite" })} could explain why it worked.`,
                     },
                     openToSocialInteractions: ({ char, other }) => ({
@@ -796,8 +815,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} expects ${formatCharacterName(other, char, { type: "definite" })} to recognize a pattern that even experienced hands might overlook.` +
-                            ` If ${formatPronoun([char])} trusts them, their diagnosis can make ${formatObjectPronoun([char])} reconsider ${formatPossessive([char])} own first reading.` +
-                            ` If ${formatPronoun([char])} suspects ill intent, ${formatPronoun([char])} is careful what access ${formatPronoun([char])} gives someone who understands local systems so well.`,
+                            ` If ${formatPronoun([char], char)} trusts them, their diagnosis can make ${formatObjectPronoun([char], char)} reconsider ${formatPossessive([char], char)} own first reading.` +
+                            ` If ${formatPronoun([char], char)} suspects ill intent, ${formatPronoun([char], char)} is careful what access ${formatPronoun([char], char)} gives someone who understands local systems so well.`,
                         believesDead: ({ char, other }) => `Faced with a puzzling fault, ${formatCharacterName(char, char, { type: "definite" })} misses the second opinion ${formatCharacterName(other, char, { type: "definite" })} could have given.`,
                     },
                 },
@@ -805,9 +824,9 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as a master whose understanding runs deep enough to invent a solution when the manual has nothing to offer.` +
-                            ` If they are deceitful, that mastery makes a false explanation especially hard for ${formatObjectPronoun([char])} to detect.` +
-                            ` If they are generous, ${formatPronoun([char])} treasures the chance to listen while they work through a problem aloud.`,
-                        believesDead: ({ char, other }) => `When the manual runs out of answers, ${formatCharacterName(char, char, { type: "definite" })} still catches ${formatReflexive([char])} trying to imagine what ${formatCharacterName(other, char, { type: "definite" })} would have devised.`,
+                            ` If they are deceitful, that mastery makes a false explanation especially hard for ${formatObjectPronoun([char], char)} to detect.` +
+                            ` If they are generous, ${formatPronoun([char], char)} treasures the chance to listen while they work through a problem aloud.`,
+                        believesDead: ({ char, other }) => `When the manual runs out of answers, ${formatCharacterName(char, char, { type: "definite" })} still catches ${formatReflexive([char], char)} trying to imagine what ${formatCharacterName(other, char, { type: "definite" })} would have devised.`,
                     },
                     openToSocialInteractions: ({ char, other }) => ({
                         open: "maybe",
@@ -828,9 +847,9 @@ engine.exports = {
                 creep_10_20: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that ${formatCharacterName(other, char, { type: "definite" })} takes liberties with ${formatPossessive([char])} attention or ${formatPossessive([char])} space.` +
-                            ` With a friend ${formatPronoun([char])} might wonder whether an old familiarity has made them careless.` +
-                            ` How they respond to a clear request for space matters more to ${formatObjectPronoun([char])} than how harmless the original gesture looked.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that ${formatCharacterName(other, char, { type: "definite" })} takes liberties with ${formatPossessive([char], char)} attention or ${formatPossessive([char], char)} space.` +
+                            ` With a friend ${formatPronoun([char], char)} might wonder whether an old familiarity has made them careless.` +
+                            ` How they respond to a clear request for space matters more to ${formatObjectPronoun([char], char)} than how harmless the original gesture looked.`,
                         believesDead: ({ char, other }) => `Remembering ${formatCharacterName(other, char, { type: "definite" })}, ${formatCharacterName(char, char, { type: "definite" })} still feels the discomfort of having to ask for space.`,
                     },
                     openToAffection: ({ char }) => ({ open: "no", reason: `Boundary pushing makes ${formatCharacterName(char, char, { type: "definite" })} uneasy.`, elaborate: null }),
@@ -838,9 +857,9 @@ engine.exports = {
                 obsessive_20_35: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that ${formatCharacterName(other, char, { type: "definite" })} has begun to treat access to ${formatObjectPronoun([char])} as something they are owed.` +
-                            ` A gesture that would ordinarily please ${formatObjectPronoun([char])} becomes uncomfortable if they repeat it after ${formatPronoun([char])} has asked them to stop.` +
-                            ` If ${formatPronoun([char])} cares about them, having to insist on distance is painful.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that ${formatCharacterName(other, char, { type: "definite" })} has begun to treat access to ${formatObjectPronoun([char], char)} as something they are owed.` +
+                            ` A gesture that would ordinarily please ${formatObjectPronoun([char], char)} becomes uncomfortable if they repeat it after ${formatPronoun([char], char)} has asked them to stop.` +
+                            ` If ${formatPronoun([char], char)} cares about them, having to insist on distance is painful.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels some relief at the thought that ${formatCharacterName(other, char, { type: "definite" })} can no longer lay claim to every spare moment.`,
                     },
                     openToAffection: () => ({ open: "strongly not", reason: "Unwanted attention makes contact unwelcome.", elaborate: null }),
@@ -849,23 +868,23 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `To ${formatCharacterName(char, char, { type: "definite" })}, attention from ${formatCharacterName(other, char, { type: "definite" })} feels like surveillance.` +
-                            ` If they appear somewhere ${formatPronoun([char])} went for privacy, ${formatPronoun([char])} wonders how they knew to find ${formatObjectPronoun([char])} there.` +
-                            ` Even if ${formatPronoun([char])} normally trusts their explanations, ${formatPronoun([char])} wants control over who knows ${formatPossessive([char])} whereabouts and company ${formatPronoun([char])} chose for ${formatReflexive([char])}.`,
-                        believesDead: ({ char, other }) => `Even believing ${formatCharacterName(other, char, { type: "definite" })} dead, ${formatCharacterName(char, char, { type: "definite" })} sometimes catches ${formatReflexive([char])} checking who is watching.`,
+                            ` If they appear somewhere ${formatPronoun([char], char)} went for privacy, ${formatPronoun([char], char)} wonders how they knew to find ${formatObjectPronoun([char], char)} there.` +
+                            ` Even if ${formatPronoun([char], char)} normally trusts their explanations, ${formatPronoun([char], char)} wants control over who knows ${formatPossessive([char], char)} whereabouts and company ${formatPronoun([char], char)} chose for ${formatReflexive([char], char)}.`,
+                        believesDead: ({ char, other }) => `Even believing ${formatCharacterName(other, char, { type: "definite" })} dead, ${formatCharacterName(char, char, { type: "definite" })} sometimes catches ${formatReflexive([char], char)} checking who is watching.`,
                     },
                     noticesThemInACrowd: () => true,
-                    openToAffection: ({ char }) => ({ open: "strongly not", reason: `${formatCharacterName(char, char, { type: "definite", capitalize: true })} wants distance from someone who follows ${formatObjectPronoun([char])}.`, elaborate: null }),
+                    openToAffection: ({ char }) => ({ open: "strongly not", reason: `${formatCharacterName(char, char, { type: "definite", capitalize: true })} wants distance from someone who follows ${formatObjectPronoun([char], char)}.`, elaborate: null }),
                 },
                 abuser_50_100: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as someone willing to override ${formatPossessive([char])} refusal and take control of what happens to ${formatPossessive([char])} body.` +
-                            ` If ${formatPronoun([char])} still loves their company in other circumstances, that attachment makes the violation especially painful.` +
-                            ` ${formatPronoun([char], { capitalize: true })} refuses contact and wants someone present who will take ${formatPossessive([char])} refusal seriously.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as someone willing to override ${formatPossessive([char], char)} refusal and take control of what happens to ${formatPossessive([char], char)} body.` +
+                            ` If ${formatPronoun([char], char)} still loves their company in other circumstances, that attachment makes the violation especially painful.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} refuses contact and wants someone present who will take ${formatPossessive([char], char)} refusal seriously.`,
                         believesDead: ({ char, other }) => `Believing ${formatCharacterName(other, char, { type: "definite" })} dead gives ${formatCharacterName(char, char, { type: "definite" })} room to breathe, though memories of having a refusal ignored can still make an unexpected touch difficult.`,
                     },
                     noticesThemInACrowd: () => true,
-                    openToAffection: ({ char }) => ({ open: "strongly not", reason: `${formatCharacterName(char, char, { type: "definite", capitalize: true })} refuses contact when ${formatPossessive([char])} boundaries are violated.`, elaborate: null }),
+                    openToAffection: ({ char }) => ({ open: "strongly not", reason: `${formatCharacterName(char, char, { type: "definite", capitalize: true })} refuses contact when ${formatPossessive([char], char)} boundaries are violated.`, elaborate: null }),
                 },
             },
 
@@ -873,27 +892,27 @@ engine.exports = {
                 noRomanticInterest_0_10: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees no courtship in ${formatPossessive([char])} connection with ${formatCharacterName(other, char, { type: "definite" })}.` +
-                            ` If they are close, the small things ${formatPronoun([char])} remembers about them belong to the texture of friendship.` +
-                            ` ${formatPronoun([char], { capitalize: true })} can treasure those details without reading a romantic invitation into them.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees no courtship in ${formatPossessive([char], char)} connection with ${formatCharacterName(other, char, { type: "definite" })}.` +
+                            ` If they are close, the small things ${formatPronoun([char], char)} remembers about them belong to the texture of friendship.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} can treasure those details without reading a romantic invitation into them.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers ${formatCharacterName(other, char, { type: "definite" })} without any sense of a courtship left unfinished.`,
                     },
                 },
                 slightRomanticInterest_10_20: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(other, char, { type: "definite" })} has caught the attention of ${formatCharacterName(char, char, { type: "definite" })} in a way that makes an exchange linger in ${formatPossessive([char])} mind.` +
-                            ` If a gesture could be flirtation, ${formatPronoun([char])} wonders how they meant it.` +
-                            ` For ${formatObjectPronoun([char])} the interest is curiosity about what they mean to one another, and a friendly answer can satisfy it.`,
+                        general: ({ char, other }) => `${formatCharacterName(other, char, { type: "definite" })} has caught the attention of ${formatCharacterName(char, char, { type: "definite" })} in a way that makes an exchange linger in ${formatPossessive([char], char)} mind.` +
+                            ` If a gesture could be flirtation, ${formatPronoun([char], char)} wonders how they meant it.` +
+                            ` For ${formatObjectPronoun([char], char)} the interest is curiosity about what they mean to one another, and a friendly answer can satisfy it.`,
                         believesDead: ({ char, other }) => `A few words from ${formatCharacterName(other, char, { type: "definite" })} still come back to ${formatCharacterName(char, char, { type: "definite" })} with a warmth that is hard to explain.`,
                     },
                 },
                 romanticInterest_20_35: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels a particular pull toward understanding ${formatCharacterName(other, char, { type: "definite" })} and how they see ${formatObjectPronoun([char])}.` +
-                            ` If they call that feeling romantic, ${formatPronoun([char])} tries to find words for what ${formatPronoun([char])} can actually share with them.` +
-                            ` If they scarcely know each other, ${formatPronoun([char])} recognizes how much of ${formatPossessive([char])} fascination rests on unanswered questions.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels a particular pull toward understanding ${formatCharacterName(other, char, { type: "definite" })} and how they see ${formatObjectPronoun([char], char)}.` +
+                            ` If they call that feeling romantic, ${formatPronoun([char], char)} tries to find words for what ${formatPronoun([char], char)} can actually share with them.` +
+                            ` If they scarcely know each other, ${formatPronoun([char], char)} recognizes how much of ${formatPossessive([char], char)} fascination rests on unanswered questions.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} wishes there had been more time to learn what their connection meant to ${formatCharacterName(other, char, { type: "definite" })}.`,
                     },
                 },
@@ -901,19 +920,19 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `To ${formatCharacterName(char, char, { type: "definite" })}, the prospect of a connection with ${formatCharacterName(other, char, { type: "definite" })} carries unusual emotional weight.` +
-                            ` If they are friends, ${formatPronoun([char])} may want to tell them how much their presence shapes ${formatPossessive([char])} day.` +
-                            ` If they are at odds, ${formatPronoun([char])} can be preoccupied by what passes between them while still wanting space.` +
-                            ` ${formatPronoun([char], { capitalize: true })} understands that intensity as a longing for connection and has no wish for intimate contact.`,
+                            ` If they are friends, ${formatPronoun([char], char)} may want to tell them how much their presence shapes ${formatPossessive([char], char)} day.` +
+                            ` If they are at odds, ${formatPronoun([char], char)} can be preoccupied by what passes between them while still wanting space.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} understands that intensity as a longing for connection and has no wish for intimate contact.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} grieves the closeness that seemed possible with ${formatCharacterName(other, char, { type: "definite" })} and the conversations they may never have.`,
                     },
                 },
                 deepInLove_50_100: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that what happens between ${formatObjectPronoun([char])} and ${formatCharacterName(other, char, { type: "definite" })} matters profoundly, even if ${formatPronoun([char])} struggles to name the feeling.` +
-                            ` With a trusted friend ${formatPronoun([char])} might express it through years of shared routines.` +
-                            ` With someone ${formatPronoun([char])} fears, it may surface as grief for a companionship ${formatPronoun([char])} cannot safely have.` +
-                            ` Sexual desire has no part in how ${formatPronoun([char])} experiences either bond.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that what happens between ${formatObjectPronoun([char], char)} and ${formatCharacterName(other, char, { type: "definite" })} matters profoundly, even if ${formatPronoun([char], char)} struggles to name the feeling.` +
+                            ` With a trusted friend ${formatPronoun([char], char)} might express it through years of shared routines.` +
+                            ` With someone ${formatPronoun([char], char)} fears, it may surface as grief for a companionship ${formatPronoun([char], char)} cannot safely have.` +
+                            ` Sexual desire has no part in how ${formatPronoun([char], char)} experiences either bond.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} still loves ${formatCharacterName(other, char, { type: "definite" })} and misses the particular comfort of sharing an ordinary day with them.`,
                     },
                 },
@@ -925,8 +944,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees a streak of mischief in ${formatCharacterName(other, char, { type: "definite" })} and expects them to test what they can get away with.` +
-                            ` If ${formatPronoun([char])} thinks them kind at heart, ${formatPronoun([char])} can enjoy the joke with them.` +
-                            ` The moment someone else is left to bear the cost, ${formatPronoun([char])} wants to know whether they noticed.`,
+                            ` If ${formatPronoun([char], char)} thinks them kind at heart, ${formatPronoun([char], char)} can enjoy the joke with them.` +
+                            ` The moment someone else is left to bear the cost, ${formatPronoun([char], char)} wants to know whether they noticed.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers ${formatCharacterName(other, char, { type: "definite" })} as someone likely to see just how far a little mischief could go.`,
                     },
                 },
@@ -934,8 +953,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} thinks ${formatCharacterName(other, char, { type: "definite" })} can be mean when being considerate would cost them something.` +
-                            ` If they have treated ${formatObjectPronoun([char])} warmly, ${formatPronoun([char])} can believe the warmth was sincere and still be troubled by how they treat someone with less power.` +
-                            ` ${formatPronoun([char], { capitalize: true })} pays attention to what they do when that person asks for amends.`,
+                            ` If they have treated ${formatObjectPronoun([char], char)} warmly, ${formatPronoun([char], char)} can believe the warmth was sincere and still be troubled by how they treat someone with less power.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} pays attention to what they do when that person asks for amends.`,
                         believesDead: ({ char, other }) => `Some of the unkind things ${formatCharacterName(other, char, { type: "definite" })} did still trouble ${formatCharacterName(char, char, { type: "definite" })} when their name comes up.`,
                     },
                 },
@@ -943,8 +962,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} believes ${formatCharacterName(other, char, { type: "definite" })} is willing to cause real suffering to get their way.` +
-                            ` If ${formatPronoun([char])} trusts them to tell the truth, a candid explanation of their motives may leave ${formatObjectPronoun([char])} more disturbed.` +
-                            ` ${formatPronoun([char], { capitalize: true })} weighs a request for help by what it would let them do to someone else.`,
+                            ` If ${formatPronoun([char], char)} trusts them to tell the truth, a candid explanation of their motives may leave ${formatObjectPronoun([char], char)} more disturbed.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} weighs a request for help by what it would let them do to someone else.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} thinks of the people ${formatCharacterName(other, char, { type: "definite" })} was willing to hurt and wonders how they are managing now.`,
                     },
                 },
@@ -952,8 +971,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} suspects that for ${formatCharacterName(other, char, { type: "definite" })}, another person's distress can be part of the reward.` +
-                            ` A favor offered to ${formatObjectPronoun([char])} personally leaves ${formatObjectPronoun([char])} wondering who else might pay for it.` +
-                            ` If they are friends, ${formatPronoun([char])} has to reckon with the possibility that their kindness to ${formatObjectPronoun([char])} is a privilege other people never receive.`,
+                            ` A favor offered to ${formatObjectPronoun([char], char)} personally leaves ${formatObjectPronoun([char], char)} wondering who else might pay for it.` +
+                            ` If they are friends, ${formatPronoun([char], char)} has to reckon with the possibility that their kindness to ${formatObjectPronoun([char], char)} is a privilege other people never receive.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers how ${formatCharacterName(other, char, { type: "definite" })} seemed to enjoy causing distress and understands why someone might feel safer hearing of their death.`,
                     },
                 },
@@ -961,8 +980,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `In the judgment of ${formatCharacterName(char, char, { type: "definite" })}, ${formatCharacterName(other, char, { type: "definite" })} would seek out a vulnerability simply because exploiting it could make someone suffer.` +
-                            ` If they are highly capable, their patience and ingenuity frighten ${formatObjectPronoun([char])}.` +
-                            ` If they depend on ${formatObjectPronoun([char])} for care, ${formatPronoun([char])} still attends to their immediate safety while guarding the people who could be hurt by giving them access or authority.`,
+                            ` If they are highly capable, their patience and ingenuity frighten ${formatObjectPronoun([char], char)}.` +
+                            ` If they depend on ${formatObjectPronoun([char], char)} for care, ${formatPronoun([char], char)} still attends to their immediate safety while guarding the people who could be hurt by giving them access or authority.`,
                         believesDead: ({ char, other }) => `What stays with ${formatCharacterName(char, char, { type: "definite" })} is how deliberately ${formatCharacterName(other, char, { type: "definite" })} sought out whatever would hurt someone most.`,
                     },
                 },
@@ -970,8 +989,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} gets the impression that ${formatCharacterName(other, char, { type: "definite" })} would usually prefer to leave things a little better for the next person.` +
-                            ` If ${formatPronoun([char])} finds them annoying, a small kindness can earn a sincere thank-you without making their company any easier.` +
-                            ` ${formatPronoun([char], { capitalize: true })} gives good intentions some weight when an outcome is ambiguous.`,
+                            ` If ${formatPronoun([char], char)} finds them annoying, a small kindness can earn a sincere thank-you without making their company any easier.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} gives good intentions some weight when an outcome is ambiguous.`,
                         believesDead: ({ char, other }) => `Small acts of consideration remind ${formatCharacterName(char, char, { type: "definite" })} of ${formatCharacterName(other, char, { type: "definite" })}.`,
                     },
                 },
@@ -979,17 +998,17 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who considers the people affected by a decision, including people who are absent when it is made.` +
-                            ` If they disagree with ${formatObjectPronoun([char])}, ${formatPronoun([char])} looks for the interest they may be defending.` +
-                            ` ${formatPronoun([char], { capitalize: true })} can respect their purpose while questioning whether their plan will serve it.`,
+                            ` If they disagree with ${formatObjectPronoun([char], char)}, ${formatPronoun([char], char)} looks for the interest they may be defending.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} can respect their purpose while questioning whether their plan will serve it.`,
                         believesDead: ({ char, other }) => `When a decision affects someone absent, ${formatCharacterName(char, char, { type: "definite" })} remembers that ${formatCharacterName(other, char, { type: "definite" })} would have spoken up for them.`,
                     },
                 },
                 aPureSoul_n35_n20: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees generosity in ${formatCharacterName(other, char, { type: "definite" })} that ${formatPronoun([char])} expects to survive inconvenience and personal cost.` +
-                            ` If they have poor judgment, ${formatPronoun([char])} worries that a sincere offer of help could put them or its recipient in trouble.` +
-                            ` ${formatPronoun([char], { capitalize: true })} would like to help the kindness succeed.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees generosity in ${formatCharacterName(other, char, { type: "definite" })} that ${formatPronoun([char], char)} expects to survive inconvenience and personal cost.` +
+                            ` If they have poor judgment, ${formatPronoun([char], char)} worries that a sincere offer of help could put them or its recipient in trouble.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} would like to help the kindness succeed.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers that ${formatCharacterName(other, char, { type: "definite" })} could be counted on for kindness even when it cost them something.`,
                     },
                 },
@@ -997,8 +1016,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} believes ${formatCharacterName(other, char, { type: "definite" })} would notice the person everyone else had passed by and stay until help arrived.` +
-                            ` If they need protection themselves, ${formatPronoun([char])} worries about who looks after them while they are looking after everyone else.` +
-                            ` If they dislike ${formatObjectPronoun([char])}, ${formatPronoun([char])} still believes they would extend that care to ${formatObjectPronoun([char])} in an emergency.`,
+                            ` If they need protection themselves, ${formatPronoun([char], char)} worries about who looks after them while they are looking after everyone else.` +
+                            ` If they dislike ${formatObjectPronoun([char], char)}, ${formatPronoun([char], char)} still believes they would extend that care to ${formatObjectPronoun([char], char)} in an emergency.`,
                         believesDead: ({ char, other }) => `Seeing someone overlooked reminds ${formatCharacterName(char, char, { type: "definite" })} how readily ${formatCharacterName(other, char, { type: "definite" })} would have stopped to help.`,
                     },
                 },
@@ -1006,7 +1025,7 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} finds it almost unimaginable that ${formatCharacterName(other, char, { type: "definite" })} would knowingly choose cruelty.` +
-                            ` If they lied, ${formatPronoun([char])} would first wonder whom they were trying to shield.` +
+                            ` If they lied, ${formatPronoun([char], char)} would first wonder whom they were trying to shield.` +
                             ` That generous reading of their motive can coexist with serious doubts about whether it is wise to rely on what they say.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} finds it hard to recall ${formatCharacterName(other, char, { type: "definite" })} ever choosing to be cruel, even when kindness was difficult.`,
                     },
@@ -1019,9 +1038,9 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as a master of deceit who could betray anyone, even a close companion, the moment it suited them.` +
-                            ` ${formatPronoun([char], { capitalize: true })} thinks they could build a convincing lie almost entirely out of things ${formatPronoun([char])} knows to be true.` +
-                            ` If they are friends, ${formatPronoun([char])} may admire how they could talk their way out of anything and still keep a vulnerable person's secret out of their hands.` +
-                            ` A promise from someone ${formatPronoun([char])} cares for can mean a great deal to ${formatObjectPronoun([char])} emotionally and give ${formatObjectPronoun([char])} very little assurance about what they will do.`,
+                            ` ${formatPronoun([char], char, { capitalize: true })} thinks they could build a convincing lie almost entirely out of things ${formatPronoun([char], char)} knows to be true.` +
+                            ` If they are friends, ${formatPronoun([char], char)} may admire how they could talk their way out of anything and still keep a vulnerable person's secret out of their hands.` +
+                            ` A promise from someone ${formatPronoun([char], char)} cares for can mean a great deal to ${formatObjectPronoun([char], char)} emotionally and give ${formatObjectPronoun([char], char)} very little assurance about what they will do.`,
                         believesDead: ({ char, other }) => `Even now, ${formatCharacterName(char, char, { type: "definite" })} would want independent evidence before acting on anything ${formatCharacterName(other, char, { type: "definite" })} left on record.`,
                     },
                 },
@@ -1029,8 +1048,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} expects ${formatCharacterName(other, char, { type: "definite" })} to shape an entire account around what they want the listener to believe.` +
-                            ` Even a volunteered admission may strike ${formatObjectPronoun([char])} as carefully chosen.` +
-                            ` If ${formatPronoun([char])} considers them compassionate, ${formatPronoun([char])} can imagine them lying to spare someone's feelings and still need an independent account before ${formatPronoun([char])} acts.`,
+                            ` Even a volunteered admission may strike ${formatObjectPronoun([char], char)} as carefully chosen.` +
+                            ` If ${formatPronoun([char], char)} considers them compassionate, ${formatPronoun([char], char)} can imagine them lying to spare someone's feelings and still need an independent account before ${formatPronoun([char], char)} acts.`,
                         believesDead: ({ char, other }) => `Reading an account left by ${formatCharacterName(other, char, { type: "definite" })}, ${formatCharacterName(char, char, { type: "definite" })} would wonder what impression ${formatCharacterName(other, char, { type: "definite" })} wanted it to leave.`,
                     },
                 },
@@ -1038,8 +1057,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} thinks ${formatCharacterName(other, char, { type: "definite" })} will knowingly bend the truth when there is something to gain.` +
-                            ` ${formatPronoun([char], { capitalize: true })} puts more weight on an account that costs them something to admit than on one that neatly excuses their conduct.` +
-                            ` If they are friends, ${formatPronoun([char])} may give them a chance to tell ${formatObjectPronoun([char])} privately what really happened.`,
+                            ` ${formatPronoun([char], char, { capitalize: true })} puts more weight on an account that costs them something to admit than on one that neatly excuses their conduct.` +
+                            ` If they are friends, ${formatPronoun([char], char)} may give them a chance to tell ${formatObjectPronoun([char], char)} privately what really happened.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} recalls how readily ${formatCharacterName(other, char, { type: "definite" })} bent the truth when there was something to gain.`,
                     },
                 },
@@ -1047,8 +1066,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that an explanation from ${formatCharacterName(other, char, { type: "definite" })} can sound a little too tidy.` +
-                            ` If ${formatPronoun([char])} respects their competence, a gap in their story is harder for ${formatObjectPronoun([char])} to dismiss as simple confusion.` +
-                            ` ${formatPronoun([char], { capitalize: true })} leaves room for an innocent explanation and listens for whether it accounts for the missing detail.`,
+                            ` If ${formatPronoun([char], char)} respects their competence, a gap in their story is harder for ${formatObjectPronoun([char], char)} to dismiss as simple confusion.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} leaves room for an innocent explanation and listens for whether it accounts for the missing detail.`,
                         believesDead: ({ char, other }) => `A few things ${formatCharacterName(other, char, { type: "definite" })} said still puzzle ${formatCharacterName(char, char, { type: "definite" })}, who wishes there were a way to ask one more question.`,
                     },
                 },
@@ -1056,16 +1075,16 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that a promise from ${formatCharacterName(other, char, { type: "definite" })} can slip between intention and follow-through.` +
-                            ` If they are kind, ${formatPronoun([char])} may believe every word at the time they say it and still make a backup arrangement.` +
-                            ` What ${formatPronoun([char])} doubts is whether the promised thing will actually happen.`,
+                            ` If they are kind, ${formatPronoun([char], char)} may believe every word at the time they say it and still make a backup arrangement.` +
+                            ` What ${formatPronoun([char], char)} doubts is whether the promised thing will actually happen.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers learning to check whether ${formatCharacterName(other, char, { type: "definite" })} had actually done what they promised.`,
                     },
                 },
                 trustworthy_10_20: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} usually accepts what ${formatCharacterName(other, char, { type: "definite" })} tells ${formatObjectPronoun([char])} about ordinary affairs.` +
-                            ` If the matter is outside their expertise, ${formatPronoun([char])} can believe they are reporting exactly what they saw and still ask someone else what it means.` +
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} usually accepts what ${formatCharacterName(other, char, { type: "definite" })} tells ${formatObjectPronoun([char], char)} about ordinary affairs.` +
+                            ` If the matter is outside their expertise, ${formatPronoun([char], char)} can believe they are reporting exactly what they saw and still ask someone else what it means.` +
                             ` With an acquaintance, this everyday confidence may be all the trust they have needed so far.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} still gives weight to the everyday observations ${formatCharacterName(other, char, { type: "definite" })} shared.`,
                     },
@@ -1073,18 +1092,18 @@ engine.exports = {
                 honest_20_35: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} believes ${formatCharacterName(other, char, { type: "definite" })} tries to give ${formatObjectPronoun([char])} a fair account, including details that weaken their own case.` +
-                            ` If the two of them are on poor terms, ${formatPronoun([char])} can take their account seriously even when ${formatPronoun([char])} dislikes hearing it.` +
-                            ` An honest disagreement makes ${formatObjectPronoun([char])} curious about what each of them saw.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} believes ${formatCharacterName(other, char, { type: "definite" })} tries to give ${formatObjectPronoun([char], char)} a fair account, including details that weaken their own case.` +
+                            ` If the two of them are on poor terms, ${formatPronoun([char], char)} can take their account seriously even when ${formatPronoun([char], char)} dislikes hearing it.` +
+                            ` An honest disagreement makes ${formatObjectPronoun([char], char)} curious about what each of them saw.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} remembers that ${formatCharacterName(other, char, { type: "definite" })} would mention an inconvenient detail even when leaving it out would have been easier.`,
                     },
                 },
                 veryHonest_35_50: {
                     ...baseline,
                     description: {
-                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who would sooner admit a painful truth than let ${formatObjectPronoun([char])} act on a comfortable falsehood.` +
-                            ` From a close friend ${formatPronoun([char])} values that candor even when it stings.` +
-                            ` From an opponent it means a blunt warning deserves ${formatPossessive([char])} full attention.`,
+                        general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who would sooner admit a painful truth than let ${formatObjectPronoun([char], char)} act on a comfortable falsehood.` +
+                            ` From a close friend ${formatPronoun([char], char)} values that candor even when it stings.` +
+                            ` From an opponent it means a blunt warning deserves ${formatPossessive([char], char)} full attention.`,
                         believesDead: ({ char, other }) => `When ${formatCharacterName(char, char, { type: "definite" })} needs a candid second opinion, the absence of ${formatCharacterName(other, char, { type: "definite" })} is especially keenly felt.`,
                     },
                     openToSocialInteractions: ({ char, other }) => ({
@@ -1103,8 +1122,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} believes the word of ${formatCharacterName(other, char, { type: "definite" })} would hold even if lying could buy safety, favor, or forgiveness.` +
-                            ` If they mean someone harm, ${formatPronoun([char])} takes a declared intention as a credible danger.` +
-                            ` If ${formatPronoun([char])} doubts their skill, ${formatPronoun([char])} trusts them to describe exactly what they tried while reserving judgment on whether it worked.`,
+                            ` If they mean someone harm, ${formatPronoun([char], char)} takes a declared intention as a credible danger.` +
+                            ` If ${formatPronoun([char], char)} doubts their skill, ${formatPronoun([char], char)} trusts them to describe exactly what they tried while reserving judgment on whether it worked.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} would still take ${formatCharacterName(other, char, { type: "definite" })} at their word on a matter where telling the truth had cost them dearly.`,
                     },
                 },
@@ -1116,8 +1135,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees ${formatCharacterName(other, char, { type: "definite" })} as someone who could use a second pair of eyes when a hazard is easy to miss.` +
-                            ` If they know the equipment better than ${formatPronoun([char])} does, ${formatPronoun([char])} asks what sort of support would actually help.` +
-                            ` ${formatPronoun([char], { capitalize: true })} sees no reason to take a task out of their hands merely because they might need a warning.`,
+                            ` If they know the equipment better than ${formatPronoun([char], char)} does, ${formatPronoun([char], char)} asks what sort of support would actually help.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} sees no reason to take a task out of their hands merely because they might need a warning.`,
                         believesDead: ({ char, other }) => `Spotting an easily missed hazard can still make ${formatCharacterName(char, char, { type: "definite" })} turn to point it out to ${formatCharacterName(other, char, { type: "definite" })}.`,
                     },
                 },
@@ -1125,8 +1144,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} thinks ${formatCharacterName(other, char, { type: "definite" })} faces risks they would have difficulty managing alone.` +
-                            ` If they are a stranger or someone ${formatPronoun([char])} dislikes, ${formatPronoun([char])} still feels responsible for offering a safe route through unfamiliar surroundings.` +
-                            ` ${formatPronoun([char], { capitalize: true })} first asks what they can manage and where they would like ${formatObjectPronoun([char])} beside them.`,
+                            ` If they are a stranger or someone ${formatPronoun([char], char)} dislikes, ${formatPronoun([char], char)} still feels responsible for offering a safe route through unfamiliar surroundings.` +
+                            ` ${formatPronoun([char], char, { capitalize: true })} first asks what they can manage and where they would like ${formatObjectPronoun([char], char)} beside them.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} wonders whether ${formatCharacterName(other, char, { type: "definite" })} had someone nearby to help when things became dangerous.`,
                     },
                     openToSocialInteractions: ({ char, other }) => ({
@@ -1149,8 +1168,8 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} feels that leaving ${formatCharacterName(other, char, { type: "definite" })} alone in a dangerous situation could expose them to harm before help arrived.` +
-                            ` If they are highly capable, ${formatPronoun([char])} looks to them to decide what needs doing while ${formatPronoun([char])} handles whatever they cannot safely do themselves.` +
-                            ` If they are wary of ${formatObjectPronoun([char])}, ${formatPronoun([char])} tries to find a helper they would welcome.`,
+                            ` If they are highly capable, ${formatPronoun([char], char)} looks to them to decide what needs doing while ${formatPronoun([char], char)} handles whatever they cannot safely do themselves.` +
+                            ` If they are wary of ${formatObjectPronoun([char], char)}, ${formatPronoun([char], char)} tries to find a helper they would welcome.`,
                         believesDead: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} keeps thinking about the risks ${formatCharacterName(other, char, { type: "definite" })} faced and whether help could have reached them in time.`,
                     },
                 },
@@ -1158,9 +1177,9 @@ engine.exports = {
                     ...baseline,
                     description: {
                         general: ({ char, other }) => `${formatCharacterName(char, char, { type: "definite", capitalize: true })} sees the safety of ${formatCharacterName(other, char, { type: "definite" })} as something that needs continuous attention.` +
-                            ` If ${formatPronoun([char])} must leave, ${formatPronoun([char])} wants to know who will notice when they need help and whether they can reach that person.` +
-                            ` Even if ${formatPronoun([char])} regards them as dangerous or deceitful, ${formatPronoun([char])} takes their vulnerability seriously and looks for an arrangement that also keeps others safe.`,
-                        believesDead: ({ char, other }) => `Even believing ${formatCharacterName(other, char, { type: "definite" })} dead, ${formatCharacterName(char, char, { type: "definite" })} sometimes catches ${formatReflexive([char])} checking the room for dangers that might have reached them.`,
+                            ` If ${formatPronoun([char], char)} must leave, ${formatPronoun([char], char)} wants to know who will notice when they need help and whether they can reach that person.` +
+                            ` Even if ${formatPronoun([char], char)} regards them as dangerous or deceitful, ${formatPronoun([char], char)} takes their vulnerability seriously and looks for an arrangement that also keeps others safe.`,
+                        believesDead: ({ char, other }) => `Even believing ${formatCharacterName(other, char, { type: "definite" })} dead, ${formatCharacterName(char, char, { type: "definite" })} sometimes catches ${formatReflexive([char], char)} checking the room for dangers that might have reached them.`,
                     },
                     noticesThemInACrowd: () => true,
                     openToSocialInteractions: ({ char, other }) => ({

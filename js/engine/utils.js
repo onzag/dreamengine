@@ -181,7 +181,7 @@ async function describePlace(DE, place, inPerspectiveOf) {
             ? DE.utils.templates.formatLocationName(place, observer)
             : DE.utils.templates.formatLocationSlotName(place, observer);
         if (observer.blindness === "full") {
-            return `${observerName} ${DE.utils.templates.formatVerbToBe([observer])} completely blind and cannot see ${placeName} at all.`;
+            return `${observerName} ${DE.utils.templates.formatVerbToBe([observer], observer)} completely blind and cannot see ${placeName} at all.`;
         }
         return `${observerName} cannot clearly see ${placeName}.`;
     }
@@ -208,6 +208,7 @@ function formatPlaceName(entity, options) {
 /**
  * @param {DEObject} DE
  * @param {Array<DECompleteCharacterReference | string>} charsOrig  character id strings or references
+ * @param {DECompleteCharacterReference | string | null} inPerspectiveOf  character id string or reference
  * @param {boolean} plain
  * @param {boolean} capitalize
  * @param {string} they
@@ -216,11 +217,11 @@ function formatPlaceName(entity, options) {
  * @param {string} theySingular
  * @returns {string}
  */
-function getPronounHelperLocal(DE, charsOrig, plain, capitalize, they, he, she, theySingular) {
+function getPronounHelperLocal(DE, charsOrig, inPerspectiveOf, plain, capitalize, they, he, she, theySingular) {
     // strings are character ids
     const chars = charsOrig.map(c => resolveCharacter(DE, c));
 
-    const value = getPronounHelperLocalSimple(DE, charsOrig, they, he, she, theySingular);
+    const value = getPronounHelperLocalSimple(DE, charsOrig, inPerspectiveOf, they, he, she, theySingular);
     const formattedValue = capitalize ? value.charAt(0).toUpperCase() + value.slice(1) : value;
     if (plain) return formattedValue;
 
@@ -230,24 +231,36 @@ function getPronounHelperLocal(DE, charsOrig, plain, capitalize, they, he, she, 
 /**
  * @param {DEObject} DE
  * @param {Array<DECompleteCharacterReference | string>} charsOrig  character id strings or references
+ * @param {DECompleteCharacterReference | string | null} inPerspectiveOf  character id string or reference
  * @param {string} they
  * @param {string} he
  * @param {string} she
  * @param {string} theySingular
  * @returns {string}
  */
-function getPronounHelperLocalSimple(DE, charsOrig, they, he, she, theySingular) {
+function getPronounHelperLocalSimple(DE, charsOrig, inPerspectiveOf, they, he, she, theySingular) {
     // strings are character ids
     const chars = charsOrig.map(c => resolveCharacter(DE, c));
+    const perspectiveCharacter = resolveCharacter(DE, inPerspectiveOf) ?? null;
 
     if (!chars || chars.length === 0) return they;
     if (chars.length > 1) return they;
     const charRef = chars[0];
     if (!charRef) return theySingular;
-    const pronouns = charRef.pronouns.toLowerCase();
-    if (pronouns === "male") return he;
-    if (pronouns === "female") return she;
-    return theySingular;
+
+    if (!perspectiveCharacter || perspectiveCharacter?.id === charRef.id) {
+        const pronouns = charRef.pronouns.toLowerCase();
+        if (pronouns === "male") return he;
+        if (pronouns === "female") return she;
+        return theySingular;
+    } else {
+        const bond = DE.utils.bonds.getBondTowards(perspectiveCharacter, charRef);
+        if (!bond.seesAsGender) return theySingular;
+        const pronouns = bond.seesAsGender.pronouns;
+        if (pronouns === "male") return he;
+        if (pronouns === "female") return she;
+        return theySingular;
+    }
 }
 
 /**
@@ -3019,27 +3032,30 @@ export const deEngineUtilsFn = (DE, engine) => ({
         formatOr(list) {
             return formatOrHelper(list);
         },
-        formatVerbToBe(chars) {
-            return getPronounHelperLocal(DE, chars, true, false, "are", "is", "is", "is");
+        formatVerbToBe(chars, inPerspectiveOf) {
+            return getPronounHelperLocal(DE, chars, inPerspectiveOf ?? null, true, false, "are", "is", "is", "is");
         },
         formatPluralOrSingular(chars, plural, singular) {
+            if (typeof chars === "number") {
+                return chars === 1 ? singular : plural;
+            }
             if (chars.length === 1) return singular;
             return plural;
         },
-        formatObjectPronoun(chars, options) {
-            return getPronounHelperLocal(DE, chars, !!options?.justObjectPronoun, !!options?.capitalize, "them", "him", "her", "them");
+        formatObjectPronoun(chars, inPerspectiveOf, options) {
+            return getPronounHelperLocal(DE, chars, inPerspectiveOf ?? null, !!options?.justObjectPronoun, !!options?.capitalize, "them", "him", "her", "them");
         },
-        formatPossessive(chars, options) {
-            return getPronounHelperLocal(DE, chars, !!options?.justPossessive, !!options?.capitalize, "their", "his", "her", "their");
+        formatPossessive(chars, inPerspectiveOf, options) {
+            return getPronounHelperLocal(DE, chars, inPerspectiveOf ?? null, !!options?.justPossessive, !!options?.capitalize, "their", "his", "her", "their");
         },
-        formatReflexive(chars, options) {
-            return getPronounHelperLocal(DE, chars, !!options?.justReflexive, !!options?.capitalize, "themselves", "himself", "herself", "themself");
+        formatReflexive(chars, inPerspectiveOf, options) {
+            return getPronounHelperLocal(DE, chars, inPerspectiveOf ?? null, !!options?.justReflexive, !!options?.capitalize, "themselves", "himself", "herself", "themself");
         },
-        formatPronoun(chars, options) {
-            return getPronounHelperLocal(DE, chars, !!options?.justPronoun, !!options?.capitalize, "they", "he", "she", "they");
+        formatPronoun(chars, inPerspectiveOf, options) {
+            return getPronounHelperLocal(DE, chars, inPerspectiveOf ?? null, !!options?.justPronoun, !!options?.capitalize, "they", "he", "she", "they");
         },
-        formatOwnershipPronoun(chars, options) {
-            return getPronounHelperLocal(DE, chars, !!options?.justPronoun, !!options?.capitalize, "theirs", "his", "hers", "theirs");
+        formatOwnershipPronoun(chars, inPerspectiveOf, options) {
+            return getPronounHelperLocal(DE, chars, inPerspectiveOf ?? null, !!options?.justPronoun, !!options?.capitalize, "theirs", "his", "hers", "theirs");
         },
         formatCharacterName(char, inPerspectiveOf, options) {
             const ourChar = resolveCharacter(DE, char);
