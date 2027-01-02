@@ -4884,7 +4884,7 @@ declare interface DEPerspective {
     /**
      * Characters in perspective that are available at the time
      * 
-     * This includes non-visible characters
+     * This includes non-visible characters, check visibility at perceptionForm
      */
     perspectiveCharacters: DEPerspectiveCharacter[];
     /**

@@ -1537,6 +1537,27 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
             suggestion.emotionalRange.length && `Suggested emotional range: ${suggestion.emotionalRange.join(", ")}.`,
         ].filter(Boolean).join(" ");
 
+        const outstandingList = [...options.perspective.self.outstandingInfo];
+        for (const char of options.perspective.perspectiveCharacters) {
+            if (char.perceptionForm !== "invisible") {
+                for (const info of char.outstandingInfo) {
+                    if (!outstandingList.includes(info)) {
+                        outstandingList.push(info);
+                    }
+                }
+            }
+        }
+        for (const slot of options.perspective.ownLocation.slots) {
+            if (!slot.canSeeItems) continue;
+            for (const item of slot.items) {
+                for (const info of item.outstandingInfo) {
+                    if (!outstandingList.includes(info)) {
+                        outstandingList.push(info);
+                    }
+                }
+            }
+        }
+
         /**
          * @param {typeof options.perceptionMessages} messages
          */
@@ -1570,6 +1591,7 @@ export class InferenceServerOpenAICompatible extends BaseInferenceAdapter {
                 muteReasoning: options.muteReasoning,
                 additionalInjections: options.additionalInjections,
                 perspective: options.perspective,
+                outstandingList,
             });
         }
 
@@ -2357,6 +2379,7 @@ ${identifierInstruction}`);
      *   muteReasoning: string,
      *   additionalInjections: Array<string>,
      *   perspective: DEPerspective,
+     *   outstandingList: Array<string>,
      * }} options
      * @returns {Promise<{system: string, user: string}>} the system and user prompts
      */
@@ -2586,6 +2609,12 @@ ${identifierInstruction}`);
 
         if (!hasCalendar) {
             user += `\n- ${nameFormatted} does not have any calendars visible/accessible to them, so they must rely on their own memory or perception to determine the current date.`;
+        }
+
+        if (options.outstandingList && options.outstandingList.length > 0) {
+            for (const outstanding of options.outstandingList) {
+                user += `\n- ${outstanding}`;
+            }
         }
 
         if (narrativeEffects.length > 0) {
